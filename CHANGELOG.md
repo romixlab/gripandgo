@@ -11,6 +11,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Each solver runs in its own process over wire_weaver; a crash or hang ends the run with an error (SIM-4).
 - `docs/contract.md` describes the solver contract and how to write a solver in C, C++ and Rust.
 - `micromouse_units.h` converts between floats and the contract's fixed-point integers in C and C++.
+- `mmsim run --record` and `mmsim sweep --record` record runs at full rate as eventfull projects (SIM-5).
 
 ### Changed
 

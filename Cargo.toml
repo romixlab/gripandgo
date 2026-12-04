@@ -55,6 +55,7 @@ shrink_wrap_c = { git = "https://github.com/vhrdtech/wire_weaver", default-featu
 tokio = { version = "1", default-features = false }
 mm_api = { path = "crates/mm_api" }
 mm-core = { path = "crates/mm-core" }
+mm-tape = { path = "crates/mm-tape" }
 # eventfull's writer side, a private repo by ssh, pinned by Cargo.lock (`cargo update -p eventfull_store` moves it):
 # runs, tracks and the project file on ww_tape
 eventfull_core = { git = "ssh://git@github.com/vhrdtech/eventfull.git", default-features = false }

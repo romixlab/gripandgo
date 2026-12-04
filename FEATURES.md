@@ -28,9 +28,25 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `in_process_step_roundtrip`, `a_hung_solver_times_out`,
     `c_and_cpp_templates_run_through_the_solver_host`, the ABI layout test,
     `quantities_and_points_are_their_integers_on_the_wire`.
-- 📋 **SIM-5 tape-recording**
+- 🚧 **SIM-5 tape-recording**
   - Runs recorded at full rate as eventfull runs on ww_tape: series, state, span and instant tracks, one project per sweep.
-  - Open: everything; replaces the 60 Hz `FrameSnapshot` list and the JSON replay.
+  - `mmsim run --record PATH` writes one run, `mmsim sweep --record PATH` one run per sweep point into one project.
+  - Every track runs on the `sim` clock: nanoseconds from the run's start. At the defaults the physics series has a
+    period of exactly 1 ms, the sensor and command series one of exactly 20 ms.
+  - Track identities depend on names alone, so the runs of a sweep line up.
+  - Tracks: the physics state as f32 series with their exact_units unit, the sensor frame and the command as the
+    contract's integers. Phase, status and drive mode are state tracks, slipping and wall contact flagged spans.
+    Cell, goal and run end are instants; maze, robot and summary are JSON.
+  - A run the solver ends with an error is kept, closed as aborted. The same run writes the same bytes.
+  - A 140 s run of the C template is 5.3 MiB. Recording costs no wall time: the phase read rides in the step's round trip.
+  - Where: `crates/mm-tape/`, `crates/mm-core/src/observe.rs`, `crates/mm-cli/src/main.rs` (`run_session`).
+  - Tested: `a_recorded_run_reads_back_with_every_track_at_its_exact_period`,
+    `two_recordings_of_one_run_are_the_same_bytes`, `the_runs_of_a_sweep_line_up_by_track_id`.
+    Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,
+    and a recorded 140 s C template run and 4-point sweep, read back.
+  - Open: replacing the 60 Hz `FrameSnapshot` list and the JSON replay. The tape then needs the sensor rays and the
+    CAD model, and `mm-tape` a reader that gives the robot at a time. The 2D renderer, the CSV export and
+    `mmsim render` read the tape; the GUI records its session to a tape and scrubs through it (GUI-1, GUI-3).
 - 📋 **SIM-6 sensor-resolution**
   - The robot profile sets each sensor's step: ToF, encoder counts per turn, gyroscope and accelerometer LSB.
   - The sensor model rounds readings to it, and the step into the API's Fixed values stays exact.

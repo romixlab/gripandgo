@@ -1843,6 +1843,7 @@ dependencies = [
  "mm-core",
  "mm-launch",
  "mm-solver-host",
+ "mm-tape",
  "serde_json",
 ]
 

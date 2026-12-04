@@ -19,6 +19,7 @@ serde_json.workspace = true
 mm-core.workspace = true
 mm-launch.workspace = true
 mm-solver-host.workspace = true
+mm-tape.workspace = true
 
 [lints]
 workspace = true

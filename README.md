@@ -120,6 +120,9 @@ Building needs read access to the eventfull repository (`github.com/vhrdtech/eve
   --masses-g "58,95,168" \
   --mu-statics "0.45,0.85,1.20"
 
+# Record a run at full rate as an eventfull project: physics at 1 kHz, sensors and commands at 50 Hz, events
+./target/release/mmsim run --algo /path/to/your_solver.c --record run.wwt
+
 # Inspect a 3D CAD file's dimensions, Center of Mass, and rotational inertia I_zz
 ./target/release/mmsim cad info assets/models/classic_mouse.stl --mass-g 95
 

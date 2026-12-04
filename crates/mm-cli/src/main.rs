@@ -17,6 +17,7 @@ use mm_core::sim::{ReplayRecording, RunSummary, SimSettings, SimulationSession, 
 use mm_core::solver::SolverLink;
 use mm_launch::{Built, Host, build, launch, start};
 use mm_solver_host::Invocation;
+use mm_tape::TapeProject;
 use std::fmt::{self, Write as _};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -182,6 +183,10 @@ struct RunArgs {
     #[arg(long)]
     export_replay: Option<PathBuf>,
 
+    /// Record the run at full rate into a new eventfull project file (`.wwt`)
+    #[arg(long, value_name = "PATH")]
+    record: Option<PathBuf>,
+
     /// Emit machine-readable JSON summary to stdout
     #[arg(long)]
     json: bool,
@@ -222,6 +227,10 @@ struct SweepArgs {
     /// Optional CSV path to save sweep benchmark results
     #[arg(long)]
     export_csv: Option<PathBuf>,
+
+    /// Record every sweep point at full rate into one new eventfull project file (`.wwt`), a run each
+    #[arg(long, value_name = "PATH")]
+    record: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -373,6 +382,7 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
         image_size,
         export_csv,
         export_replay,
+        record,
         json,
     } = args;
     let maze_obj = if let Some(spec) = gen_maze {
@@ -399,9 +409,7 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
 
     let mut session = SimulationSession::new(maze_obj, profile, cad_model, settings, solver)
         .map_err(|e| error_chain(&e))?;
-    let summary = session
-        .run_to_completion(stop_on_first_goal)
-        .map_err(|e| error_chain(&e))?;
+    let summary = run_recorded(&mut session, stop_on_first_goal, record.as_deref())?;
 
     let render_opts = RenderOptions {
         width_px: image_size,
@@ -447,17 +455,17 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
         );
     } else {
         print_summary(&summary, &session.cad);
-        if let Some(p) = render_png {
-            println!("  Saved PNG   : {}", p.display());
-        }
-        if let Some(p) = render_svg {
-            println!("  Saved SVG   : {}", p.display());
-        }
-        if let Some(p) = export_csv {
-            println!("  Saved CSV   : {}", p.display());
-        }
-        if let Some(p) = export_replay {
-            println!("  Saved Replay: {}", p.display());
+        let saved = [
+            ("PNG   ", render_png),
+            ("SVG   ", render_svg),
+            ("CSV   ", export_csv),
+            ("Replay", export_replay),
+            ("Tape  ", record),
+        ];
+        for (what, path) in saved {
+            if let Some(p) = path {
+                println!("  Saved {what}: {}", p.display());
+            }
         }
     }
     Ok(())
@@ -475,6 +483,7 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
         max_time,
         stop_on_first_goal,
         export_csv,
+        record,
     } = args;
     let maze_obj = resolve_maze(root, maze.as_deref())?;
     let cad_model = if let Some(cp) = cad {
@@ -499,6 +508,7 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
         "mass_g,mu_static,mu_kinetic,goal_reached,first_goal_time_s,total_time_s,peak_speed_mps,peak_lateral_g,slip_percent,collisions\n",
     );
 
+    let tape = record.as_deref().map(create_tape).transpose()?;
     // one solver process for the whole sweep: each run starts it over with `init`
     let mut solver = Some(resolve_solver(root, sdk_root, &algo)?);
     for &mg in &masses {
@@ -519,19 +529,80 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
                 solver.take().expect("each run gives the solver back"),
             )
             .map_err(|e| error_chain(&e))?;
-            let sum = sim
-                .run_to_completion(stop_on_first_goal)
-                .map_err(|e| error_chain(&e))?;
+            let sum = run_session(&mut sim, stop_on_first_goal, tape.as_ref())?;
             solver = Some(sim.into_solver());
             report_sweep_run(&mut csv_rows, [mg, ms, mk], &sum)?;
         }
     }
 
+    save_sweep(export_csv.as_deref(), &csv_rows, tape.zip(record))
+}
+
+/// Write the sweep's report to `export_csv` when given, and close its tape with the path it is at.
+fn save_sweep(
+    export_csv: Option<&Path>,
+    csv_rows: &str,
+    tape: Option<(TapeProject, PathBuf)>,
+) -> Result<(), String> {
     if let Some(csv_path) = export_csv {
-        fs::write(&csv_path, csv_rows).map_err(|e| e.to_string())?;
+        fs::write(csv_path, csv_rows).map_err(|e| e.to_string())?;
         println!("\nSaved sweep report to {}", csv_path.display());
     }
+    if let Some((tape, path)) = tape {
+        close_tape(Some(tape))?;
+        println!("Saved the sweep's runs to {}", path.display());
+    }
     Ok(())
+}
+
+/// A new eventfull project file at `path` to record runs into.
+fn create_tape(path: &Path) -> Result<TapeProject, String> {
+    create_parent_dir(path)?;
+    TapeProject::create(path)
+        .map_err(|e| format!("Recording to {}: {}", path.display(), error_chain(&e)))
+}
+
+/// Run `session` to its end, recorded into a new project at `record` when given.
+fn run_recorded(
+    session: &mut SimulationSession,
+    stop_on_first_goal: bool,
+    record: Option<&Path>,
+) -> Result<RunSummary, String> {
+    let tape = record.map(create_tape).transpose()?;
+    let summary = run_session(session, stop_on_first_goal, tape.as_ref())?;
+    close_tape(tape)?;
+    Ok(summary)
+}
+
+/// Close `tape` when there is one.
+fn close_tape(tape: Option<TapeProject>) -> Result<(), String> {
+    tape.map_or(Ok(()), |t| t.close().map_err(|e| error_chain(&e)))
+}
+
+/// Run `session` to its end, recorded into `tape` as a run of its own when given. A run the solver ends early is
+/// kept in the tape as aborted.
+fn run_session(
+    session: &mut SimulationSession,
+    stop_on_first_goal: bool,
+    tape: Option<&TapeProject>,
+) -> Result<RunSummary, String> {
+    let Some(tape) = tape else {
+        return session
+            .run_to_completion(stop_on_first_goal)
+            .map_err(|e| error_chain(&e));
+    };
+    let mut recorder = tape.begin(session).map_err(|e| error_chain(&e))?;
+    match session.run_observed(stop_on_first_goal, &mut recorder) {
+        Ok(summary) => {
+            recorder.finish(session).map_err(|e| error_chain(&e))?;
+            Ok(summary)
+        }
+        Err(e) => {
+            let why = error_chain(&e);
+            recorder.abort(&why).map_err(|e| error_chain(&e))?;
+            Err(why)
+        }
+    }
 }
 
 fn run_maze_command(root: &Path, action: MazeCommands) -> Result<(), String> {
