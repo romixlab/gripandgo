@@ -1,7 +1,8 @@
 use super::*;
 use mm_api::{Cell, Command, Imu, Odometry, Phase, Ranges, Robot, Speed, Walls};
 
-/// Echoes the tick back as a speed, refuses a 1-cell maze, faults on tick 7 and talks too much on tick 8.
+/// Echoes the tick back as a speed, refuses a 1-cell maze, returns from tick 3, faults on tick 7 and talks too much on
+/// tick 8.
 struct Echo {
     phase: Phase,
 }
@@ -20,6 +21,9 @@ impl MicromouseSolver for Echo {
     }
 
     fn step(&mut self, frame: &SensorFrame) -> Result<ReplyOwned, SolverFault> {
+        if frame.tick == 3 {
+            self.phase = Phase::Returning;
+        }
         match frame.tick {
             7 => Err(SolverFault::BadAnswer),
             8 => Ok(ReplyOwned {
@@ -119,6 +123,17 @@ fn in_process_step_roundtrip() {
         assert_eq!(left.get(), i32::try_from(tick).unwrap());
         assert_eq!(right.get(), -1);
     }
+}
+
+#[test]
+fn the_phase_read_with_a_step_is_the_one_after_it() {
+    let mut link = SolverLink::in_process(Echo { phase: Phase::Idle }).unwrap();
+    link.init(config(16)).unwrap();
+    let phases: Vec<Phase> = (0..5)
+        .map(|tick| link.step_and_phase(frame(tick)).unwrap().1)
+        .collect();
+    let (explore, back) = (Phase::Exploring, Phase::Returning);
+    assert_eq!(phases, [explore, explore, explore, back, back]);
 }
 
 #[test]

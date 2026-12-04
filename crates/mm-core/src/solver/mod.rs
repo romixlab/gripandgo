@@ -9,10 +9,12 @@ mod demo;
 use crate::contract::ConvertError;
 use client::Client;
 use micromouse_sdk::{MicromouseSolver, SharedSolver};
-use mm_api::{ConfigOwned, ReplyOwned, STATUS_LEN_MAX, SensorFrame, SolverFault};
+use mm_api::{ConfigOwned, Phase, ReplyOwned, STATUS_LEN_MAX, SensorFrame, SolverFault};
+use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 use tokio::sync::oneshot;
 use wire_weaver_client::CallError;
@@ -216,11 +218,62 @@ impl SolverLink {
         let reply = self
             .runtime
             .block_on(self.client.step(frame).with_timeout(call_time_max()).call())?;
-        if reply.status.len() > STATUS_LEN_MAX {
-            return Err(SolverError::StatusTooLong(reply.status.len()));
-        }
-        Ok(reply)
+        checked(reply)
     }
+
+    /// One tick, and what the solver does after it, as it says: the phase is read right behind the step, in the
+    /// same round trip.
+    ///
+    /// # Errors
+    ///
+    /// The solver faults, a call does not complete, or the status is too long.
+    pub fn step_and_phase(
+        &mut self,
+        frame: SensorFrame,
+    ) -> Result<(ReplyOwned, Phase), SolverError> {
+        let step = self.client.step(frame).with_timeout(call_time_max()).call();
+        let solver = self.client.solver();
+        let phase_request = solver.read_phase().with_timeout(call_time_max()).read();
+        // the server answers a connection's requests in order: the step's request goes out first
+        // spirit-level: allow(lock-held-across) `read()` builds a property read request; no lock is held
+        let (reply, phase) = self.runtime.block_on(both(step, phase_request));
+        let phase = phase.map_err(|e| SolverError::Call(CallError::Client(e)));
+        Ok((checked(reply?)?, phase?))
+    }
+}
+
+/// `reply`, unless its status is too long.
+fn checked(reply: ReplyOwned) -> Result<ReplyOwned, SolverError> {
+    if reply.status.len() > STATUS_LEN_MAX {
+        return Err(SolverError::StatusTooLong(reply.status.len()));
+    }
+    Ok(reply)
+}
+
+/// Both outputs, `first` polled before `second` each time, so `first` sends its request first.
+async fn both<A: Future, B: Future>(first: A, second: B) -> (A::Output, B::Output) {
+    let (mut first, mut second) = (std::pin::pin!(first), std::pin::pin!(second));
+    let (mut a, mut b) = (None, None);
+    std::future::poll_fn(|cx| {
+        if a.is_none()
+            && let Poll::Ready(out) = first.as_mut().poll(cx)
+        {
+            a = Some(out);
+        }
+        if b.is_none()
+            && let Poll::Ready(out) = second.as_mut().poll(cx)
+        {
+            b = Some(out);
+        }
+        match (a.take(), b.take()) {
+            (Some(x), Some(y)) => Poll::Ready((x, y)),
+            (x, y) => {
+                (a, b) = (x, y);
+                Poll::Pending
+            }
+        }
+    })
+    .await
 }
 
 fn call_time_max() -> Duration {

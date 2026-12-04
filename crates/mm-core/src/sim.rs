@@ -4,6 +4,7 @@
 use crate::cad::CadModel;
 use crate::contract::{self, ConvertError};
 use crate::maze::Maze;
+use crate::observe::{PhysicsStep, SessionObserver, SolverTick};
 use crate::physics::{Drive, PhysicsState, RobotProfile, step_vehicle_physics};
 use crate::quantity::{Acceleration, Angle, Position, Speed, Time, YawRate};
 use crate::sensor::{SensorRay, sample_sensors};
@@ -170,6 +171,16 @@ pub struct ReplayRecording {
     pub frames: Vec<FrameSnapshot>,
 }
 
+/// What one physics step did, as [`SimulationSession::tally_step`] counts it.
+struct Tally {
+    /// Speed over the floor after the step, m/s.
+    speed: f32,
+    /// The cell the robot is in: column, row.
+    cell: (u32, u32),
+    /// The robot reached a goal's centre for the first time.
+    goal_reached: bool,
+}
+
 /// `value` seconds as a NaN-free time; a NaN, which no time is, as the error the contract gives for it.
 fn seconds(field: &'static str, value: f32) -> Result<Time, ConvertError> {
     // the field and the value say all the bound's error would
@@ -293,12 +304,21 @@ impl SimulationSession {
         self.solver
     }
 
+    /// Physics steps taken since the run's start.
+    pub fn physics_steps(&self) -> u64 {
+        self.physics_step_count
+    }
+
     pub fn is_finished(&self) -> bool {
         self.solver_completed || self.sim_time_s >= self.settings.max_time_s
     }
 
-    /// Sample the sensors, hand them to the solver and take its next command.
-    fn poll_solver(&mut self) -> Result<(), SolverError> {
+    /// Sample the sensors, hand them to the solver and take its next command; tell `observer` of the tick, with the
+    /// solver's phase after it.
+    fn poll_solver(
+        &mut self,
+        observer: Option<&mut (dyn SessionObserver + '_)>,
+    ) -> Result<(), SolverError> {
         let suite = sample_sensors(
             self.sensor_ticks,
             Fixed::of(self.sim_time_s),
@@ -309,7 +329,20 @@ impl SimulationSession {
         );
         self.wall_contact_latch = false;
         self.last_rays = suite.rays;
-        let reply = self.solver.step(contract::frame(&suite.reading)?)?;
+        let frame = contract::frame(&suite.reading)?;
+        let reply = if let Some(observer) = observer {
+            let (reply, phase) = self.solver.step_and_phase(frame)?;
+            observer.solver_tick(&SolverTick {
+                tick: self.sensor_ticks,
+                step: self.physics_step_count,
+                frame: &frame,
+                reply: &reply,
+                phase,
+            });
+            reply
+        } else {
+            self.solver.step(frame)?
+        };
         self.last_drive = contract::drive(&reply.command).ok_or(SolverError::UnknownCommand)?;
         self.last_status = reply.status;
         self.sensor_ticks += 1;
@@ -327,6 +360,27 @@ impl SimulationSession {
     ///
     /// The solver failed; the session stays where it was at that tick.
     pub fn advance_by(&mut self, duration_s: f32) -> Result<(), SolverError> {
+        self.advance(duration_s, None)
+    }
+
+    /// [`advance_by`](Self::advance_by), telling `observer` of every solver tick and physics step.
+    ///
+    /// # Errors
+    ///
+    /// As [`advance_by`](Self::advance_by).
+    pub fn advance_observed(
+        &mut self,
+        duration_s: f32,
+        observer: &mut dyn SessionObserver,
+    ) -> Result<(), SolverError> {
+        self.advance(duration_s, Some(observer))
+    }
+
+    fn advance(
+        &mut self,
+        duration_s: f32,
+        mut observer: Option<&mut (dyn SessionObserver + '_)>,
+    ) -> Result<(), SolverError> {
         if self.is_finished() || duration_s <= 0.0 {
             return Ok(());
         }
@@ -342,27 +396,9 @@ impl SimulationSession {
 
             // the solver ticks every `sensor_every_steps` physics steps, counted exactly
             if self.physics_step_count >= self.next_sensor_step {
-                self.poll_solver()?;
+                self.poll_solver(observer.as_deref_mut())?;
             }
-
-            let prev_x = self.state.x.raw();
-            let prev_y = self.state.y.raw();
-            step_vehicle_physics(
-                &mut self.state,
-                &self.robot,
-                &self.cad,
-                &self.maze,
-                &self.last_drive,
-                dt,
-            );
-            self.physics_step_count += 1;
-            self.sim_time_s = (self.physics_step_count as f32) * dt_phys;
-
-            let spd = self.tally_step(prev_x, prev_y);
-
-            if self.last_drive == Drive::Stop && spd < 0.025 {
-                self.solver_completed = true;
-            }
+            self.step_physics(dt, dt_phys, observer.as_deref_mut());
 
             if self.sim_time_s + 1e-6 >= self.next_trail_time_s || self.solver_completed {
                 // Keep rays fresh at trail frame rate for crisp playback scrubbing
@@ -382,8 +418,42 @@ impl SimulationSession {
         Ok(())
     }
 
-    /// Adds the physics step just taken, from `prev_x`, `prev_y`, to the run's statistics; returns the speed now.
-    fn tally_step(&mut self, prev_x: f32, prev_y: f32) -> f32 {
+    /// One physics step of `dt` (`dt_phys` seconds) under the last command, told to `observer`.
+    fn step_physics(
+        &mut self,
+        dt: Time,
+        dt_phys: f32,
+        observer: Option<&mut (dyn SessionObserver + '_)>,
+    ) {
+        let prev_x = self.state.x.raw();
+        let prev_y = self.state.y.raw();
+        step_vehicle_physics(
+            &mut self.state,
+            &self.robot,
+            &self.cad,
+            &self.maze,
+            &self.last_drive,
+            dt,
+        );
+        self.physics_step_count += 1;
+        self.sim_time_s = (self.physics_step_count as f32) * dt_phys;
+
+        let tally = self.tally_step(prev_x, prev_y);
+        if self.last_drive == Drive::Stop && tally.speed < 0.025 {
+            self.solver_completed = true;
+        }
+        if let Some(observer) = observer {
+            observer.physics_step(&PhysicsStep {
+                step: self.physics_step_count,
+                state: &self.state,
+                cell: tally.cell,
+                goal_reached: tally.goal_reached,
+            });
+        }
+    }
+
+    /// Adds the physics step just taken, from `prev_x`, `prev_y`, to the run's statistics.
+    fn tally_step(&mut self, prev_x: f32, prev_y: f32) -> Tally {
         let (x, y) = (self.state.x.raw(), self.state.y.raw());
         let ds = (x - prev_x).hypot(y - prev_y);
         self.total_distance_m += ds;
@@ -411,14 +481,20 @@ impl SimulationSession {
         }
 
         let (col, row) = self.maze.world_to_cell(x, y);
+        let mut goal_reached = false;
         if self.first_goal_time_s.is_none() && self.maze.is_goal(col, row) {
             let (gcx, gcy) = self.maze.cell_center_m(col, row);
             let dist_center = (x - gcx).hypot(y - gcy);
             if dist_center < self.maze.cell_size_m * 0.42 {
                 self.first_goal_time_s = Some(self.sim_time_s);
+                goal_reached = true;
             }
         }
-        spd
+        Tally {
+            speed: spd,
+            cell: (col, row),
+            goal_reached,
+        }
     }
 
     /// Advance exactly one sensor/controller cycle (e.g. 20 ms at 50 Hz).
@@ -440,9 +516,30 @@ impl SimulationSession {
         &mut self,
         stop_on_first_goal: bool,
     ) -> Result<RunSummary, SolverError> {
+        self.run(stop_on_first_goal, None)
+    }
+
+    /// [`run_to_completion`](Self::run_to_completion), telling `observer` of every solver tick and physics step.
+    ///
+    /// # Errors
+    ///
+    /// As [`advance_by`](Self::advance_by).
+    pub fn run_observed(
+        &mut self,
+        stop_on_first_goal: bool,
+        observer: &mut dyn SessionObserver,
+    ) -> Result<RunSummary, SolverError> {
+        self.run(stop_on_first_goal, Some(observer))
+    }
+
+    fn run(
+        &mut self,
+        stop_on_first_goal: bool,
+        mut observer: Option<&mut (dyn SessionObserver + '_)>,
+    ) -> Result<RunSummary, SolverError> {
         let chunk = 0.05f32;
         while !self.is_finished() {
-            self.advance_by(chunk)?;
+            self.advance(chunk, observer.as_deref_mut())?;
             if stop_on_first_goal && self.first_goal_time_s.is_some() {
                 break;
             }

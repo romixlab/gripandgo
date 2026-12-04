@@ -3,6 +3,7 @@
 pub mod cad;
 pub mod contract;
 pub mod maze;
+pub mod observe;
 pub mod physics;
 pub mod quantity;
 pub mod render2d;
