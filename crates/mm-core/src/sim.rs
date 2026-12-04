@@ -89,9 +89,22 @@ pub struct SimSettings {
 }
 
 impl SimSettings {
-    /// Time between two solver ticks: the sensor rate, kept within 5 Hz to 1 kHz.
+    /// The physics rate the session runs at: kept within 200 Hz to 5 kHz.
+    pub fn physics_rate_hz(&self) -> f32 {
+        self.physics_hz.clamp(200.0, 5000.0)
+    }
+
+    /// Physics steps from one solver tick to the next: the physics rate over the sensor rate, kept within 5 Hz to
+    /// 1 kHz, rounded to the nearest whole step and at least 1.
+    pub fn sensor_every_steps(&self) -> u32 {
+        let steps = (self.physics_rate_hz() / self.sensor_hz.clamp(5.0, 1000.0)).round();
+        // a NaN rate gives 0 here, refused as the NaN step period of `sensor_period_s`
+        (steps as u32).max(1)
+    }
+
+    /// Time between two solver ticks: [`sensor_every_steps`](Self::sensor_every_steps) physics steps.
     pub fn sensor_period_s(&self) -> f32 {
-        1.0 / self.sensor_hz.clamp(5.0, 1000.0)
+        self.sensor_every_steps() as f32 / self.physics_rate_hz()
     }
 }
 
@@ -185,7 +198,8 @@ pub struct SimulationSession {
 
     pub sim_time_s: f32,
     physics_step_count: u64,
-    next_sensor_time_s: f32,
+    /// The physics step before which the solver ticks next.
+    next_sensor_step: u64,
     next_trail_time_s: f32,
     pub sensor_ticks: u64,
     wall_contact_latch: bool,
@@ -256,7 +270,7 @@ impl SimulationSession {
             last_rays: init_sensors.rays,
             sim_time_s: 0.0,
             physics_step_count: 0,
-            next_sensor_time_s: 0.0,
+            next_sensor_step: 0,
             next_trail_time_s: 0.0,
             sensor_ticks: 0,
             wall_contact_latch: false,
@@ -284,7 +298,7 @@ impl SimulationSession {
     }
 
     /// Sample the sensors, hand them to the solver and take its next command.
-    fn poll_solver(&mut self, sensor_period: f32) -> Result<(), SolverError> {
+    fn poll_solver(&mut self) -> Result<(), SolverError> {
         let suite = sample_sensors(
             self.sensor_ticks,
             Fixed::of(self.sim_time_s),
@@ -299,7 +313,7 @@ impl SimulationSession {
         self.last_drive = contract::drive(&reply.command).ok_or(SolverError::UnknownCommand)?;
         self.last_status = reply.status;
         self.sensor_ticks += 1;
-        self.next_sensor_time_s += sensor_period;
+        self.next_sensor_step += u64::from(self.settings.sensor_every_steps());
 
         if self.last_drive == Drive::Stop && self.state.speed().get() < 0.04 {
             self.solver_completed = true;
@@ -316,9 +330,8 @@ impl SimulationSession {
         if self.is_finished() || duration_s <= 0.0 {
             return Ok(());
         }
-        let dt_phys = 1.0 / self.settings.physics_hz.clamp(200.0, 5000.0);
+        let dt_phys = 1.0 / self.settings.physics_rate_hz();
         let dt = seconds("physics step", dt_phys)?;
-        let sensor_period = self.settings.sensor_period_s();
         let trail_period = 1.0 / self.settings.trail_record_hz.clamp(10.0, 240.0);
 
         let steps = ((duration_s / dt_phys).round() as usize).max(1);
@@ -327,9 +340,9 @@ impl SimulationSession {
                 break;
             }
 
-            // Poll sensors & invoke C/C++/Rust algorithm at `sensor_hz`
-            if self.sim_time_s + 1e-6 >= self.next_sensor_time_s {
-                self.poll_solver(sensor_period)?;
+            // the solver ticks every `sensor_every_steps` physics steps, counted exactly
+            if self.physics_step_count >= self.next_sensor_step {
+                self.poll_solver()?;
             }
 
             let prev_x = self.state.x.raw();

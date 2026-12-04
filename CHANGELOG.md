@@ -23,7 +23,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
-- A physics rate that is no number ends the run with an error instead of hanging it.
+- A physics rate that is no number is refused when the run starts instead of hanging it.
+- Solver ticks fall exactly on every 20th physics step; late in a run one could come a step late.
 - A robot profile with a NaN value is refused on load.
 - Maze files and replays with an inconsistent grid are rejected on load instead of crashing.
 - The C++ solver's name stays valid across `mm_init` (SDK-2).

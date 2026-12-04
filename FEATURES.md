@@ -8,7 +8,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 
 - ✅ **SIM-1 cornering-physics**
   - Rigid-body chassis at 1 kHz: tyre load, static and kinetic friction, friction circle, sideslip, wall and post collisions.
+  - The solver ticks every `physics_hz / sensor_hz` physics steps (rounded), counted in whole steps.
   - Where: `crates/mm-core/src/physics.rs`, `sim.rs`.
+  - Tested: `the_solver_ticks_every_twentieth_physics_step_for_a_whole_run`.
 - ✅ **SIM-2 cad-chassis**
   - STL and OBJ import: bounds, volume, centre of mass, yaw inertia, collision hull.
   - Where: `crates/mm-core/src/cad.rs`.
@@ -44,7 +46,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The robot profile's TOML and the replay JSON are unchanged. The session's settings, recordings and summary stay
     plain numbers (SIM-5 replaces the recordings).
   - Where: `crates/mm-core/src/quantity.rs`, `physics.rs`, `sensor.rs`, `contract.rs`.
-  - Tested: the workspace tests, `a_physics_rate_that_is_no_number_ends_the_run`; runs of the C, C++ and built-in
+  - Tested: the workspace tests, `a_physics_rate_that_is_no_number_is_refused`; runs of the C, C++ and built-in
     solvers give byte-identical CSV, replay and summary.
 
 ## Solvers (`SDK`)

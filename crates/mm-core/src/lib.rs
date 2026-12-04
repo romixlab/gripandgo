@@ -187,22 +187,73 @@ mod tests {
     }
 
     #[test]
-    fn a_physics_rate_that_is_no_number_ends_the_run() {
+    fn a_physics_rate_that_is_no_number_is_refused() {
         let settings = SimSettings {
             physics_hz: f32::NAN,
             ..SimSettings::default()
         };
         let solver = SolverLink::builtin_demo().unwrap();
-        let mut sim = SimulationSession::new(
+        // the solver's step period is a whole number of physics steps: NaN too
+        let refused = SimulationSession::new(
             Maze::generate_solvable(8, 8, 7),
             RobotProfile::default(),
             CadModel::default_classic_chassis(),
             settings,
             solver,
+        );
+        assert!(matches!(
+            refused,
+            Err(crate::solver::SolverError::Convert(_))
+        ));
+    }
+
+    /// Turns on the spot forever: a run that only the time limit ends.
+    struct Spinner;
+
+    impl micromouse_sdk::MicromouseSolver for Spinner {
+        fn name(&self) -> &'static str {
+            "Spinner"
+        }
+
+        fn init(&mut self, _config: &mm_api::ConfigOwned) -> Result<(), mm_api::SolverFault> {
+            Ok(())
+        }
+
+        fn step(
+            &mut self,
+            _frame: &mm_api::SensorFrame,
+        ) -> Result<mm_api::ReplyOwned, mm_api::SolverFault> {
+            Ok(mm_api::ReplyOwned {
+                command: mm_api::Command::Twist {
+                    speed: mm_api::Speed::bounded(0),
+                    yaw_rate: mm_api::YawRate::bounded(1_000_000),
+                    accel: mm_api::Acceleration::bounded(1_000),
+                },
+                status: String::new(),
+            })
+        }
+    }
+
+    #[test]
+    fn the_solver_ticks_every_twentieth_physics_step_for_a_whole_run() {
+        let settings = SimSettings {
+            max_time_s: 150.0,
+            ..SimSettings::default()
+        };
+        let mut sim = SimulationSession::new(
+            Maze::empty_enclosed(4, 4),
+            RobotProfile::default(),
+            CadModel::default_classic_chassis(),
+            settings,
+            SolverLink::in_process(Spinner).unwrap(),
         )
         .unwrap();
-        assert!(sim.advance_by(1.0).is_err());
-        assert!(sim.run_to_completion(false).is_err());
+        for step in 1..=150_000u64 {
+            sim.advance_by(0.001).unwrap();
+            // the tick before step n + 1 fires at n = 0, 20, 40, ...
+            assert_eq!(sim.sensor_ticks, (step - 1) / 20 + 1, "after step {step}");
+        }
+        assert!(sim.is_finished());
     }
 
     #[test]
