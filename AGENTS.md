@@ -2,7 +2,7 @@
 
 Guidance for AI agents and contributors. Read this before changing code.
 
-gripandgo is a micromouse simulator: rigid-body cornering physics at 1 kHz, a 3D CAD chassis, five rangefinders, and maze solvers in C, C++ or Rust loaded as plugins. `mmsim` is the CLI and `mmsim-gui` the egui desktop app.
+gripandgo is a micromouse simulator: rigid-body cornering physics at 1 kHz, a 3D CAD chassis, five rangefinders, and maze solvers in C, C++ or Rust. Each solver runs in a process of its own over the wire_weaver solver contract ([docs/contract.md](docs/contract.md)). `mmsim` is the CLI and `mmsim-gui` the egui desktop app.
 
 ## FEATURES.md and CHANGELOG.md
 
@@ -14,12 +14,15 @@ gripandgo is a micromouse simulator: rigid-body cornering physics at 1 kHz, a 3D
 
 | Path | Crate | What |
 |---|---|---|
-| `sdk/rust/` | `micromouse-sdk` | The solver contract: `#[repr(C)]` types matching `sdk/c/micromouse_api.h`, the `MicromouseSolver` trait, `export_solver!` |
-| `sdk/c/` | | The C11 header and the C++20 wrapper of the same contract |
-| `crates/mm-core/` | `mm-core` | CAD import, maze, sensors, physics, the simulation session, plugin loading, the 2D renderer |
+| `crates/mm_api/` | `mm_api` | The solver contract: the wire_weaver API with `ww_si` fixed-point quantities |
+| `sdk/rust/` | `micromouse-sdk` | The `MicromouseSolver` trait and the server: `run` in a solver binary, in process for tests |
+| `sdk/c/` | | The C11 header, the C++20 wrapper, the generated `micromouse_units.h` and the vendored `sw_requantize` |
+| `crates/mm-core/` | `mm-core` | CAD import, maze, sensors, physics, the simulation session, the solver client (`SolverLink`), the 2D renderer |
+| `crates/mm-solver-host/` | `mm-solver-host` | Loads a C or C++ solver library and serves it; the `solver-host` subcommand of both binaries |
+| `crates/mm-launch/` | `mm-launch` | Builds a solver from source, starts its process, connects over a local socket |
 | `crates/mm-cli/` | `mm-cli` | `mmsim`: headless runs, renders, sweeps, maze and project tools |
 | `crates/mm-gui/` | `mm-gui` | `mmsim-gui`: the eframe app |
-| `examples/rust_template/` | `rust-sdk-template` | Starter for a Rust solver plugin |
+| `examples/rust_template/` | `rust-sdk-template` | Starter for a Rust solver binary; `examples/c_template`, `cpp_template` for C and C++ |
 
 ## Commands
 
@@ -35,9 +38,9 @@ just install    # deploy-profile build of mmsim and mmsim-gui, put on PATH
 
 - `spirit_level.toml` sets the lints (`spl check`, run by `just lint`); it runs rustfmt and Clippy too, with the workspace lint table. `spl explain LINT` says why and how to fix a finding. Fix the cause; waive only where the code is right, with a reason.
 - Edition 2021 for now, toolchain pinned in `rust-toolchain.toml`. Dependencies come from `[workspace.dependencies]`; every crate has `[lints] workspace = true`.
-- Unsafe code only in `mm-core`'s `plugin` module and the SDK's `export_solver!`: the C ABI of solver plugins. Every unsafe block has a `// SAFETY:` comment.
-- The C header, the C++ wrapper and the Rust SDK are one contract: change them together and bump `MM_ABI_VERSION` when the layout changes.
-- Units last in names: `speed_mps`, `yaw_rad`, `cell_size_m`.
+- Unsafe code only in `mm-solver-host`'s `library` module: loading and calling a C solver. Every unsafe block has a `// SAFETY:` comment.
+- `mm_api`, the C header, the C++ wrapper and `mm-solver-host`'s `abi` module are one contract: change them together and bump `MM_ABI_VERSION` when the C layout changes. `MM_BLESS=1 cargo test -p mm-solver-host --test units_header` regenerates `sdk/c/micromouse_units.h`.
+- Units last in names of plain numbers (C fields, Rust `f32` without a unit type): `front_um`, `speed_mps`. Values with an exact_units or ww_si type carry no suffix: the type names the unit.
 - Commits: `type(scope): change`, imperative, 60 characters at most, a `Tested:` line in the body.
 
 ## Native dependencies

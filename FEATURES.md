@@ -20,7 +20,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The solver serves `init`, `step` and its state; the simulator calls `step` each sensor tick and waits for the answer.
   - Each loaded solver runs in a process of its own over a local socket; the built-in demo and tests run in process.
   - Where: `crates/mm_api/src/lib.rs`, `sdk/rust/`, `crates/mm-core/src/solver/`, `crates/mm-launch/`,
-    `crates/mm-solver-host/`.
+    `crates/mm-solver-host/`; described in `docs/contract.md`.
   - Tested: `in_process_step_roundtrip`, `a_hung_solver_times_out`,
     `c_and_cpp_templates_run_through_the_solver_host`, the ABI layout test.
 - 📋 **SIM-5 tape-recording**

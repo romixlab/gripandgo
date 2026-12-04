@@ -17,12 +17,12 @@ A Linux-native desktop application (`mmsim-gui`) and full-featured companion CLI
   - Import ASCII/Binary **STL** or Wavefront **OBJ** exports directly from SolidWorks, Fusion 360, Onshape, FreeCAD, or KiCad.
   - Automatically extracts bounding dimensions, volume, Center of Mass (CoM), yaw inertia $I_{zz}$, 2D convex collision hull, and shaded top-down 3D facets for live rendering.
 - **Multi-Language Solver SDK (`C`, `C++`, `Rust`)**:
-  - Standard zero-overhead C ABI (`sdk/c/micromouse_api.h`), C++20 wrapper (`sdk/c/micromouse_cpp.hpp`), and Rust SDK crate (`sdk/rust`).
-  - Pass source files (`.c`, `.cpp`, `Cargo.toml`) or compiled `.so` plugins directly to the GUI or CLI — `mmsim` compiles them automatically on the fly!
+  - One wire_weaver solver contract with fixed-point units ([docs/contract.md](docs/contract.md)): a C header (`sdk/c/micromouse_api.h`), a C++20 wrapper (`sdk/c/micromouse_cpp.hpp`), and a Rust SDK crate (`sdk/rust`).
+  - Pass source files (`.c`, `.cpp`, `Cargo.toml`) or compiled `.so` libraries directly to the GUI or CLI — `mmsim` compiles them on the fly. Each solver runs in a process of its own.
   - Three actuation modes:
-    1. **Steering Vector (`MM_DRIVE_VECTOR`)**: command relative angle (e.g. `+20°` at `0.9 m/s` and `5.0 m/s²` acceleration)
-    2. **Chassis Twist (`MM_DRIVE_TWIST`)**: linear speed (`m/s`) + angular yaw rate (`deg/s`)
-    3. **Differential Wheels (`MM_DRIVE_WHEELS`)**: independent left & right wheel speeds (`m/s`)
+    1. **Steering Vector (`MM_DRIVE_VECTOR`)**: steer toward a relative angle at a speed and an acceleration limit
+    2. **Chassis Twist (`MM_DRIVE_TWIST`)**: linear speed + yaw rate
+    3. **Differential Wheels (`MM_DRIVE_WHEELS`)**: independent left & right wheel speeds
 - **2D Rendered View, Gradient Trail & Playback Controls**:
   - Vivid gradient trail (`Run Progress` spectrum or `Speed & Grip` mode highlighting tire slip in red-orange).
   - Play, Pause (`Space`), Reset (`R`), single-tick `Step`, speed presets (`0.25x` – `10x`), and timeline scrubbing.
@@ -39,11 +39,15 @@ simulation/
 ├── Cargo.toml                  # Rust workspace manifest
 ├── sdk/
 │   ├── c/
-│   │   ├── micromouse_api.h    # Standard C11/C++ ABI header
+│   │   ├── micromouse_api.h    # C11/C++ solver contract, ABI version 2
+│   │   ├── micromouse_units.h  # float <-> fixed-point conversions (generated)
 │   │   └── micromouse_cpp.hpp  # C++20 object-oriented wrapper
 │   └── rust/                   # `micromouse-sdk` crate for Rust solvers
 ├── crates/
-│   ├── mm-core/                # CAD, maze, raycast sensors, cornering physics & 2D renderer
+│   ├── mm_api/                 # The solver contract as a wire_weaver API
+│   ├── mm-core/                # CAD, maze, raycast sensors, cornering physics, solver client & 2D renderer
+│   ├── mm-launch/              # Builds a solver and starts its process
+│   ├── mm-solver-host/         # Runs a C or C++ solver library in its own process
 │   ├── mm-cli/                 # `mmsim` command-line tool
 │   └── mm-gui/                 # `mmsim-gui` Linux desktop application (eframe/egui)
 ├── examples/                   # Minimal solver templates (not solvers)
@@ -54,6 +58,7 @@ simulation/
 │   ├── models/                 # 3D CAD meshes (.stl, .obj) + robot profiles (.toml)
 │   └── mazes/                  # Classic 16x16, 12x12, and 8x8 mazes (.maze)
 └── docs/
+    ├── contract.md             # The solver contract and how to write a solver
     ├── slide_deck.html         # Self-contained interactive HTML slide deck
     ├── Micromouse_Simulator_Guide.pptx # PowerPoint / LibreOffice / Google Slides deck
     └── slide_deck.md           # Markdown slide source
@@ -125,7 +130,7 @@ Binaries are placed in `target/release/mmsim-gui` and `target/release/mmsim`.
 
 No maze solvers are included on purpose: micromouse contestants are expected to write their own, so this repo ships only the SDK and the minimal templates in `examples/` (scaffold one with `mmsim algo init --lang <c|cpp|rust>`). If you keep private solvers in a sibling `../algorithms/` folder next to this repo, `mmsim-gui` discovers them automatically.
 
-Every sensor tick (default `50 Hz`, configurable `20–200 Hz`), the simulator raycasts 5 ToF/IR rangefinders (`front_m`, `front_left_m`, `front_right_m`, `left_m`, `right_m`), updates IMU + wheel encoder odometry, and calls `mm_step`.
+Every sensor tick (default `50 Hz`, configurable `20–200 Hz`), the simulator raycasts 5 ToF/IR rangefinders (`front_um`, `front_left_um`, `front_right_um`, `left_um`, `right_um`), updates IMU + wheel encoder odometry, and calls `mm_step`. Every number is a fixed-point integer with its unit last in its name; [docs/contract.md](docs/contract.md) explains the contract and shows a solver in each language.
 
 ### Example in C (`my_solver.c`)
 
@@ -135,22 +140,24 @@ Every sensor tick (default `50 Hz`, configurable `20–200 Hz`), the simulator r
 uint32_t mm_abi_version(void) { return MM_ABI_VERSION; }
 const char* mm_algorithm_name(void) { return "My C Solver"; }
 
-void mm_init(const MmConfig* cfg) {
+int32_t mm_init(const MmConfig* cfg) {
     // Set up your solver state for cfg->maze_width x cfg->maze_height
+    return MM_OK;
 }
 
-MmCommand mm_step(const MmSensorReading* s) {
-    if (s->goal_reached) {
+MmCommand mm_step(const MmSensorFrame* f) {
+    if (f->in_goal) {
         return mm_cmd_stop("Goal Reached!");
     }
-    if (!s->wall_left) {
-        // Accelerate along +20 deg left arc at 0.85 m/s (max 5.0 m/s^2)
-        return mm_cmd_vector(20.0f, 0.85f, 5.0f, "Cornering Left");
+    if (!f->walls.left) {
+        // Steer 20 deg (349 066 urad) left at 0.85 m/s, accelerating at most 5 m/s^2
+        return mm_cmd_vector(349066, 850000, 5000, "Cornering Left");
     }
-    if (!s->wall_front) {
-        return mm_cmd_vector(0.0f, 1.10f, 6.0f, "Straight");
+    if (!f->walls.front) {
+        return mm_cmd_vector(0, 1100000, 6000, "Straight");
     }
-    return mm_cmd_twist(0.0f, -240.0f, 6.0f, "Pivot Right");
+    // Pivot right at 240 deg/s (4 188 790 urad/s)
+    return mm_cmd_twist(0, -4188790, 6000, "Pivot Right");
 }
 ```
 

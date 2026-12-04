@@ -1,0 +1,220 @@
+# The solver contract
+
+A solver is the program that decides how the micromouse drives: it reads the sensors and answers with a drive command. The solver contract is the interface between a solver and the simulator. It fixes what the simulator sends, what the solver answers, the units of every number, and how the two talk.
+
+This page explains how the contract works, how to write a solver in C, C++ or Rust, and why the contract has this shape.
+
+## How a run talks to its solver
+
+The contract is a wire_weaver API, defined once in the `mm_api` crate (`crates/mm_api/src/lib.rs`). wire_weaver is a library that turns a Rust trait into a protocol: one side serves the trait, the other side calls it. In wire_weaver's terms the solver is the *device*, the side that serves the API, and the simulator is the *host*, the side that calls it.
+
+A run makes two kinds of calls:
+
+1. `init(config)`, once before the first tick. The `Config` holds the maze's size, start and goal cells, the cell size, the tick period and the robot's build. It holds no walls: the solver finds them with its sensors.
+2. `step(frame)`, once per sensor tick, 50 times a second by default. The `SensorFrame` holds the five rangefinders, the wall flags, the gyroscope and accelerometer, and the wheel odometry. The solver answers with a `Reply`: a drive `Command` and a status line for people.
+
+```mermaid
+sequenceDiagram
+    participant S as Simulator (host)
+    participant M as Solver (device)
+    S->>M: init(Config)
+    M-->>S: Ok
+    loop every sensor tick
+        S->>M: step(SensorFrame)
+        M-->>S: Reply { command, status }
+        Note over S: physics runs at 1 kHz until the next tick
+    end
+```
+
+The simulator waits for each answer before it runs the physics on. A solver that takes longer than 2 seconds for one call ends the run with an error. So does a solver that crashes or goes away. The simulator shows why the run ended.
+
+A solver can also refuse a call with a `SolverFault`:
+
+- `Unsupported`: the solver cannot run this maze or robot.
+- `BadAnswer`: the solver's answer breaks the contract, for example a status line that is not UTF-8.
+
+The solver also serves its own state as properties: its name, its `Phase` (idle, exploring, returning, speed run, done) and the cell it heads for. The simulator reads the name once and shows it.
+
+### Drive commands
+
+A `Command` says what the wheels do until the next tick:
+
+| Command | Fields | Meaning |
+|---|---|---|
+| `Vector` | `steer`, `speed`, `accel` | Turn toward `steer` from the heading now, left positive, and run at `speed`. |
+| `Twist` | `speed`, `yaw_rate`, `accel` | Run at `speed` while turning at `yaw_rate`, counter-clockwise positive. |
+| `Wheels` | `left`, `right`, `accel` | Drive each wheel at its own speed. |
+| `Stop` | | Brake to a stop. The run is over. |
+
+`accel` is the largest acceleration the motors may use to reach the commanded speed.
+
+### Units and fixed-point numbers
+
+Every number in the contract is a fixed-point integer whose unit and step are part of its type. A length, for example, is `Length = Fixed<Meter, Micro, i32>`: an `i32` that counts micrometres. A range of 0.15 m crosses the contract as the integer 150 000. The types come from `ww_si`, wire_weaver's set of physical units, built on the `exact_units` crate.
+
+| Quantity | Step | Range |
+|---|---|---|
+| Length, position, range | 1 µm | ±2 147 m |
+| Speed | 1 µm/s | ±2 147 m/s |
+| Acceleration | 1 mm/s² | ±2 147 km/s² |
+| Angle, heading | 1 µrad | ±2 147 rad, not wrapped |
+| Yaw rate | 1 µrad/s | ±2 147 rad/s |
+| Time since `init` | 1 µs | 584 000 years |
+| Mass | 1 mg | 4 294 kg |
+| Friction coefficient | 0.001 | 0 to 65.535 |
+
+The simulator computes in floats and converts at the edge of the contract. It rounds to the nearest step, and a tie goes to the even neighbour. A solver therefore sees the same integers on every machine and in every language.
+
+Positions use the maze's frame. The origin is the south-west corner of cell (0, 0), x points east and y points north. Heading 0 points east, and angles grow counter-clockwise.
+
+## Where a solver runs
+
+`mmsim` and `mmsim-gui` take a solver as a path and start it in a process of its own. A crash or a hang in the solver then ends that process and leaves the simulator running. The simulator and the solver process talk over a local socket, a Unix domain socket in the user's runtime directory.
+
+| Solver | What the simulator does |
+|---|---|
+| `.c` | Compiles it with `gcc -std=c11` into a shared library, then runs it in the solver host. |
+| `.cpp`, `.cc`, `.cxx` | Compiles it with `g++ -std=c++20`, then runs it in the solver host. |
+| `.so` | Runs the library in the solver host. |
+| `Cargo.toml`, or a Rust crate's directory | Builds the crate with `cargo build --release` and runs its binary. |
+| `builtin`, or the built-in entry in `mmsim-gui` | Runs the built-in demo solver inside the simulator, with no process. |
+
+```mermaid
+flowchart LR
+    sim["mmsim or mmsim-gui"] -- local socket --> host["solver host process<br/>loads my_solver.so"]
+    sim -- local socket --> rust["Rust solver binary<br/>micromouse_sdk::run"]
+    sim -- in process --> demo["built-in demo solver"]
+```
+
+The *solver host* is a mode of the simulator's own executable, `mmsim solver-host LIBRARY --socket PATH`. It loads a C or C++ shared library and serves it over the contract. It is the only code in the project that calls into a C library, and so the only code with `unsafe` blocks.
+
+The solver process gets a pipe on its standard input and ends when that pipe closes. The simulator closes the pipe, stops the process and removes the socket when the run ends, also when it ends with an error.
+
+The `mm-launch` crate builds and starts solvers, and `mm-core`'s `SolverLink` is the simulator's connection to one. A test can serve a solver inside the test process with `SolverLink::in_process`, over wire_weaver's in-process transport.
+
+## Writing a solver in C
+
+A C solver is one source file that includes `sdk/c/micromouse_api.h` and exports four functions. Start from `examples/c_template/template.c`, or scaffold a copy with `mmsim algo init --lang c ./my_solver`.
+
+```c
+#include "micromouse_api.h"
+#include "micromouse_units.h"
+
+uint32_t mm_abi_version(void) { return MM_ABI_VERSION; }
+const char* mm_algorithm_name(void) { return "Wall follower"; }
+
+static int32_t turn_rate_urad_per_s;
+
+int32_t mm_init(const MmConfig* config) {
+    if (config->maze_width > 16 || config->maze_height > 16) {
+        return MM_UNSUPPORTED;
+    }
+    /* 210 degrees per second, rounded as the simulator rounds */
+    return mm_deg_to_urad(210.0f, &turn_rate_urad_per_s) ? MM_OK : MM_UNSUPPORTED;
+}
+
+MmCommand mm_step(const MmSensorFrame* frame) {
+    if (frame->in_goal) {
+        return mm_cmd_stop("Goal reached");
+    }
+    if (!frame->walls.front && frame->ranges.front_um > 85000) {
+        /* 0.7 m/s, accelerating at most 4.5 m/s2 */
+        return mm_cmd_vector(0, 700000, 4500, "Forward");
+    }
+    return mm_cmd_twist(0, turn_rate_urad_per_s, 5500, "Turn left");
+}
+```
+
+The header carries the same contract as `mm_api`, as plain C structs. Each field names its unit last: `front_um` is in micrometres, `speed_um_per_s` in micrometres per second, `accel_mm_per_s2` in millimetres per second squared, `steer_urad` in microradians. The helpers `mm_cmd_vector`, `mm_cmd_twist`, `mm_cmd_wheels` and `mm_cmd_stop` build a command and copy the status line into it. A status line longer than 63 bytes is cut at a character boundary, so it stays valid UTF-8.
+
+`mm_phase` and `mm_target` are optional exports: the solver host reports `MM_PHASE_IDLE` and cell (0, 0) for a solver without them. `mm_algorithm_name` is optional too, and the file name stands in for a solver without it.
+
+### Converting between floats and the contract's integers
+
+`sdk/c/micromouse_units.h` converts between floats and the contract's integers with the same rounding as the simulator. Each function to the contract returns `false` when the value does not fit in an `int32_t`.
+
+| Function | Converts |
+|---|---|
+| `mm_from_micro(x)`, `mm_to_micro(x, &out)` | Millionths (µm, µm/s, µrad, µs) and the base unit (m, m/s, rad, s) |
+| `mm_from_milli(x)`, `mm_to_milli(x, &out)` | Thousandths (mm/s², mg, friction) and the base unit |
+| `mm_urad_to_deg(x)`, `mm_deg_to_urad(x, &out)` | Microradians and degrees |
+
+For example, `mm_to_micro(0.75f, &speed)` sets `speed` to 750 000 µm/s, and `mm_urad_to_deg(frame->imu.yaw_urad)` gives the heading in degrees. The conversions come from `sdk/c/sw_requantize.c`, which the simulator compiles and links with every C and C++ solver.
+
+## Writing a solver in C++
+
+A C++ solver subclasses `mm::Solver` from `sdk/c/micromouse_cpp.hpp` and exports it with `MM_EXPORT_CPP_SOLVER`. The macro writes the C exports, all of which call one instance of the class. That instance lives as long as the library, and `init` starts each run over. Start from `examples/cpp_template/template.cpp`.
+
+```cpp
+#include "micromouse_cpp.hpp"
+
+class WallFollower final : public mm::Solver {
+public:
+    const char* name() const override { return "Wall follower"; }
+    int32_t init(const MmConfig&) override { return MM_OK; }
+    MmCommand step(const MmSensorFrame& frame) override {
+        if (frame.in_goal) return mm_cmd_stop("Goal reached");
+        if (!frame.walls.front) return mm_cmd_vector(0, 700000, 4500, "Forward");
+        return mm_cmd_twist(0, 3665191, 5500, "Turn left");
+    }
+};
+
+MM_EXPORT_CPP_SOLVER(WallFollower)
+```
+
+`phase()` and `target()` are virtual too, with defaults for a solver that does not report them.
+
+## Writing a solver in Rust
+
+A Rust solver is a small binary crate. It implements the `MicromouseSolver` trait of the `micromouse-sdk` crate and hands an instance to `micromouse_sdk::run` in `main`. `run` reads the `--socket PATH` argument the simulator passes, serves the solver on that socket, and returns when the simulator closes the pipe on standard input. Start from `examples/rust_template`, or scaffold a copy with `mmsim algo init --lang rust ./my_solver`.
+
+```rust
+use micromouse_sdk::mm_api::{Acceleration, Angle, Command, ConfigOwned, ReplyOwned, SensorFrame, SolverFault, Speed};
+use micromouse_sdk::{run, MicromouseSolver, RunError};
+
+struct WallFollower;
+
+impl MicromouseSolver for WallFollower {
+    fn name(&self) -> &str {
+        "Wall follower"
+    }
+
+    fn init(&mut self, _config: &ConfigOwned) -> Result<(), SolverFault> {
+        Ok(())
+    }
+
+    fn step(&mut self, frame: &SensorFrame) -> Result<ReplyOwned, SolverFault> {
+        let command = if frame.in_goal {
+            Command::Stop
+        } else {
+            Command::Vector {
+                steer: Angle::bounded(0),
+                speed: Speed::bounded(700_000),
+                accel: Acceleration::bounded(4_500),
+            }
+        };
+        Ok(ReplyOwned { command, status: "Forward".to_owned() })
+    }
+}
+
+fn main() -> Result<(), RunError> {
+    run(WallFollower)
+}
+```
+
+The values are the contract's `Fixed` types. `Speed::bounded(700_000)` is 700 000 µm/s, and `frame.ranges.front.get()` is the front range in micrometres. To compute in metres, convert with `exact_units`: `Fixed::<units::Speed, One, f32>::try_new(0.7)` and then `to_rounded::<Micro, i32>(Rounding::NearestEven)` gives the contract's speed. The template shows both directions.
+
+`phase` and `target` are trait methods with defaults; override them to report the solver's state.
+
+## Why the contract has this shape
+
+- **One definition for every language.** The Rust API in `mm_api` is the source. The C header mirrors it field for field, and the solver host converts between the two in one place (`crates/mm-solver-host/src/abi.rs`). A test checks the header's struct layout against the Rust mirror. Another test fails when `micromouse_units.h` no longer matches the conversions it was generated from.
+- **A process per solver.** A solver is code the simulator does not control. In its own process, a solver that crashes, loops forever or corrupts memory ends only that process, and the simulator reports the failure. Each time the simulator loads a solver it starts a fresh process, so a rebuilt solver always runs its new code.
+- **Fixed-point integers.** A float rounds differently depending on how it was computed. A solver on another machine or in another language could then see a slightly different range for the same pose. An integer with a known step is the same everywhere. It is also what a real robot's sensors produce, so a solver carries over to firmware without a change of units.
+- **wire_weaver rather than C functions alone.** A wire_weaver API is a protocol. The same solver can run in the simulator's process, in a process of its own, or on the robot over a link to a PC. The simulator calls a solver through the same client in every case. A C function call only works inside one process.
+
+## Changing the contract
+
+The API in `mm_api`, the C header `sdk/c/micromouse_api.h`, the C++ wrapper `sdk/c/micromouse_cpp.hpp` and the solver host's mirror in `crates/mm-solver-host/src/abi.rs` are one contract. Change them together, and raise `MM_ABI_VERSION` when the C layout changes.
+
+`sdk/c/micromouse_units.h` is generated by the test `units_header_is_current` in `crates/mm-solver-host/tests/units_header.rs`. After a change to the conversions, run that test with `MM_BLESS=1` set to write the header again.

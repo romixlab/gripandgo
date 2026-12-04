@@ -178,7 +178,7 @@ cargo build --release
           <ul>
             <li><strong>1. Maze</strong>: Switch presets, generate random <code>16x16</code> mazes, or click <code>Edit Walls</code> to click-toggle walls directly on the 2D canvas.</li>
             <li><strong>2. Robot (3D CAD &amp; Grip)</strong>: Load <code>.stl</code>/<code>.obj</code> CAD meshes and tune <strong>Weight (g)</strong>, <strong>Tire Grip (&mu;)</strong>, and <strong>Sensor Hz</strong>.</li>
-            <li><strong>3. Solver</strong>: Select or load any <code>.c</code>, <code>.cpp</code>, <code>Cargo.toml</code>, or <code>.so</code> plugin.</li>
+            <li><strong>3. Solver</strong>: Select or load any <code>.c</code>, <code>.cpp</code>, <code>Cargo.toml</code>, or <code>.so</code> solver.</li>
             <li><strong>4. Telemetry &amp; Playback</strong>: Play/Pause (<code>Space</code>), Reset (<code>R</code>), Step, <code>0.25x..10x</code> speed, and timeline scrubber!</li>
           </ul>
         </div>
@@ -248,23 +248,25 @@ if F_req &gt; mu_s * F_N:
   <!-- SLIDE 5 -->
   <section class="slide">
     <h2>4. Writing Maze Solvers in C, C++, or Rust</h2>
-    <p style="margin-bottom:14px;">At <code>sensor_hz</code> (default <code>50 Hz</code>), your solver receives <code>MmSensorReading</code> (5 ToF rangefinders + IMU + encoders) and returns <code>MmCommand</code>:</p>
+    <p style="margin-bottom:14px;">At <code>sensor_hz</code> (default <code>50 Hz</code>), your solver receives a sensor frame (5 ToF rangefinders + IMU + encoders, fixed-point integers) and returns a drive command:</p>
     <div class="grid-3">
       <div class="card">
         <h3>C11 (<code>micromouse_api.h</code>)</h3>
         <pre><code>#include "micromouse_api.h"
 
-void mm_init(const MmConfig* cfg) {}
+int32_t mm_init(const MmConfig* cfg) {
+  return MM_OK;
+}
 
-MmCommand mm_step(const MmSensorReading* s) {
-  if (s-&gt;goal_reached)
+MmCommand mm_step(const MmSensorFrame* f) {
+  if (f-&gt;in_goal)
     return mm_cmd_stop("Solved!");
-  if (!s-&gt;wall_left)
-    // +20 deg arc @ 0.85 m/s
+  if (!f-&gt;walls.left)
+    // +20 deg arc @ 0.85 m/s, in urad, um/s
     return mm_cmd_vector(
-      20.0f, 0.85f, 5.0f, "Left Arc");
+      349066, 850000, 5000, "Left Arc");
   return mm_cmd_vector(
-    0.0f, 1.2f, 6.0f, "Straight");
+    0, 1200000, 6000, "Straight");
 }</code></pre>
       </div>
       <div class="card">
@@ -273,37 +275,44 @@ MmCommand mm_step(const MmSensorReading* s) {
 
 class MySolver : public mm::Solver {
 public:
-  void init(const MmConfig&amp; c) override {}
+  int32_t init(const MmConfig&amp; c) override {
+    return MM_OK;
+  }
   MmCommand step(
-      const MmSensorReading&amp; s) override {
-    if (!s.wall_front)
+      const MmSensorFrame&amp; f) override {
+    if (!f.walls.front)
       return mm_cmd_twist(
-        0.9f, 0.0f, 5.0f, "Cruise");
+        900000, 0, 5000, "Cruise");
     return mm_cmd_twist(
-      0.0f, 240.0f, 6.0f, "Turn");
+      0, 4188790, 6000, "Turn");
   }
 };
 MM_EXPORT_CPP_SOLVER(MySolver)</code></pre>
       </div>
       <div class="card">
         <h3>Rust (<code>micromouse-sdk</code>)</h3>
-        <pre><code>use micromouse_sdk::*;
+        <pre><code>use micromouse_sdk::{mm_api::*, *};
 
 struct MySolver;
 impl MicromouseSolver for MySolver {
-  fn init(&amp;mut self, _: &amp;MmConfig) {}
-  fn step(&amp;mut self,
-          s: &amp;MmSensorReading) -&gt; MmCommand {
-    if s.wall_front == 0 {
-      MmCommand::wheels(
-        0.8, 0.8, 5.0, "Wheels Fwd")
-    } else {
-      MmCommand::wheels(
-        -0.3, 0.3, 6.0, "Spin Left")
-    }
+  fn name(&amp;self) -&gt; &amp;str { "Mine" }
+  fn init(&amp;mut self, _: &amp;ConfigOwned)
+      -&gt; Result&lt;(), SolverFault&gt; { Ok(()) }
+  fn step(&amp;mut self, f: &amp;SensorFrame)
+      -&gt; Result&lt;ReplyOwned, SolverFault&gt; {
+    let (l, r) = if f.walls.front {
+      (-300_000, 300_000) } else {
+      (800_000, 800_000) };
+    Ok(ReplyOwned { status: "Go".into(),
+      command: Command::Wheels {
+        left: Speed::bounded(l),
+        right: Speed::bounded(r),
+        accel: Acceleration::bounded(5_000) } })
   }
 }
-export_solver!(MySolver);</code></pre>
+fn main() -&gt; Result&lt;(), RunError&gt; {
+  run(MySolver)
+}</code></pre>
       </div>
     </div>
   </section>

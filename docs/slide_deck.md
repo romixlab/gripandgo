@@ -21,8 +21,8 @@ paginate: true
   - Resolves exact 2D convex-hull collisions from your **3D CAD mesh** against walls & `12 mm` posts
 - **Sensor & Solver Loop (`50 Hz` default, configurable `20–200 Hz`)**:
   - Casts 5 ToF/IR range rays: `front`, `front_left (+45°)`, `front_right (-45°)`, `left (+90°)`, `right (-90°)`
-  - Packages IMU (`gyro_yaw_rad`, `gyro_yaw_rate_rps`, accelerations) + wheel encoders
-  - Invokes your C / C++ / Rust `mm_step()` function and applies the returned `MmCommand`
+  - Packages IMU (`yaw_urad`, `yaw_rate_urad_per_s`, accelerations) + wheel encoders as fixed-point integers
+  - Calls your C / C++ / Rust solver's `step` in its own process and applies the returned command
 
 ---
 
@@ -76,24 +76,24 @@ Export your Micromouse assembly from SolidWorks, Fusion 360, Onshape, FreeCAD, o
 
 ## 5. Implementing Solvers in C, C++, or Rust
 
-All three languages use the same zero-overhead C ABI (`sdk/c/micromouse_api.h`):
+All three languages share one wire_weaver solver contract; C and C++ use its header `sdk/c/micromouse_api.h` ([contract.md](contract.md)):
 
 - **C (`my_solver.c`)**:
   ```c
   #include "micromouse_api.h"
-  void mm_init(const MmConfig* cfg) { /* setup map */ }
-  MmCommand mm_step(const MmSensorReading* s) {
-      // Accelerate at +20 deg relative steering angle toward 0.90 m/s
-      if (!s->wall_left) return mm_cmd_vector(20.0f, 0.90f, 5.0f, "Left Arc");
-      return mm_cmd_vector(0.0f, 1.20f, 6.0f, "Straight");
+  int32_t mm_init(const MmConfig* cfg) { /* setup map */ return MM_OK; }
+  MmCommand mm_step(const MmSensorFrame* f) {
+      // Steer +20 deg (349 066 urad) toward 0.90 m/s (900 000 um/s)
+      if (!f->walls.left) return mm_cmd_vector(349066, 900000, 5000, "Left Arc");
+      return mm_cmd_vector(0, 1200000, 6000, "Straight");
   }
   ```
 - **C++20 (`my_solver.cpp`)**: Subclass `mm::Solver` + `MM_EXPORT_CPP_SOLVER(MySolver)`
-- **Rust (`src/lib.rs`)**: Implement `MicromouseSolver` + `export_solver!(MySolver::new())`
+- **Rust (`src/main.rs`)**: Implement `MicromouseSolver` + `fn main() { micromouse_sdk::run(MySolver::new()) }`
 - **Three Actuation Modes**:
-  1. `mm_cmd_vector(angle_deg, speed_mps, accel_mps2, status)` — steered arc vector
-  2. `mm_cmd_twist(speed_mps, yaw_rate_dps, accel_mps2, status)` — linear + angular velocity
-  3. `mm_cmd_wheels(left_mps, right_mps, accel_mps2, status)` — dual H-bridge wheel speeds
+  1. `mm_cmd_vector(steer_urad, speed_um_per_s, accel_mm_per_s2, status)` — steered arc vector
+  2. `mm_cmd_twist(speed_um_per_s, yaw_rate_urad_per_s, accel_mm_per_s2, status)` — linear + angular velocity
+  3. `mm_cmd_wheels(left_um_per_s, right_um_per_s, accel_mm_per_s2, status)` — dual H-bridge wheel speeds
 
 ---
 

@@ -9,6 +9,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - GitHub Actions CI: `just lint` and `just test` on pushes to main and on pull requests.
 - spirit_level checks, rustfmt and Clippy included (`just lint` is `spl check`), the standard `just` recipes and the repo's rule files.
 - Each solver runs in its own process over wire_weaver; a crash or hang ends the run with an error (SIM-4).
+- `docs/contract.md` describes the solver contract and how to write a solver in C, C++ and Rust.
 - `micromouse_units.h` converts between floats and the contract's fixed-point integers in C and C++.
 
 ### Changed
