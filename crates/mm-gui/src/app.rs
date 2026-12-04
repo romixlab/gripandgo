@@ -328,12 +328,28 @@ impl MicromouseGuiApp {
 
     /// Moves the maze view one physics step on: along the tape, or, at its newest step, the run takes one.
     pub(crate) fn step_once(&mut self) {
+        self.step_to(|step| step + 1);
+    }
+
+    /// Moves the maze view on to the next sensor tick: along the tape, or past its newest step, the run takes the
+    /// steps to it.
+    pub(crate) fn step_tick(&mut self) {
+        let every = u64::from(self.session.settings.sensor_every_steps());
+        self.step_to(|step| (step / every + 1) * every);
+    }
+
+    /// Moves the maze view to the step `next` gives of the step shown, pausing the run.
+    fn step_to(&mut self, next: impl Fn(u64) -> u64) {
         self.playing = false;
-        if let Some(place) = self.shown.steps().and_then(|s| s.stepped(self.place)) {
+        let shown = self.shown.steps().map(|s| (s, s.step(self.place)));
+        let target = next(shown.map_or(self.session.physics_steps(), |(_, step)| step));
+        if let Some(place) = shown.and_then(|(s, _)| s.place_of(target)) {
             self.show_place(place);
         } else {
             self.place = Place::Live;
-            self.advance(1.0 / self.session.settings.physics_rate_hz());
+            let steps = target.saturating_sub(self.session.physics_steps());
+            // a few sensor periods at most: exact in an f32
+            self.advance(steps as f32 / self.session.settings.physics_rate_hz());
             self.sync_shown();
         }
     }

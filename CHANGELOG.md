@@ -38,7 +38,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Breaking: `mmsim replay` reads a recorded `.wwt` project, its newest run or `--run N`; JSON replays are gone (SIM-5).
 - Breaking: `mmsim run --export-replay` is removed; `--record PATH` keeps the run instead (SIM-5).
 - `mmsim run --export-csv` writes a row for every physics step, read from the run's tape (SIM-5).
-- `mmsim-gui`'s Step button and scrubber move one physics step instead of one sensor tick (GUI-3).
+- `mmsim-gui`'s scrubber and Shift+Step move one physics step; Step moves to the next sensor tick (GUI-3).
 - Breaking: tape setup, summary, drive mode and run end are typed wire_weaver values; JSON-track tapes no longer read (SIM-5).
 - `mmsim-gui` takes eventfull's dark theme, colours and fonts throughout, so the app and its timeline look alike (GUI-7).
 

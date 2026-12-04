@@ -185,18 +185,19 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     slipping and wall-contact spans, and the cells entered and goals reached by name.
   - The maze view draws from the tape at 1 kHz: the robot, rays, readouts and trail at any physics step. Time links
     both ways on the `sim` clock. A cursor put on the timeline pauses the run and stays at its tick; the view shows
-    the step at or before it. While live, the cursor is the newest step's tick. Step and the scrubber move one
-    physics step.
+    the step at or before it. While live, the cursor is the newest step's tick. Step moves to the next sensor
+    tick (20 ms at 50 Hz); Shift+Step and the scrubber move one physics step (1 ms). Step's tooltip says both.
   - The time under the timeline's pointer is a ring on the trail, and a timeline selection draws its stretch of
     trail in white. The trail is thinned to the zoom, a point every 3 px.
   - Where: `crates/mm-gui/src/recording.rs`, `shown.rs` (the run read from the tape), `timeline/` (`link.rs` places
-    and steps, `looks.rs` units and decoders), `app.rs` (`advance`, `step_once`), `panels.rs` (`show_timeline`),
+    and steps, `looks.rs` units and decoders), `app.rs` (`advance`, `step_tick`, `step_once`), `panels.rs` (`show_timeline`),
     `canvas.rs`.
   - Tested: `every_run_the_app_plays_is_a_run_of_its_tape`, `a_temporary_project_goes_with_its_folder_when_it_closes`,
     the `timeline::link` and `timeline::looks` tests, `the_app_renders_with_its_timeline_drawn_through_wgpu`
     (headless, on llvmpipe, paused at an arbitrary tick), `a_cursor_at_any_tick_shows_the_robot_of_that_tick`,
     `the_live_cursor_is_the_newest_tick_the_view_follows`,
-    `a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one`.
+    `a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one`,
+    `a_step_moves_to_the_next_sensor_tick_along_the_tape_then_the_run_takes_it`.
 - ✅ **GUI-7 eventfull-theme**
   - The whole app takes eventfull's dark theme, so the side panel, maze view and playback bar look like the
     timeline. egui's visuals come from eventfull's `Colors::DARK`: surfaces, raised fills, hairlines and ink levels.

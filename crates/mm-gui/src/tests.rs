@@ -513,6 +513,31 @@ fn a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one() {
     assert_eq!(app.playhead().at, tick_of(501));
 }
 
+#[test]
+fn a_step_moves_to_the_next_sensor_tick_along_the_tape_then_the_run_takes_it() {
+    let mut app = demo_app();
+    app.advance(0.5);
+    app.sync_shown();
+    app.cursor_put(Tick(250_400_000));
+    app.step_tick();
+    assert_eq!(
+        app.shown.robot().map(|r| r.step),
+        Some(260),
+        "the next 20 ms tick"
+    );
+    app.step_tick();
+    assert_eq!(app.playhead().at, tick_of(280), "the cursor on the tick");
+
+    let steps = app.shown.steps().expect("the run on the tape");
+    app.show_place(steps.scrubbed(499));
+    app.step_tick();
+    assert_eq!(app.shown.robot().map(|r| r.step), Some(500), "the newest");
+    app.step_tick();
+    assert_eq!(app.place, Place::Live, "past the tape: the run steps");
+    assert_eq!(app.session.physics_steps(), 520, "to the next sensor tick");
+    assert_eq!(app.shown.robot().map(|r| r.step), Some(520));
+}
+
 /// Whether `out` asks the window for a screenshot.
 fn asks_for_screenshot(out: &egui::FullOutput) -> bool {
     out.viewport_output.values().any(|v| {

@@ -623,12 +623,22 @@ impl MicromouseGuiApp {
             self.rebuild_simulation(false);
         }
 
+        let settings = &self.session.settings;
+        let tick_ms = 1000.0 * settings.sensor_every_steps() as f32 / settings.physics_rate_hz();
+        let step_ms = 1000.0 / settings.physics_rate_hz();
+        let step_tip = format!(
+            "Advance to the next sensor tick ({tick_ms:.0} ms)\nShift+click: one physics step ({step_ms:.0} ms)"
+        );
         if ui
             .add_sized([64.0, 32.0], egui::Button::new("⏭ Step"))
-            .on_hover_text("Advance one physics step")
+            .on_hover_text(step_tip)
             .clicked()
         {
-            self.step_once();
+            if ui.input(|i| i.modifiers.shift) {
+                self.step_once();
+            } else {
+                self.step_tick();
+            }
         }
     }
 

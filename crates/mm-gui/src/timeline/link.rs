@@ -52,10 +52,9 @@ impl Steps {
         }
     }
 
-    /// The place one physics step after `place`; none at the newest step, where the run has to take the step first.
-    pub(crate) fn stepped(self, place: Place) -> Option<Place> {
-        let next = self.step(place) + 1;
-        (next <= self.newest).then(|| Place::At(self.clock.tick_of(next)))
+    /// The place of step `step` along the tape; none past the newest step, which the run has to take first.
+    pub(crate) fn place_of(self, step: u64) -> Option<Place> {
+        (step <= self.newest).then(|| Place::At(self.clock.tick_of(step)))
     }
 
     /// The place of step `step`, as the scrubber sets it: live at the newest.
@@ -124,11 +123,12 @@ mod tests {
     #[test]
     fn a_step_or_a_scrub_moves_one_physics_step() {
         let s = steps();
+        let stepped = |place| s.place_of(s.step(place) + 1);
         let put = Place::At(Tick(1_234_567_891));
-        assert_eq!(s.stepped(put), Some(Place::At(ms(1235))));
-        assert_eq!(s.stepped(Place::At(ms(2999))), Some(Place::At(ms(3000))));
-        assert_eq!(s.stepped(Place::At(ms(3000))), None, "the run takes it");
-        assert_eq!(s.stepped(Place::Live), None);
+        assert_eq!(stepped(put), Some(Place::At(ms(1235))));
+        assert_eq!(stepped(Place::At(ms(2999))), Some(Place::At(ms(3000))));
+        assert_eq!(stepped(Place::At(ms(3000))), None, "the run takes it");
+        assert_eq!(stepped(Place::Live), None);
         assert_eq!(s.scrubbed(1500), Place::At(ms(1500)));
         assert_eq!(s.scrubbed(1501), Place::At(ms(1501)), "a step apart");
         assert_eq!(s.scrubbed(3000), Place::Live, "the newest is live");
