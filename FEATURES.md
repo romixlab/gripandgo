@@ -99,11 +99,15 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls`; a `--screenshot-after-sec` run.
 - 🐛 **GUI-4 algo-argument-ignored**
   - `mmsim-gui --algo PATH` starts with that solver selected.
-  - Bug: the solver list with the new entry is built and dropped, so the last preset runs (`crates/mm-gui/src/main.rs` `new_with_args`).
+  - Bug: the solver list with the new entry is built and dropped, so the last preset runs (`crates/mm-gui/src/app.rs` `new_in`).
 - 🐛 **GUI-5 solver-launch-blocks-ui**
   - `mmsim-gui` builds and starts the selected solver when a run starts.
   - Bug: the build (gcc, g++ or cargo) and the process start run on the UI thread, so the window freezes until they
-    finish (`crates/mm-gui/src/main.rs` `start_session`).
+    finish (`crates/mm-gui/src/session.rs` `start_session`).
+- 🐛 **GUI-6 sensor-rate-stops-recording**
+  - The sensor rate slider changes the rate of the run being played.
+  - Bug: a rate changed in the middle of a run puts the solver ticks off the tape's grid, so the recording stops with
+    a banner (`crates/mm-gui/src/recording.rs`).
 - 🚧 **GUI-3 eventfull-timeline**
   - eventfull's timeline beside the maze view, its cursor and selection linked to the trail.
   - The app records every run it plays into one live eventfull project through `mm-tape`, each restart a run of its
