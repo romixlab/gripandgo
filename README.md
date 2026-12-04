@@ -25,7 +25,7 @@ A Linux-native desktop application (`mmsim-gui`) and full-featured companion CLI
     3. **Differential Wheels (`MM_DRIVE_WHEELS`)**: independent left & right wheel speeds
 - **2D Rendered View, Gradient Trail & Playback Controls**:
   - Vivid gradient trail (`Run Progress` spectrum or `Speed & Grip` mode highlighting tire slip in red-orange).
-  - Play, Pause (`Space`), Reset (`R`), single-tick `Step` (Shift+click: one physics step), speed presets (`0.25x` – `10x`), and timeline scrubbing.
+  - Play, Pause (`Space`), Reset (`R`), single-tick `Step` (Shift+click: one physics step; keys L and J forward and back, K play), speed presets (`0.25x` – `10x`), and timeline scrubbing.
   - Built-in interactive **Wall Editor** in the GUI + ASCII `.maze` / `.toml` / `.json` support.
 - **Powerhouse Companion CLI (`mmsim`)**:
   - Headless runs, high-DPI **PNG** & **SVG** trail rendering, **CSV** exports, replays of recorded runs, multi-parameter **weight $\times$ traction sweeps**, maze generation/editing, CAD analysis, and one-command project scaffolding.

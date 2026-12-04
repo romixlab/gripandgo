@@ -186,7 +186,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The maze view draws from the tape at 1 kHz: the robot, rays, readouts and trail at any physics step. Time links
     both ways on the `sim` clock. A cursor put on the timeline pauses the run and stays at its tick; the view shows
     the step at or before it. While live, the cursor is the newest step's tick. Step moves to the next sensor
-    tick (20 ms at 50 Hz); Shift+Step and the scrubber move one physics step (1 ms). Step's tooltip says both.
+    tick (20 ms at 50 Hz); Shift+Step and the scrubber move one physics step (1 ms). Step's tooltip says both and names the keys. As in a video editor, L steps forward and J
+    back a sensor tick, Shift+L and Shift+J one physics step, and K plays and pauses; no shortcut acts while a text
+    field has focus.
   - The time under the timeline's pointer is a ring on the trail, and a timeline selection draws its stretch of
     trail in white. The trail is thinned to the zoom, a point every 3 px.
   - Where: `crates/mm-gui/src/recording.rs`, `shown.rs` (the run read from the tape), `timeline/` (`link.rs` places
@@ -197,7 +199,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     (headless, on llvmpipe, paused at an arbitrary tick), `a_cursor_at_any_tick_shows_the_robot_of_that_tick`,
     `the_live_cursor_is_the_newest_tick_the_view_follows`,
     `a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one`,
-    `a_step_moves_to_the_next_sensor_tick_along_the_tape_then_the_run_takes_it`.
+    `a_step_moves_to_the_next_sensor_tick_along_the_tape_then_the_run_takes_it`,
+    `l_and_j_step_a_sensor_tick_shift_a_physics_step_and_k_plays`, `a_key_typed_into_a_text_field_does_not_step`.
 - ✅ **GUI-7 eventfull-theme**
   - The whole app takes eventfull's dark theme, so the side panel, maze view and playback bar look like the
     timeline. egui's visuals come from eventfull's `Colors::DARK`: surfaces, raised fills, hairlines and ink levels.

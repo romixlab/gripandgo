@@ -538,6 +538,102 @@ fn a_step_moves_to_the_next_sensor_tick_along_the_tape_then_the_run_takes_it() {
     assert_eq!(app.shown.robot().map(|r| r.step), Some(520));
 }
 
+/// One frame of `app` in `ctx`, with `key` pressed with `modifiers` when given; a run of `extra` after the app.
+fn frame_with_key(
+    ctx: &egui::Context,
+    app: &mut MicromouseGuiApp,
+    key: Option<(egui::Key, egui::Modifiers)>,
+    mut extra: impl FnMut(&mut egui::Ui),
+) {
+    // the held modifiers first, as a window reports them, then the key
+    let events: Vec<egui::Event> = key
+        .map(|(key, modifiers)| {
+            [
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                },
+            ]
+        })
+        .into_iter()
+        .flatten()
+        .collect();
+    let raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(
+            Pos2::ZERO,
+            Vec2::new(SCREEN_W, SCREEN_H),
+        )),
+        events,
+        ..Default::default()
+    };
+    let mut out = ctx.run_ui(raw, |ui| {
+        app.render_ui(ui);
+        extra(ui);
+    });
+    out.textures_delta.clear();
+}
+
+#[test]
+fn l_and_j_step_a_sensor_tick_shift_a_physics_step_and_k_plays() {
+    let mut app = demo_app();
+    app.advance(0.5);
+    app.sync_shown();
+    let ctx = egui::Context::default();
+    // the first frames bind the fonts before the app draws or takes keys
+    for _ in 0..2 {
+        frame_with_key(&ctx, &mut app, None, |_| {});
+    }
+    app.cursor_put(Tick(250_400_000));
+    let step = |app: &MicromouseGuiApp| app.shown.robot().map(|r| r.step);
+    let (none, shift) = (egui::Modifiers::NONE, egui::Modifiers::SHIFT);
+    for (key, modifiers, want) in [
+        (egui::Key::L, none, 260),
+        (egui::Key::L, shift, 261),
+        (egui::Key::J, none, 260),
+        (egui::Key::J, none, 240),
+        (egui::Key::J, shift, 239),
+    ] {
+        frame_with_key(&ctx, &mut app, Some((key, modifiers)), |_| {});
+        assert_eq!(step(&app), Some(want), "{key:?} with {modifiers:?}");
+    }
+    frame_with_key(&ctx, &mut app, Some((egui::Key::K, none)), |_| {});
+    assert!(app.playing, "K plays");
+    frame_with_key(&ctx, &mut app, Some((egui::Key::K, none)), |_| {});
+    assert!(!app.playing, "and pauses");
+}
+
+#[test]
+fn a_key_typed_into_a_text_field_does_not_step() {
+    let mut app = demo_app();
+    app.advance(0.5);
+    app.sync_shown();
+    let ctx = egui::Context::default();
+    let mut text = String::new();
+    for _ in 0..3 {
+        frame_with_key(&ctx, &mut app, None, |ui| {
+            ui.text_edit_singleline(&mut text).request_focus();
+        });
+    }
+    app.cursor_put(Tick(250_400_000));
+    let none = egui::Modifiers::NONE;
+    frame_with_key(&ctx, &mut app, Some((egui::Key::L, none)), |ui| {
+        ui.text_edit_singleline(&mut text);
+    });
+    assert_eq!(
+        app.shown.robot().map(|r| r.step),
+        Some(250),
+        "L went to the field"
+    );
+    frame_with_key(&ctx, &mut app, Some((egui::Key::K, none)), |ui| {
+        ui.text_edit_singleline(&mut text);
+    });
+    assert!(!app.playing, "and so did K");
+}
+
 /// Whether `out` asks the window for a screenshot.
 fn asks_for_screenshot(out: &egui::FullOutput) -> bool {
     out.viewport_output.values().any(|v| {

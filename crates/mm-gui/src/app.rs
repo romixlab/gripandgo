@@ -338,6 +338,17 @@ impl MicromouseGuiApp {
         self.step_to(|step| (step / every + 1) * every);
     }
 
+    /// Moves the maze view back to the sensor tick before the step shown, along the tape.
+    pub(crate) fn step_tick_back(&mut self) {
+        let every = u64::from(self.session.settings.sensor_every_steps());
+        self.step_to(|step| (step.saturating_sub(1) / every) * every);
+    }
+
+    /// Moves the maze view back one physics step, along the tape.
+    pub(crate) fn step_once_back(&mut self) {
+        self.step_to(|step| step.saturating_sub(1));
+    }
+
     /// Moves the maze view to the step `next` gives of the step shown, pausing the run.
     fn step_to(&mut self, next: impl Fn(u64) -> u64) {
         self.playing = false;
@@ -361,24 +372,49 @@ impl MicromouseGuiApp {
             }
             return;
         }
-        ctx.input(|i| {
-            if i.key_pressed(Key::Space) {
-                if self.session.is_finished() && self.place == Place::Live {
-                    self.rebuild_simulation(true);
-                } else {
-                    self.playing = !self.playing;
-                }
-            }
-            if i.key_pressed(Key::R) {
-                self.rebuild_simulation(false);
-            }
-            if i.key_pressed(Key::Minus) {
-                self.playback_speed = (self.playback_speed * 0.5).max(0.125);
-            }
-            if i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals) {
-                self.playback_speed = (self.playback_speed * 2.0).min(16.0);
-            }
+        // a key typed into a text field is the field's
+        if ctx.text_edit_focused() {
+            return;
+        }
+        let (play_pause, reset, slower, faster) = ctx.input(|i| {
+            (
+                i.key_pressed(Key::Space) || i.key_pressed(Key::K),
+                i.key_pressed(Key::R),
+                i.key_pressed(Key::Minus),
+                i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals),
+            )
         });
+        if play_pause {
+            if self.session.is_finished() && self.place == Place::Live {
+                self.rebuild_simulation(true);
+            } else {
+                self.playing = !self.playing;
+            }
+        }
+        if reset {
+            self.rebuild_simulation(false);
+        }
+        if slower {
+            self.playback_speed = (self.playback_speed * 0.5).max(0.125);
+        }
+        if faster {
+            self.playback_speed = (self.playback_speed * 2.0).min(16.0);
+        }
+        // as in a video editor: L forward, J back, a sensor tick each, one physics step with Shift
+        let (forward, back, shift) = ctx.input(|i| {
+            (
+                i.key_pressed(Key::L),
+                i.key_pressed(Key::J),
+                i.modifiers.shift,
+            )
+        });
+        match (forward, back, shift) {
+            (true, _, false) => self.step_tick(),
+            (true, _, true) => self.step_once(),
+            (false, true, false) => self.step_tick_back(),
+            (false, true, true) => self.step_once_back(),
+            (false, false, _) => {}
+        }
     }
 }
 

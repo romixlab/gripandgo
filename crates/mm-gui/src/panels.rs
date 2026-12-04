@@ -627,7 +627,7 @@ impl MicromouseGuiApp {
         let tick_ms = 1000.0 * settings.sensor_every_steps() as f32 / settings.physics_rate_hz();
         let step_ms = 1000.0 / settings.physics_rate_hz();
         let step_tip = format!(
-            "Advance to the next sensor tick ({tick_ms:.0} ms)\nShift+click: one physics step ({step_ms:.0} ms)"
+            "Advance to the next sensor tick ({tick_ms:.0} ms), key L; J steps back\nShift+click, Shift+L, Shift+J: one physics step ({step_ms:.0} ms)\nK plays and pauses"
         );
         if ui
             .add_sized([64.0, 32.0], egui::Button::new("⏭ Step"))
