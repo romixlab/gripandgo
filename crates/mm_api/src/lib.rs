@@ -9,9 +9,9 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
+use ww_si::Fixed;
 use ww_si::prefix::{Micro, Milli};
 use ww_si::units;
-use ww_si::Fixed;
 
 pub use ww_si;
 

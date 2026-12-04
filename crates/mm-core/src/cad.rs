@@ -22,11 +22,7 @@ impl CadUnits {
             Self::Meters => 1.0,
             Self::Auto => {
                 // Micromice are ~50mm..200mm; if raw coordinates exceed 0.5, the CAD is in mm.
-                if raw_max_span > 0.5 {
-                    0.001
-                } else {
-                    1.0
-                }
+                if raw_max_span > 0.5 { 0.001 } else { 1.0 }
             }
         }
     }

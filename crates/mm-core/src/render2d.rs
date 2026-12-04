@@ -3,7 +3,7 @@
 
 use crate::cad::CadModel;
 use crate::maze::{CardinalDir, Maze};
-use crate::sim::{trail_gradient_rgba, FrameSnapshot, TrailColorMode};
+use crate::sim::{FrameSnapshot, TrailColorMode, trail_gradient_rgba};
 use std::fmt::{self, Write as _};
 use std::fs::File;
 use std::io::BufWriter;
@@ -250,17 +250,17 @@ fn svg_document(
             let cs_px = maze.cell_size_m * scale;
             if (c, r) == maze.start {
                 writeln!(
-        svg,
+                    svg,
                     "<rect x=\"{px0:.1}\" y=\"{py0:.1}\" width=\"{cs_px:.1}\" height=\"{cs_px:.1}\" fill=\"#10b981\" fill-opacity=\"0.22\"/>"
                 )?;
             } else if maze.is_goal(c, r) {
                 writeln!(
-        svg,
+                    svg,
                     "<rect x=\"{px0:.1}\" y=\"{py0:.1}\" width=\"{cs_px:.1}\" height=\"{cs_px:.1}\" fill=\"#f59e0b\" fill-opacity=\"0.25\"/>"
                 )?;
             }
             writeln!(
-        svg,
+                svg,
                 "<rect x=\"{px0:.1}\" y=\"{py0:.1}\" width=\"{cs_px:.1}\" height=\"{cs_px:.1}\" fill=\"none\" stroke=\"#26354d\" stroke-width=\"0.8\"/>"
             )?;
         }
@@ -282,7 +282,7 @@ fn svg_document(
                 opts.trail_mode,
             );
             writeln!(
-        svg,
+                svg,
                 "<line x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"rgb({},{},{})\" stroke-width=\"{:.2}\" stroke-opacity=\"0.92\"/>",
                 x0, y0, x1, y1, col[0], col[1], col[2], stroke_w
             )?;

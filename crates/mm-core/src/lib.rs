@@ -41,12 +41,12 @@ pub fn find_simulation_root() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use crate::cad::{
-        encode_binary_stl, encode_obj, generate_parametric_mouse_tris, CadModel, CadUnits,
+        CadModel, CadUnits, encode_binary_stl, encode_obj, generate_parametric_mouse_tris,
     };
     use crate::maze::Maze;
-    use crate::physics::{step_vehicle_physics, Drive, PhysicsState, RobotProfile};
+    use crate::physics::{Drive, PhysicsState, RobotProfile, step_vehicle_physics};
     use crate::sim::{SimSettings, SimulationSession};
-    use crate::solver::{SolverLink, BUILTIN_DEMO_NAME};
+    use crate::solver::{BUILTIN_DEMO_NAME, SolverLink};
 
     #[test]
     fn test_cad_stl_and_obj_roundtrip() {

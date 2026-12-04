@@ -85,10 +85,12 @@ fn c_and_cpp_templates_run_through_the_solver_host() {
             summary.total_distance_m > 0.2,
             "{name} should drive the robot"
         );
-        assert!(session
-            .frames
-            .iter()
-            .any(|f| f.status_text.contains("Template")));
+        assert!(
+            session
+                .frames
+                .iter()
+                .any(|f| f.status_text.contains("Template"))
+        );
         drop(session);
         drop(served);
     }

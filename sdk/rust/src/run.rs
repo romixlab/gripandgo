@@ -1,6 +1,6 @@
 //! The `main` of a solver program the simulator starts.
 
-use crate::serve::{serve_local_socket, ServeError};
+use crate::serve::{ServeError, serve_local_socket};
 use crate::solver::{MicromouseSolver, SharedSolver};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

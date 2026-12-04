@@ -6,15 +6,15 @@
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use mm_core::cad::{
-    encode_binary_stl, encode_obj, generate_parametric_mouse_tris, CadModel, CadUnits,
+    CadModel, CadUnits, encode_binary_stl, encode_obj, generate_parametric_mouse_tris,
 };
 use mm_core::find_simulation_root;
 use mm_core::maze::{CardinalDir, Maze};
 use mm_core::physics::RobotProfile;
-use mm_core::render2d::{render_run_png, render_run_svg, RenderOptions};
+use mm_core::render2d::{RenderOptions, render_run_png, render_run_svg};
 use mm_core::sim::{ReplayRecording, RunSummary, SimSettings, SimulationSession, TrailColorMode};
 use mm_core::solver::SolverLink;
-use mm_launch::{build, launch, start, Built, Host};
+use mm_launch::{Built, Host, build, launch, start};
 use mm_solver_host::Invocation;
 use std::fmt::{self, Write as _};
 use std::fs;
@@ -736,13 +736,17 @@ fn run_algo_command(root: &Path, sdk_root: &Path, action: AlgoCommands) -> Resul
             println!(
                 "Bundled SDK Starter Templates (non-solving demos — bring your own algorithm!):"
             );
-            println!("  - builtin                                    (Built-in Demo: corridor cruiser, no mapping)");
+            println!(
+                "  - builtin                                    (Built-in Demo: corridor cruiser, no mapping)"
+            );
             println!("  - examples/c_template/template.c             (C11 SDK starter template)");
             println!("  - examples/cpp_template/template.cpp         (C++20 SDK starter template)");
             println!("  - examples/rust_template/Cargo.toml          (Rust SDK starter template)");
             println!();
             println!("Run your own solver from anywhere: mmsim run --algo /path/to/my_solver.c");
-            println!("Scaffold a new one:                 mmsim algo init --lang <c|cpp|rust> ./my_solver");
+            println!(
+                "Scaffold a new one:                 mmsim algo init --lang <c|cpp|rust> ./my_solver"
+            );
         }
         AlgoCommands::Build { path } => {
             let resolved = if path.exists() {

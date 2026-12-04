@@ -4,8 +4,8 @@
 use crate::cad::CadModel;
 use crate::contract;
 use crate::maze::Maze;
-use crate::physics::{step_vehicle_physics, Drive, PhysicsState, RobotProfile};
-use crate::sensor::{sample_sensors, SensorRay};
+use crate::physics::{Drive, PhysicsState, RobotProfile, step_vehicle_physics};
+use crate::sensor::{SensorRay, sample_sensors};
 use crate::solver::{SolverError, SolverLink};
 use serde::{Deserialize, Serialize};
 

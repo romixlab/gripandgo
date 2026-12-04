@@ -2,8 +2,8 @@
 //! conversions from and to the `wire_weaver` contract (`mm_api`). The integers are the same on both sides.
 
 use mm_api::{
-    Acceleration, Angle, Cell, Command, ConfigOwned, Phase, ReplyOwned, SensorFrame, SolverFault,
-    Speed, YawRate, GOALS_MAX, STATUS_LEN_MAX,
+    Acceleration, Angle, Cell, Command, ConfigOwned, GOALS_MAX, Phase, ReplyOwned, STATUS_LEN_MAX,
+    SensorFrame, SolverFault, Speed, YawRate,
 };
 
 /// `MM_ABI_VERSION`: what `mm_abi_version` must return.

@@ -9,9 +9,9 @@ use crate::physics::{Drive, RobotProfile};
 use crate::sensor::SensorReading;
 use crate::sim::SimSettings;
 use mm_api::ww_si::prefix::{Kilo, One};
-use mm_api::ww_si::{units, Fixed, FixedScale, Rounding, Storage, Unit};
+use mm_api::ww_si::{Fixed, FixedScale, Rounding, Storage, Unit, units};
 use mm_api::{
-    Cell, Command, ConfigOwned, Imu, Odometry, Ranges, Robot, SensorFrame, Walls, GOALS_MAX,
+    Cell, Command, ConfigOwned, GOALS_MAX, Imu, Odometry, Ranges, Robot, SensorFrame, Walls,
 };
 
 /// How a float becomes a whole number of a contract type's steps.

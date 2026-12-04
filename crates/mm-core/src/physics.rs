@@ -2,7 +2,7 @@
 //! grip + tire load sensitivity), slip/drift dynamics, and 2D convex-hull wall collision.
 
 use crate::cad::{CadModel, CadUnits};
-use crate::maze::{saturating_i32, Maze, ObstacleRect};
+use crate::maze::{Maze, ObstacleRect, saturating_i32};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};

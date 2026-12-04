@@ -1,11 +1,11 @@
 //! The ways to serve a solver: each function runs one server until its shutdown future completes.
 
-use crate::backend::{link, SolverBackend};
+use crate::backend::{SolverBackend, link};
 use crate::solver::SharedSolver;
 use std::future::Future;
 use std::path::Path;
 use wire_weaver_client::in_process::TokioClock;
-use wire_weaver_server::byte_stream::{listen, PreambleFraming};
+use wire_weaver_server::byte_stream::{PreambleFraming, listen};
 use wire_weaver_server::in_process::InProcessListener;
 use wire_weaver_server::local_socket::LocalSocketIncoming;
 use wire_weaver_server::{Connection, Server};

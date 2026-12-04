@@ -9,7 +9,7 @@ mod demo;
 use crate::contract::ConvertError;
 use client::Client;
 use micromouse_sdk::{MicromouseSolver, SharedSolver};
-use mm_api::{ConfigOwned, ReplyOwned, SensorFrame, SolverFault, STATUS_LEN_MAX};
+use mm_api::{ConfigOwned, ReplyOwned, STATUS_LEN_MAX, SensorFrame, SolverFault};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};

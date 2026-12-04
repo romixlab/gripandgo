@@ -1,9 +1,9 @@
 //! Loading a solver library with `dlopen` and calling it through the C contract.
 
-use crate::abi::{self, MmCell, MmCommand, MmConfig, MmSensorFrame, MM_ABI_VERSION, MM_OK};
+use crate::abi::{self, MM_ABI_VERSION, MM_OK, MmCell, MmCommand, MmConfig, MmSensorFrame};
 use micromouse_sdk::MicromouseSolver;
 use mm_api::{Cell, ConfigOwned, Phase, ReplyOwned, SensorFrame, SolverFault};
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
 
 type AbiVersionFn = unsafe extern "C" fn() -> u32;

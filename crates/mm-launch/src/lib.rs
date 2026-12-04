@@ -7,8 +7,8 @@
 mod compile;
 mod process;
 
-pub use compile::{build, BuildError, Built};
-pub use process::{SolverProcess, START_TIME_MS_MAX};
+pub use compile::{BuildError, Built, build};
+pub use process::{START_TIME_MS_MAX, SolverProcess};
 
 use mm_core::solver::{SolverError, SolverLink};
 use std::path::{Path, PathBuf};

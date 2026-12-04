@@ -11,6 +11,6 @@ mod serve;
 mod solver;
 
 pub use mm_api;
-pub use run::{run, run_at, RunError, SOCKET_FLAG};
-pub use serve::{serve_in_process, serve_local_socket, ServeError, MESSAGE_LEN_MAX};
+pub use run::{RunError, SOCKET_FLAG, run, run_at};
+pub use serve::{MESSAGE_LEN_MAX, ServeError, serve_in_process, serve_local_socket};
 pub use solver::{MicromouseSolver, SharedSolver};

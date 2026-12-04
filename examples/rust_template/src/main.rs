@@ -5,11 +5,11 @@
 //! replace `step` with your own maze solving.
 
 use micromouse_sdk::mm_api::ww_si::prefix::{Micro, One};
-use micromouse_sdk::mm_api::ww_si::{units, Fixed, Rounding};
+use micromouse_sdk::mm_api::ww_si::{Fixed, Rounding, units};
 use micromouse_sdk::mm_api::{
     Acceleration, Command, ConfigOwned, Phase, ReplyOwned, SensorFrame, SolverFault, Speed,
 };
-use micromouse_sdk::{run, MicromouseSolver, RunError};
+use micromouse_sdk::{MicromouseSolver, RunError, run};
 
 /// Open corridor ahead: more free range than 85 mm, in micrometres.
 const FRONT_FREE_UM: i32 = 85_000;

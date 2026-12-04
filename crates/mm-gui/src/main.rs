@@ -8,12 +8,12 @@ use mm_core::cad::{CadModel, CadUnits};
 use mm_core::find_simulation_root;
 use mm_core::maze::{CardinalDir, Maze};
 use mm_core::physics::RobotProfile;
-use mm_core::render2d::{render_run_png, RenderOptions};
+use mm_core::render2d::{RenderOptions, render_run_png};
 use mm_core::sim::{
-    trail_gradient_rgba, FrameSnapshot, SimSettings, SimulationSession, TrailColorMode,
+    FrameSnapshot, SimSettings, SimulationSession, TrailColorMode, trail_gradient_rgba,
 };
 use mm_core::solver::{SolverError, SolverLink};
-use mm_launch::{launch, Host};
+use mm_launch::{Host, launch};
 use mm_solver_host::Invocation;
 use std::fs;
 use std::path::{Path, PathBuf};
