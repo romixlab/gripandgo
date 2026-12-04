@@ -2028,6 +2028,7 @@ dependencies = [
  "micromouse-sdk",
  "mm-core",
  "mm_api",
+ "wire_weaver_evolution",
  "ww_api",
  "ww_tape",
 ]
@@ -4481,6 +4482,7 @@ dependencies = [
  "ron",
  "serde",
  "shrink_wrap",
+ "wire_weaver_core",
  "ww_numeric",
  "ww_self",
  "ww_snapshots",

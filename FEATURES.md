@@ -49,6 +49,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The stored types are on a stable wire line: `mm_api` and `mm-core` declare `w1.0`, `VERSION` in each names it.
     Each run holds a `run.format` item (`record::Format`) with both wire versions. `RecordedRun::open` refuses a run of
     another line or a newer revision with `ReadError::Format`, naming the crate and both versions.
+  - `crates/mm-tape/tests/evolution.rs` compares both crates with their snapshots in `api_snapshots/` and fails on a
+    change without the wire bump it needs. A release saves new snapshots with `WW_API_SAVE=1`; `just lint` refuses a
+    change to a snapshot on main.
   - A run the solver ends with an error is kept, closed as aborted. The same run writes the same bytes.
   - A live project (`TapeProject::create_live`) gives each run an id of its own, so an app records one setup again
     and again.
@@ -63,7 +66,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `a_recorded_run_reads_back_with_every_track_at_its_exact_period`,
     `two_recordings_of_one_run_are_the_same_bytes`, `the_runs_of_a_sweep_line_up_by_track_id`,
     `the_series_tracks_listed_are_those_a_run_holds` (each series' scale and base unit),
-    `a_run_of_another_wire_line_or_a_newer_revision_is_refused_by_name`.
+    `a_run_of_another_wire_line_or_a_newer_revision_is_refused_by_name`,
+    `stored_types_change_only_with_the_wire_bump_they_need`.
     `a_run_shows_from_its_start_over_the_runs_before_it_while_it_is_written`,
     `a_live_project_takes_one_setup_again_as_a_run_of_its_own`.
     Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,

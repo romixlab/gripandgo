@@ -18,9 +18,11 @@ test-all *args:
     cargo nextest run --workspace --no-tests=pass {{ args }}
     cargo test --workspace --doc
 
-# spirit_level: rustfmt, Clippy and the other checks in one report
+# spirit_level: rustfmt, Clippy and the other checks in one report; then the stored types' snapshots on main, which
+# never change: a release saves a new one (crates/mm-tape/tests/evolution.rs)
 lint:
     spl check
+    git diff --exit-code --stat --diff-filter=MD "$(git merge-base origin/main HEAD)" -- 'crates/mm_api/api_snapshots/*.ron' 'crates/mm-core/api_snapshots/*.ron'
 
 # Build mmsim and mmsim-gui (deploy profile) and put them on PATH
 install:

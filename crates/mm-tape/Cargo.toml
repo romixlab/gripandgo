@@ -26,6 +26,8 @@ exact_units.workspace = true
 micromouse-sdk.workspace = true
 # eventfull's reader of a series value, to read a recorded value as a viewer writes it
 eventfull_view.workspace = true
+# tests/evolution.rs: mm_api's and mm-core's stored types against their snapshots
+wire_weaver_evolution.workspace = true
 
 [lints]
 workspace = true

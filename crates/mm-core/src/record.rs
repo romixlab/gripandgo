@@ -7,8 +7,8 @@
 //! quantities in SI units, the numbers the simulator computes with; cells are the solver contract's [`Cell`].
 //!
 //! The types are stored, so they are on a stable wire line, [VERSION]: they change only as `wire_weaver`'s evolution
-//! rules allow. Each run names the wire versions of its types in a [Format], which a reader checks before it reads
-//! anything else.
+//! rules allow, which mm-tape's evolution test checks against the snapshots in `api_snapshots/`. Each run names the
+//! wire versions of its types in a [Format], which a reader checks before it reads anything else.
 //!
 //! Each type converts from the simulator's own value and back, losing nothing a run needs.
 
