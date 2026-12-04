@@ -18,10 +18,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Breaking: C ABI version 2 carries fixed-point integers (`front_um`, `speed_um_per_s`); version 1 solvers no longer load.
 - Breaking: a Rust solver is a binary calling `micromouse_sdk::run`; `export_solver!` and `cdylib` solvers are gone.
 - Breaking: the contract's lengths name their quantity (`Length<Width>`) and odometry `x`, `y` are maze-corner points; same wire bytes.
+- The physics and sensor model carry exact_units quantities; results are unchanged (SIM-7).
 - Mazes with more than 4 goals or a side over 255 cells are rejected on load.
 
 ### Fixed
 
+- A physics rate that is no number ends the run with an error instead of hanging it.
+- A robot profile with a NaN value is refused on load.
 - Maze files and replays with an inconsistent grid are rejected on load instead of crashing.
 - The C++ solver's name stays valid across `mm_init` (SDK-2).
 - A C status line cut at 63 bytes keeps whole UTF-8 characters (SDK-3).

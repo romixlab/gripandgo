@@ -11,6 +11,7 @@ use mm_core::cad::{
 use mm_core::find_simulation_root;
 use mm_core::maze::{CardinalDir, Maze};
 use mm_core::physics::RobotProfile;
+use mm_core::quantity::{Ratio, of_number};
 use mm_core::render2d::{RenderOptions, render_run_png, render_run_svg};
 use mm_core::sim::{ReplayRecording, RunSummary, SimSettings, SimulationSession, TrailColorMode};
 use mm_core::solver::SolverLink;
@@ -513,14 +514,8 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
     let mut solver = Some(resolve_solver(root, sdk_root, &algo)?);
     for &mg in &masses {
         for &ms in &mus {
-            let mk = (ms * kinetic_ratio).clamp(0.04, ms * 0.95);
-            let profile = RobotProfile {
-                name: format!("{mg:.0}g_mu{ms:.2}"),
-                mass_kg: (mg / 1000.0).max(0.010),
-                mu_static: ms,
-                mu_kinetic: mk,
-                ..RobotProfile::default()
-            };
+            let profile = sweep_profile(mg, ms, kinetic_ratio)?;
+            let mk = profile.mu_kinetic.get();
             let settings = SimSettings {
                 physics_hz: 1000.0,
                 sensor_hz,
@@ -810,6 +805,18 @@ fn run_replay(args: ReplayArgs) -> Result<(), String> {
     Ok(())
 }
 
+/// The robot of one sweep run: `mass_g` grams, static friction `mu_static`, kinetic friction that share of it.
+fn sweep_profile(mass_g: f32, mu_static: f32, kinetic_ratio: f32) -> Result<RobotProfile, String> {
+    let mu_kinetic = (mu_static * kinetic_ratio).clamp(0.04, mu_static * 0.95);
+    Ok(RobotProfile {
+        name: format!("{mass_g:.0}g_mu{mu_static:.2}"),
+        mass: of_number((mass_g / 1000.0).max(0.010)),
+        mu_static: Ratio::try_new(mu_static).map_err(|e| e.to_string())?,
+        mu_kinetic: Ratio::try_new(mu_kinetic).map_err(|e| e.to_string())?,
+        ..RobotProfile::default()
+    })
+}
+
 /// Apply the robot overrides given on the command line to `profile`.
 fn apply_robot_overrides(
     profile: &mut RobotProfile,
@@ -819,19 +826,20 @@ fn apply_robot_overrides(
     downforce_n: Option<f32>,
 ) {
     if let Some(mg) = mass_g {
-        profile.mass_kg = (mg / 1000.0).max(0.010);
+        profile.mass = of_number((mg / 1000.0).max(0.010));
     }
     if let Some(ms) = mu_static {
-        profile.mu_static = ms.max(0.05);
+        profile.mu_static = of_number(ms.max(0.05));
         if mu_kinetic.is_none() {
-            profile.mu_kinetic = profile.mu_kinetic.min(profile.mu_static * 0.90);
+            profile.mu_kinetic =
+                of_number(profile.mu_kinetic.get().min(profile.mu_static.get() * 0.90));
         }
     }
     if let Some(mk) = mu_kinetic {
-        profile.mu_kinetic = mk.max(0.03);
+        profile.mu_kinetic = of_number(mk.max(0.03));
     }
     if let Some(df) = downforce_n {
-        profile.downforce_n = df.max(0.0);
+        profile.downforce = of_number(df.max(0.0));
     }
 }
 

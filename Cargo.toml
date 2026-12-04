@@ -41,6 +41,8 @@ mm-launch = { path = "crates/mm-launch" }
 # wire_weaver by git, pinned by Cargo.lock (`cargo update -p ww_api` moves it)
 ww_api = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false }
+# the units ww_si is built on, for the simulator's own f32 quantities and their serde
+exact_units = { git = "https://github.com/romixlab/exact_units", default-features = false }
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 wire_weaver_client = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 wire_weaver_server = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }

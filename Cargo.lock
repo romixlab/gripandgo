@@ -1787,6 +1787,7 @@ dependencies = [
 name = "mm-core"
 version = "0.1.0"
 dependencies = [
+ "exact_units",
  "micromouse-sdk",
  "mm_api",
  "png 0.17.16",

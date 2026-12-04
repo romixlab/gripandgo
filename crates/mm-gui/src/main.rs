@@ -8,6 +8,7 @@ use mm_core::cad::{CadModel, CadUnits};
 use mm_core::find_simulation_root;
 use mm_core::maze::{CardinalDir, Maze};
 use mm_core::physics::RobotProfile;
+use mm_core::quantity::of_number;
 use mm_core::render2d::{RenderOptions, render_run_png};
 use mm_core::sim::{
     FrameSnapshot, SimSettings, SimulationSession, TrailColorMode, trail_gradient_rgba,
@@ -222,7 +223,8 @@ impl MicromouseGuiApp {
             }
         }
 
-        let kinetic_grip_ratio = (robot.mu_kinetic / robot.mu_static.max(0.1)).clamp(0.50, 0.90);
+        let kinetic_grip_ratio =
+            (robot.mu_kinetic.get() / robot.mu_static.get().max(0.1)).clamp(0.50, 0.90);
         let sensor_hz = 50.0f32;
 
         let settings = SimSettings {
@@ -563,8 +565,9 @@ impl MicromouseGuiApp {
                             && let Ok((prof, cad_m)) = RobotProfile::load_toml(p)
                         {
                             self.selected_robot_idx = idx;
-                            self.kinetic_grip_ratio =
-                                (prof.mu_kinetic / prof.mu_static.max(0.1)).clamp(0.5, 0.9);
+                            self.kinetic_grip_ratio = (prof.mu_kinetic.get()
+                                / prof.mu_static.get().max(0.1))
+                            .clamp(0.5, 0.9);
                             self.robot = prof;
                             self.cad = cad_m;
                             self.rebuild_simulation(false);
@@ -600,7 +603,8 @@ impl MicromouseGuiApp {
                         }
 
                         ui.add_space(8.0);
-                        let mut mass_g = self.robot.mass_kg * 1000.0;
+                        let mut mass_g = self.robot.mass.get() * 1000.0;
+                        let mut mu_static = self.robot.mu_static.get();
                         let mut physics_changed = false;
 
                         ui.spacing_mut().slider_width = 112.0;
@@ -617,7 +621,7 @@ impl MicromouseGuiApp {
                                     )
                                     .changed()
                                 {
-                                    self.robot.mass_kg = mass_g / 1000.0;
+                                    self.robot.mass = of_number(mass_g / 1000.0);
                                     physics_changed = true;
                                 }
                                 ui.end_row();
@@ -625,14 +629,15 @@ impl MicromouseGuiApp {
                                 ui.label("Tire Grip");
                                 if ui
                                     .add(
-                                        egui::Slider::new(&mut self.robot.mu_static, 0.25..=1.50)
+                                        egui::Slider::new(&mut mu_static, 0.25..=1.50)
                                             .prefix("μ=")
                                             .fixed_decimals(2),
                                     )
                                     .changed()
                                 {
+                                    self.robot.mu_static = of_number(mu_static);
                                     self.robot.mu_kinetic =
-                                        (self.robot.mu_static * self.kinetic_grip_ratio).max(0.05);
+                                        of_number((mu_static * self.kinetic_grip_ratio).max(0.05));
                                     physics_changed = true;
                                 }
                                 ui.end_row();
@@ -1245,8 +1250,9 @@ impl MicromouseGuiApp {
                     match RobotProfile::load_toml(&path) {
                         Ok((prof, cad_m)) => {
                             let lbl = prof.name.clone();
-                            self.kinetic_grip_ratio =
-                                (prof.mu_kinetic / prof.mu_static.max(0.1)).clamp(0.5, 0.9);
+                            self.kinetic_grip_ratio = (prof.mu_kinetic.get()
+                                / prof.mu_static.get().max(0.1))
+                            .clamp(0.5, 0.9);
                             self.robot = prof;
                             self.cad = cad_m;
                             self.robot_presets.push(NamedEntry {

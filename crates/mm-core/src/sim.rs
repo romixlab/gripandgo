@@ -2,11 +2,13 @@
 //! history recorder, and shared gradient color palette.
 
 use crate::cad::CadModel;
-use crate::contract;
+use crate::contract::{self, ConvertError};
 use crate::maze::Maze;
 use crate::physics::{Drive, PhysicsState, RobotProfile, step_vehicle_physics};
+use crate::quantity::{Acceleration, Angle, Position, Speed, Time, YawRate};
 use crate::sensor::{SensorRay, sample_sensors};
 use crate::solver::{SolverError, SolverLink};
+use exact_units::Fixed;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -155,6 +157,15 @@ pub struct ReplayRecording {
     pub frames: Vec<FrameSnapshot>,
 }
 
+/// `value` seconds as a NaN-free time; a NaN, which no time is, as the error the contract gives for it.
+fn seconds(field: &'static str, value: f32) -> Result<Time, ConvertError> {
+    // the field and the value say all the bound's error would
+    Time::try_new(value).ok().ok_or(ConvertError {
+        field,
+        value: value.into(),
+    })
+}
+
 /// Interactive & batch simulation session driving physics at `physics_hz` (1000 Hz)
 /// and querying the C/C++/Rust maze solver at `sensor_hz` (e.g. 50 Hz).
 pub struct SimulationSession {
@@ -220,8 +231,13 @@ impl SimulationSession {
         solver.init(contract::config(&maze, &robot, &cad, &settings)?)?;
         let algorithm_name = solver.name().to_owned();
 
-        let state = PhysicsState::new_at_pose(sx, sy, start_yaw);
-        let init_sensors = sample_sensors(0, 0.0, &state, &cad, &maze, false);
+        // a number: `config` above refused a cell size the contract can't carry, NaN among them
+        let state = PhysicsState::new_at_pose(
+            Position::bounded(sx),
+            Position::bounded(sy),
+            Angle::bounded(start_yaw),
+        );
+        let init_sensors = sample_sensors(0, Fixed::of(0.0), &state, &cad, &maze, false);
 
         let mut session = Self {
             maze,
@@ -232,9 +248,9 @@ impl SimulationSession {
             solver,
             state,
             last_drive: Drive::Twist {
-                speed_mps: 0.0,
-                yaw_rate_rps: 0.0,
-                accel_mps2: 0.0,
+                speed: Speed::bounded(0.0),
+                yaw_rate: YawRate::bounded(0.0),
+                accel: Acceleration::bounded(0.0),
             },
             last_status: "Ready".to_owned(),
             last_rays: init_sensors.rays,
@@ -271,7 +287,7 @@ impl SimulationSession {
     fn poll_solver(&mut self, sensor_period: f32) -> Result<(), SolverError> {
         let suite = sample_sensors(
             self.sensor_ticks,
-            self.sim_time_s,
+            Fixed::of(self.sim_time_s),
             &self.state,
             &self.cad,
             &self.maze,
@@ -285,7 +301,7 @@ impl SimulationSession {
         self.sensor_ticks += 1;
         self.next_sensor_time_s += sensor_period;
 
-        if self.last_drive == Drive::Stop && self.state.speed_mps() < 0.04 {
+        if self.last_drive == Drive::Stop && self.state.speed().get() < 0.04 {
             self.solver_completed = true;
         }
         Ok(())
@@ -301,6 +317,7 @@ impl SimulationSession {
             return Ok(());
         }
         let dt_phys = 1.0 / self.settings.physics_hz.clamp(200.0, 5000.0);
+        let dt = seconds("physics step", dt_phys)?;
         let sensor_period = self.settings.sensor_period_s();
         let trail_period = 1.0 / self.settings.trail_record_hz.clamp(10.0, 240.0);
 
@@ -315,31 +332,34 @@ impl SimulationSession {
                 self.poll_solver(sensor_period)?;
             }
 
-            let prev_x = self.state.x_m;
-            let prev_y = self.state.y_m;
+            let prev_x = self.state.x.raw();
+            let prev_y = self.state.y.raw();
             step_vehicle_physics(
                 &mut self.state,
                 &self.robot,
                 &self.cad,
                 &self.maze,
                 &self.last_drive,
-                dt_phys,
+                dt,
             );
             self.physics_step_count += 1;
             self.sim_time_s = (self.physics_step_count as f32) * dt_phys;
 
-            let ds = (self.state.x_m - prev_x).hypot(self.state.y_m - prev_y);
+            let (x, y) = (self.state.x.raw(), self.state.y.raw());
+            let ds = (x - prev_x).hypot(y - prev_y);
             self.total_distance_m += ds;
 
-            let spd = self.state.speed_mps();
+            let spd = self.state.speed().get();
             if spd > self.peak_speed_mps {
                 self.peak_speed_mps = spd;
             }
-            if self.state.lateral_g > self.peak_lateral_g {
-                self.peak_lateral_g = self.state.lateral_g;
+            let lateral_g = self.state.lateral_g.get();
+            if lateral_g > self.peak_lateral_g {
+                self.peak_lateral_g = lateral_g;
             }
-            if self.state.slip_angle_deg.abs() > self.peak_slip_angle_deg {
-                self.peak_slip_angle_deg = self.state.slip_angle_deg.abs();
+            let slip_angle = self.state.slip_angle.get().abs();
+            if slip_angle > self.peak_slip_angle_deg {
+                self.peak_slip_angle_deg = slip_angle;
             }
             if spd > 0.05 {
                 self.moving_steps += 1;
@@ -351,10 +371,10 @@ impl SimulationSession {
                 self.wall_contact_latch = true;
             }
 
-            let (col, row) = self.maze.world_to_cell(self.state.x_m, self.state.y_m);
+            let (col, row) = self.maze.world_to_cell(x, y);
             if self.first_goal_time_s.is_none() && self.maze.is_goal(col, row) {
                 let (gcx, gcy) = self.maze.cell_center_m(col, row);
-                let dist_center = (self.state.x_m - gcx).hypot(self.state.y_m - gcy);
+                let dist_center = (x - gcx).hypot(y - gcy);
                 if dist_center < self.maze.cell_size_m * 0.42 {
                     self.first_goal_time_s = Some(self.sim_time_s);
                 }
@@ -368,7 +388,7 @@ impl SimulationSession {
                 // Keep rays fresh at trail frame rate for crisp playback scrubbing
                 let preview = sample_sensors(
                     self.sensor_ticks,
-                    self.sim_time_s,
+                    Fixed::of(self.sim_time_s),
                     &self.state,
                     &self.cad,
                     &self.maze,
@@ -414,16 +434,16 @@ impl SimulationSession {
     fn record_snapshot(&mut self) {
         self.frames.push(FrameSnapshot {
             time_s: self.sim_time_s,
-            x_m: self.state.x_m,
-            y_m: self.state.y_m,
-            yaw_rad: self.state.yaw_rad,
-            speed_mps: self.state.speed_mps(),
-            vx_mps: self.state.vx_mps,
-            vy_mps: self.state.vy_mps,
-            omega_rps: self.state.omega_rps,
-            lateral_g: self.state.lateral_g,
-            traction_utilization: self.state.traction_utilization,
-            slip_angle_deg: self.state.slip_angle_deg,
+            x_m: self.state.x.raw(),
+            y_m: self.state.y.raw(),
+            yaw_rad: self.state.yaw.get(),
+            speed_mps: self.state.speed().get(),
+            vx_mps: self.state.vx.get(),
+            vy_mps: self.state.vy.get(),
+            omega_rps: self.state.omega.get(),
+            lateral_g: self.state.lateral_g.get(),
+            traction_utilization: self.state.traction_utilization.get(),
+            slip_angle_deg: self.state.slip_angle.get(),
             is_slipping: self.state.is_slipping,
             wall_contact: self.state.wall_contact,
             collision_count: self.state.collision_count,
@@ -442,9 +462,9 @@ impl SimulationSession {
             algorithm_name: self.algorithm_name.clone(),
             robot_name: self.robot.name.clone(),
             maze_name: self.maze.name.clone(),
-            mass_g: self.robot.mass_kg * 1000.0,
-            mu_static: self.robot.mu_static,
-            mu_kinetic: self.robot.mu_kinetic,
+            mass_g: self.robot.mass.get() * 1000.0,
+            mu_static: self.robot.mu_static.get(),
+            mu_kinetic: self.robot.mu_kinetic.get(),
             sensor_hz: self.settings.sensor_hz,
             goal_reached: self.first_goal_time_s.is_some(),
             first_goal_time_s: self.first_goal_time_s,

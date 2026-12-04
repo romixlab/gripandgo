@@ -33,10 +33,19 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The robot profile sets each sensor's step: ToF, encoder counts per turn, gyroscope and accelerometer LSB.
   - The sensor model rounds readings to it, and the step into the API's Fixed values stays exact.
   - Open: everything; the simulator rounds to the contract's step (1 µm, 1 µrad) with nearest-even meanwhile.
-- 📋 **SIM-7 typed-physics**
+- ✅ **SIM-7 typed-physics**
   - The physics engine and sensor model carry exact_units f32 quantities (`Fixed<_, One, f32>`) instead of suffixed
-    f32 fields: same numbers, units checked by the compiler, spl `exact-units-quantity` findings gone.
-  - Open: everything.
+    f32 fields: same numbers, units checked by the compiler, spl `exact-units-quantity` findings gone from
+    `physics.rs` and `sensor.rs`.
+  - Lengths name their quantity as the contract's do; positions are points from the maze's corner. Integrated and
+    computed values are `MaybeNan`; the contract's edge refuses a NaN.
+  - The formulas of a step run on the values' numbers: exact_units counts the radian as a dimension and has no
+    trigonometry on its values.
+  - The robot profile's TOML and the replay JSON are unchanged. The session's settings, recordings and summary stay
+    plain numbers (SIM-5 replaces the recordings).
+  - Where: `crates/mm-core/src/quantity.rs`, `physics.rs`, `sensor.rs`, `contract.rs`.
+  - Tested: the workspace tests, `a_physics_rate_that_is_no_number_ends_the_run`; runs of the C, C++ and built-in
+    solvers give byte-identical CSV, replay and summary.
 
 ## Solvers (`SDK`)
 

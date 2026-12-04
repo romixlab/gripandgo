@@ -6,10 +6,12 @@
 use crate::cad::CadModel;
 use crate::maze::Maze;
 use crate::physics::{Drive, RobotProfile};
+use crate::quantity::{BodyLength, Distance, Length, MaybeNan, Thickness, Width};
 use crate::sensor::SensorReading;
 use crate::sim::SimSettings;
-use mm_api::ww_si::prefix::{Kilo, One};
-use mm_api::ww_si::{Fixed, FixedScale, Rounding, Storage, Unit, units};
+use mm_api::ww_si::prefix::One;
+use mm_api::ww_si::units::Second;
+use mm_api::ww_si::{Bounds, Fixed, FixedScale, Rounding, Storage, Unit};
 use mm_api::{
     Cell, Command, ConfigOwned, GOALS_MAX, Imu, Odometry, Position, Ranges, Robot, SensorFrame,
     Walls,
@@ -39,19 +41,32 @@ impl std::fmt::Display for ConvertError {
 
 impl std::error::Error for ConvertError {}
 
-/// `value` in the base unit of `U` as a contract quantity in steps of `P` stored in `T`.
-fn quantize<U: Unit, P: FixedScale, T: Storage>(
+/// `value` as a contract quantity of its unit `U`, in steps of `P` stored in `T`.
+fn quantize<U: Unit, S: FixedScale, B: Bounds<f32>, P: FixedScale, T: Storage>(
     field: &'static str,
-    value: f32,
+    value: Fixed<U, S, f32, B>,
 ) -> Result<Fixed<U, P, T>, ConvertError> {
     // NaN and the infinities are no number of any contract type, as are values past its storage
-    Fixed::<U, One, f32>::try_new(value)
-        .ok()
+    value
+        .not_nan()
         .and_then(|x| x.to_rounded::<P, T>(ROUNDING))
         .ok_or(ConvertError {
             field,
-            value: value.into(),
+            value: value.get().into(),
         })
+}
+
+/// A position of the simulator as the contract's.
+fn position(
+    field: &'static str,
+    p: crate::quantity::Position<MaybeNan>,
+) -> Result<Position, ConvertError> {
+    quantize(field, p.get()).map(Position::new)
+}
+
+/// A length of the simulator's maze or chassis, a plain number of metres, as the quantity `Q`.
+fn metres<Q>(value: f32) -> Length<Q, MaybeNan> {
+    Fixed::of(value)
 }
 
 /// A contract quantity as a float in the base unit of `U`.
@@ -60,10 +75,9 @@ fn quantize<U: Unit, P: FixedScale, T: Storage>(
 ///
 /// Never for the contract's types: each is an integer of at most 64 bits in steps of 1e-6 or more, within `f32`'s
 /// range.
-pub fn real<U: Unit, P: FixedScale, T: Storage>(x: Fixed<U, P, T>) -> f32 {
+pub fn real<U: Unit, P: FixedScale, T: Storage>(x: Fixed<U, P, T>) -> Fixed<U, One, f32> {
     x.to_rounded::<One, f32>(ROUNDING)
         .expect("every contract quantity is an integer of at most 64 bits in steps of at least 1e-6, within f32's range")
-        .get()
 }
 
 /// An integer of the simulator as a contract integer.
@@ -117,23 +131,20 @@ pub fn config(
     Ok(ConfigOwned {
         maze_width: narrow("maze_width", maze.width)?,
         maze_height: narrow("maze_height", maze.height)?,
-        cell_size: quantize("cell_size", maze.cell_size_m)?,
-        wall_thickness: quantize("wall_thickness", maze.wall_thickness_m)?,
-        step_period: quantize("step_period", settings.sensor_period_s())?,
+        cell_size: quantize("cell_size", metres::<Distance>(maze.cell_size_m))?,
+        wall_thickness: quantize("wall_thickness", metres::<Thickness>(maze.wall_thickness_m))?,
+        step_period: quantize(
+            "step_period",
+            Fixed::<Second, One, f32, MaybeNan>::of(settings.sensor_period_s()),
+        )?,
         start: cell("start col", "start row", maze.start)?,
         goals,
         robot: Robot {
-            length: quantize("robot length", cad.length_m)?,
-            width: quantize("robot width", cad.width_m)?,
-            wheel_track: quantize("wheel_track", robot.wheel_track_m(cad))?,
-            wheelbase: quantize("wheelbase", robot.wheelbase_m(cad))?,
-            mass: Fixed::<units::Gram, Kilo, f32>::try_new(robot.mass_kg)
-                .ok()
-                .and_then(|kg| kg.to_rounded(ROUNDING))
-                .ok_or(ConvertError {
-                    field: "mass",
-                    value: robot.mass_kg.into(),
-                })?,
+            length: quantize("robot length", metres::<BodyLength>(cad.length_m))?,
+            width: quantize("robot width", metres::<Width>(cad.width_m))?,
+            wheel_track: quantize("wheel_track", robot.wheel_track(cad))?,
+            wheelbase: quantize("wheelbase", robot.wheelbase(cad))?,
+            mass: quantize("mass", robot.mass)?,
             mu_static: quantize("mu_static", robot.mu_static)?,
             mu_kinetic: quantize("mu_kinetic", robot.mu_kinetic)?,
         },
@@ -147,10 +158,10 @@ pub fn config(
 /// A tick count, time, distance or angle the contract can't carry: a run of more than 2^32 ticks, a heading
 /// wound up past ±2147 rad.
 pub fn frame(r: &SensorReading) -> Result<SensorFrame, ConvertError> {
-    let [front, front_left, front_right, left, right] = r.ranges_m;
+    let [front, front_left, front_right, left, right] = r.ranges;
     Ok(SensorFrame {
         tick: narrow("tick", r.tick)?,
-        time: quantize("time", r.time_s)?,
+        time: quantize("time", r.time)?,
         ranges: Ranges {
             front: quantize("range front", front)?,
             front_left: quantize("range front_left", front_left)?,
@@ -166,18 +177,18 @@ pub fn frame(r: &SensorReading) -> Result<SensorFrame, ConvertError> {
             front_right: r.wall_front_right,
         },
         imu: Imu {
-            yaw: quantize("yaw", r.yaw_rad)?,
-            yaw_rate: quantize("yaw_rate", r.yaw_rate_rps)?,
-            accel_long: quantize("accel_long", r.accel_long_mps2)?,
-            accel_lat: quantize("accel_lat", r.accel_lat_mps2)?,
+            yaw: quantize("yaw", r.yaw)?,
+            yaw_rate: quantize("yaw_rate", r.yaw_rate)?,
+            accel_long: quantize("accel_long", r.accel_long)?,
+            accel_lat: quantize("accel_lat", r.accel_lat)?,
         },
         odometry: Odometry {
-            left: quantize("odometry left", r.encoder_left_m)?,
-            right: quantize("odometry right", r.encoder_right_m)?,
-            forward_speed: quantize("forward_speed", r.forward_speed_mps)?,
-            lateral_speed: quantize("lateral_speed", r.lateral_speed_mps)?,
-            x: Position::new(quantize("x", r.x_m)?),
-            y: Position::new(quantize("y", r.y_m)?),
+            left: quantize("odometry left", r.encoder_left)?,
+            right: quantize("odometry right", r.encoder_right)?,
+            forward_speed: quantize("forward_speed", r.forward_speed)?,
+            lateral_speed: quantize("lateral_speed", r.lateral_speed)?,
+            x: position("x", r.x)?,
+            y: position("y", r.y)?,
             cell: cell("cell col", "cell row", (r.col, r.row))?,
         },
         slipping: r.slipping,
@@ -194,23 +205,23 @@ pub fn drive(command: &Command) -> Option<Drive> {
             speed,
             accel,
         } => Drive::Vector {
-            steer_rad: real(steer),
-            speed_mps: real(speed),
-            accel_mps2: real(accel),
+            steer: real(steer),
+            speed: real(speed),
+            accel: real(accel),
         },
         Command::Twist {
             speed,
             yaw_rate,
             accel,
         } => Drive::Twist {
-            speed_mps: real(speed),
-            yaw_rate_rps: real(yaw_rate),
-            accel_mps2: real(accel),
+            speed: real(speed),
+            yaw_rate: real(yaw_rate),
+            accel: real(accel),
         },
         Command::Wheels { left, right, accel } => Drive::Wheels {
-            left_mps: real(left),
-            right_mps: real(right),
-            accel_mps2: real(accel),
+            left: real(left),
+            right: real(right),
+            accel: real(accel),
         },
         Command::Stop => Drive::Stop,
         Command::Unknown(_) => return None,
@@ -220,29 +231,29 @@ pub fn drive(command: &Command) -> Option<Drive> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mm_api::{Distance, Length, Speed};
+    use crate::quantity;
+    use mm_api::ww_si::Unbounded;
+    use mm_api::ww_si::prefix::Micro;
 
     #[test]
     fn rounds_to_the_nearest_micrometre() {
-        let x: Length<Distance> = quantize("x", 0.123_456_7).unwrap();
+        let x: mm_api::Length<Distance> = quantize("x", metres::<Distance>(0.123_456_7)).unwrap();
         assert_eq!(x.get(), 123_457);
-        let v: Speed = quantize("v", -0.65).unwrap();
+        let v: mm_api::Speed = quantize("v", quantity::Speed::<Unbounded>::bounded(-0.65)).unwrap();
         assert_eq!(v.get(), -650_000);
-        assert!((real(v) + 0.65).abs() < 1e-7);
+        assert!((real(v).get() + 0.65).abs() < 1e-7);
     }
 
     #[test]
     fn refuses_what_does_not_fit() {
         assert_eq!(
-            quantize::<units::Meter, mm_api::ww_si::prefix::Micro, i32>("x", 3000.0),
+            quantize::<_, _, _, Micro, i32>("x", metres::<Width>(3000.0)),
             Err(ConvertError {
                 field: "x",
                 value: 3000.0
             })
         );
-        assert!(
-            quantize::<units::Meter, mm_api::ww_si::prefix::Micro, i32>("x", f32::NAN).is_err()
-        );
+        assert!(quantize::<_, _, _, Micro, i32>("x", metres::<Width>(f32::NAN)).is_err());
         assert_eq!(
             narrow::<u8>("maze_width", 300u32),
             Err(ConvertError {

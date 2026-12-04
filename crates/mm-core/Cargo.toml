@@ -16,6 +16,14 @@ toml.workspace = true
 png.workspace = true
 micromouse-sdk.workspace = true
 mm_api = { workspace = true, features = ["std"] }
+# the physics' and sensors' f32 quantities, read and written as plain numbers by serde
+exact_units = { workspace = true, features = [
+  "serde",
+  "mechanical",
+  "angle",
+  "time",
+  "dimensionless",
+] }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 wire_weaver = { workspace = true, features = ["std"] }
 wire_weaver_client = { workspace = true, features = [

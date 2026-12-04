@@ -4,6 +4,7 @@ pub mod cad;
 pub mod contract;
 pub mod maze;
 pub mod physics;
+pub mod quantity;
 pub mod render2d;
 pub mod sensor;
 pub mod sim;
@@ -45,8 +46,10 @@ mod tests {
     };
     use crate::maze::Maze;
     use crate::physics::{Drive, PhysicsState, RobotProfile, step_vehicle_physics};
+    use crate::quantity::{Acceleration, Angle, Mass, Position, Ratio, Speed, Time};
     use crate::sim::{SimSettings, SimulationSession};
     use crate::solver::{BUILTIN_DEMO_NAME, SolverLink};
+    use exact_units::Fixed;
 
     #[test]
     fn test_cad_stl_and_obj_roundtrip() {
@@ -121,36 +124,38 @@ mod tests {
         // Cornering at 1.05 m/s with 20 deg steering (~0.75 G lateral centripetal load):
         // High-grip mouse (mu_s = 1.35) holds static grip; low-grip heavy mouse (mu_s = 0.42) breaks traction!
         let cmd = Drive::Vector {
-            steer_rad: 20.0f32.to_radians(),
-            speed_mps: 1.05,
-            accel_mps2: 4.5,
+            steer: Angle::bounded(20.0f32.to_radians()),
+            speed: Speed::bounded(1.05),
+            accel: Acceleration::bounded(4.5),
         };
 
         // 1. High-traction featherweight racer (60g, mu_s = 1.35, mu_k = 1.05)
         let grip_mouse = RobotProfile {
-            mass_kg: 0.060,
-            mu_static: 1.35,
-            mu_kinetic: 1.05,
+            mass: Mass::bounded(0.060),
+            mu_static: Ratio::bounded(1.35),
+            mu_kinetic: Ratio::bounded(1.05),
             ..RobotProfile::default()
         };
-        let mut s_grip = PhysicsState::new_at_pose(0.72, 0.72, 0.0);
-        s_grip.vx_mps = 1.05;
+        let start = Position::bounded(0.72);
+        let mut s_grip = PhysicsState::new_at_pose(start, start, Angle::bounded(0.0));
+        s_grip.vx = Fixed::of(1.05);
 
         // 2. Heavy low-traction prototype (180g, mu_s = 0.42, mu_k = 0.28)
         let slick_mouse = RobotProfile {
-            mass_kg: 0.180,
-            mu_static: 0.42,
-            mu_kinetic: 0.28,
+            mass: Mass::bounded(0.180),
+            mu_static: Ratio::bounded(0.42),
+            mu_kinetic: Ratio::bounded(0.28),
             ..RobotProfile::default()
         };
-        let mut s_slick = PhysicsState::new_at_pose(0.72, 0.72, 0.0);
-        s_slick.vx_mps = 1.05;
+        let mut s_slick = PhysicsState::new_at_pose(start, start, Angle::bounded(0.0));
+        s_slick.vx = Fixed::of(1.05);
 
         let mut grip_slipped = 0;
         let mut slick_slipped = 0;
+        let dt = Time::bounded(0.001);
         for _ in 0..450 {
-            step_vehicle_physics(&mut s_grip, &grip_mouse, &cad, &maze, &cmd, 0.001);
-            step_vehicle_physics(&mut s_slick, &slick_mouse, &cad, &maze, &cmd, 0.001);
+            step_vehicle_physics(&mut s_grip, &grip_mouse, &cad, &maze, &cmd, dt);
+            step_vehicle_physics(&mut s_slick, &slick_mouse, &cad, &maze, &cmd, dt);
             if s_grip.is_slipping {
                 grip_slipped += 1;
             }
@@ -164,7 +169,40 @@ mod tests {
             slick_slipped > grip_slipped + 100,
             "Expected low-grip heavy mouse to break traction ({slick_slipped} vs {grip_slipped})"
         );
-        assert!(s_slick.slip_angle_deg.abs() > 5.0);
+        assert!(s_slick.slip_angle.get().abs() > 5.0);
+    }
+
+    #[test]
+    fn a_robot_profile_reads_as_before_and_refuses_nan() {
+        let text = "name = \"Mouse\"\nmass_kg = 0.095\nmu_static = 0.85\nmu_kinetic = 0.6\ndownforce_n = 0\n";
+        let profile: RobotProfile = toml::from_str(text).unwrap();
+        assert_eq!(profile.mass.get(), 0.095);
+        assert_eq!(profile.downforce.get(), 0.0);
+        assert_eq!(profile.wheel_speed_max.get(), 3.5);
+        let nan = text.replace("mass_kg = 0.095", "mass_kg = nan");
+        let err = toml::from_str::<RobotProfile>(&nan)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("NaN"), "{err}");
+    }
+
+    #[test]
+    fn a_physics_rate_that_is_no_number_ends_the_run() {
+        let settings = SimSettings {
+            physics_hz: f32::NAN,
+            ..SimSettings::default()
+        };
+        let solver = SolverLink::builtin_demo().unwrap();
+        let mut sim = SimulationSession::new(
+            Maze::generate_solvable(8, 8, 7),
+            RobotProfile::default(),
+            CadModel::default_classic_chassis(),
+            settings,
+            solver,
+        )
+        .unwrap();
+        assert!(sim.advance_by(1.0).is_err());
+        assert!(sim.run_to_completion(false).is_err());
     }
 
     #[test]
