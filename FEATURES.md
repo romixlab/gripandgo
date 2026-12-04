@@ -108,7 +108,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The sensor rate slider changes the rate of the run being played.
   - Bug: a rate changed in the middle of a run puts the solver ticks off the tape's grid, so the recording stops with
     a banner (`crates/mm-gui/src/recording.rs`).
-- 🚧 **GUI-3 eventfull-timeline**
+- ✅ **GUI-3 eventfull-timeline**
   - eventfull's timeline beside the maze view, its cursor and selection linked to the trail.
   - The app records every run it plays into one live eventfull project through `mm-tape`, each restart a run of its
     own. The project is in a temporary folder removed at exit, or at the new path `mmsim-gui --record PATH` names.
@@ -124,13 +124,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `every_run_the_app_plays_is_a_run_of_its_tape`, `a_temporary_project_goes_with_its_folder_when_it_closes`,
     the `timeline::link` and `timeline::looks` tests, `the_app_renders_with_its_timeline_drawn_through_wgpu`
     (headless, on llvmpipe).
-  - Open: each series lane of the live run reads "no chain for source 0 of the track's layers". mm-tape writes
-    its series to the run's shared chain. The timeline looks for a followed run's series in its stream files alone
-    (`eventfull_timeline` `widget/reads.rs`: `alone` and `LayerChains::chain` instead of `RunReader::chain_of`).
-    The fix belongs in eventfull; `cargo update -p eventfull_timeline` takes it.
-  - Open: the maze view still draws from its 60 Hz `FrameSnapshot` list, not from the tape.
-  - Open: a sensor rate changed in the middle of a run puts solver ticks off the tape's grid; the recording stops
-    with a banner.
+  - Open: the maze view still draws from its 60 Hz `FrameSnapshot` list, not from the tape (SIM-5).
 
 ## CLI (`CLI`)
 
