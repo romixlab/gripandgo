@@ -4,6 +4,8 @@ members = [
   "sdk/rust",
   "crates/mm_api",
   "crates/mm-core",
+  "crates/mm-solver-host",
+  "crates/mm-launch",
   "crates/mm-cli",
   "crates/mm-gui",
   "examples/rust_template",
@@ -30,11 +32,25 @@ eframe = { version = "0.36", default-features = false, features = [
   "wgpu",
   "x11",
 ] }
-egui = { version = "0.36", default-features = false, features = ["default_fonts"] }
+egui = { version = "0.36", default-features = false, features = [
+  "default_fonts",
+] }
 micromouse-sdk = { path = "sdk/rust" }
+mm-solver-host = { path = "crates/mm-solver-host" }
+mm-launch = { path = "crates/mm-launch" }
 # wire_weaver by git, pinned by Cargo.lock (`cargo update -p ww_api` moves it)
 ww_api = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false }
+wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+wire_weaver_client = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+wire_weaver_server = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+ww_device = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+ww_local_socket = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+ww_stream = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+shrink_wrap_c = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+tokio = { version = "1", default-features = false }
+mm_api = { path = "crates/mm_api" }
 mm-core = { path = "crates/mm-core" }
 
 [workspace.lints.rust]

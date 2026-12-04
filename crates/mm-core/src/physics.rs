@@ -3,7 +3,6 @@
 
 use crate::cad::{CadModel, CadUnits};
 use crate::maze::{saturating_i32, Maze, ObstacleRect};
-use micromouse_sdk::{MmCommand, MmDriveMode};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -177,13 +176,53 @@ impl PhysicsState {
     }
 }
 
+/// Braking limit of [`Drive::Stop`].
+const STOP_ACCEL_MPS2: f32 = 8.0;
+
+/// What the wheels are told until the next solver tick, in the simulator's floats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Drive {
+    /// Turn toward `steer_rad` from the heading now (left positive) and run at `speed_mps`.
+    Vector {
+        steer_rad: f32,
+        speed_mps: f32,
+        accel_mps2: f32,
+    },
+    /// Run at `speed_mps` while turning at `yaw_rate_rps` (counter-clockwise positive).
+    Twist {
+        speed_mps: f32,
+        yaw_rate_rps: f32,
+        accel_mps2: f32,
+    },
+    /// Each wheel at its own speed.
+    Wheels {
+        left_mps: f32,
+        right_mps: f32,
+        accel_mps2: f32,
+    },
+    /// Brake to a stop: the run is over.
+    Stop,
+}
+
+impl Drive {
+    /// The acceleration limit the command asks for.
+    pub fn accel_mps2(&self) -> f32 {
+        match *self {
+            Self::Vector { accel_mps2, .. }
+            | Self::Twist { accel_mps2, .. }
+            | Self::Wheels { accel_mps2, .. } => accel_mps2,
+            Self::Stop => STOP_ACCEL_MPS2,
+        }
+    }
+}
+
 /// Advance vehicle cornering & collision physics by `dt` seconds (typically 0.001 s = 1 kHz).
 pub fn step_vehicle_physics(
     state: &mut PhysicsState,
     profile: &RobotProfile,
     cad: &CadModel,
     maze: &Maze,
-    cmd: &MmCommand,
+    cmd: &Drive,
     dt: f32,
 ) {
     let mass = profile.mass_kg.max(0.015);
@@ -193,14 +232,13 @@ pub fn step_vehicle_physics(
     let max_speed = profile.max_wheel_speed_mps.max(0.3);
 
     // 1. Decode high-level or wheel-level command into target (vx_cmd, omega_cmd)
-    let mode = MmDriveMode::from_u32(cmd.mode);
-    let cmd_accel_cap = if cmd.max_accel_mps2 > 0.05 {
-        cmd.max_accel_mps2
+    let cmd_accel_cap = if cmd.accel_mps2() > 0.05 {
+        cmd.accel_mps2()
     } else {
         5.0
     };
 
-    let (vx_cmd, omega_cmd) = command_targets(mode, cmd, state.vx_mps, max_speed, wheelbase, track);
+    let (vx_cmd, omega_cmd) = command_targets(cmd, state.vx_mps, max_speed, wheelbase, track);
 
     // 2. Compute normal load and static/kinetic friction limits
     let normal_force_n = (mass * GRAVITY_MPS2 + profile.downforce_n.max(0.0)).max(0.05);
@@ -330,19 +368,21 @@ pub fn step_vehicle_physics(
     state.prev_in_contact = hit_any;
 }
 
-/// Target forward speed (m/s) and yaw rate (rad/s) that `cmd` asks for in `mode`.
+/// Target forward speed (m/s) and yaw rate (rad/s) that `cmd` asks for.
 fn command_targets(
-    mode: MmDriveMode,
-    cmd: &MmCommand,
+    cmd: &Drive,
     vx_mps: f32,
     max_speed: f32,
     wheelbase: f32,
     track: f32,
 ) -> (f32, f32) {
-    match mode {
-        MmDriveMode::Vector => {
-            let v_tgt = cmd.target_speed_mps.clamp(-max_speed, max_speed);
-            let steer_rad = cmd.steer_angle_deg.to_radians();
+    match *cmd {
+        Drive::Vector {
+            steer_rad,
+            speed_mps,
+            ..
+        } => {
+            let v_tgt = speed_mps.clamp(-max_speed, max_speed);
             // Bicycle/Ackermann curvature kappa = tan(delta) / wheelbase along current travel speed,
             // with gentle low-speed turn assist when large steering angles (>45 deg) are commanded from rest.
             let clamped_steer = steer_rad.clamp(-1.15, 1.15);
@@ -352,19 +392,27 @@ fn command_targets(
             let omega = (sign * ref_speed * clamped_steer.tan() / wheelbase).clamp(-22.0, 22.0);
             (v_tgt, omega)
         }
-        MmDriveMode::Twist => {
-            let v_tgt = cmd.target_speed_mps.clamp(-max_speed, max_speed);
-            let omega = cmd.angular_vel_dps.to_radians().clamp(-28.0, 28.0);
+        Drive::Twist {
+            speed_mps,
+            yaw_rate_rps,
+            ..
+        } => {
+            let v_tgt = speed_mps.clamp(-max_speed, max_speed);
+            let omega = yaw_rate_rps.clamp(-28.0, 28.0);
             (v_tgt, omega)
         }
-        MmDriveMode::Wheels => {
-            let vl = cmd.left_speed_mps.clamp(-max_speed, max_speed);
-            let vr = cmd.right_speed_mps.clamp(-max_speed, max_speed);
+        Drive::Wheels {
+            left_mps,
+            right_mps,
+            ..
+        } => {
+            let vl = left_mps.clamp(-max_speed, max_speed);
+            let vr = right_mps.clamp(-max_speed, max_speed);
             let v_tgt = f32::midpoint(vl, vr);
             let omega = ((vr - vl) / track).clamp(-28.0, 28.0);
             (v_tgt, omega)
         }
-        MmDriveMode::StopSolved => (0.0, 0.0),
+        Drive::Stop => (0.0, 0.0),
     }
 }
 

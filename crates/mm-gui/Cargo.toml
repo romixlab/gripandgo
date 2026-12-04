@@ -18,7 +18,8 @@ eframe.workspace = true
 egui.workspace = true
 png.workspace = true
 mm-core.workspace = true
-micromouse-sdk.workspace = true
+mm-launch.workspace = true
+mm-solver-host.workspace = true
 
 [lints]
 workspace = true

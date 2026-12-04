@@ -1,16 +1,13 @@
-//! The simulator's engine: CAD import, maze, sensors, cornering physics, the simulation session, solver plugins and the 2D renderer.
+//! The simulator's engine: CAD import, maze, sensors, cornering physics, the simulation session, the solver client and the 2D renderer.
 
 pub mod cad;
+pub mod contract;
 pub mod maze;
 pub mod physics;
-#[expect(
-    unsafe_code,
-    reason = "loads solver plugins and calls them through their C ABI"
-)]
-pub mod plugin;
 pub mod render2d;
 pub mod sensor;
 pub mod sim;
+pub mod solver;
 
 use std::path::{Path, PathBuf};
 
@@ -47,10 +44,9 @@ mod tests {
         encode_binary_stl, encode_obj, generate_parametric_mouse_tris, CadModel, CadUnits,
     };
     use crate::maze::Maze;
-    use crate::physics::{step_vehicle_physics, PhysicsState, RobotProfile};
-    use crate::plugin::BuiltinDemoSolver;
+    use crate::physics::{step_vehicle_physics, Drive, PhysicsState, RobotProfile};
     use crate::sim::{SimSettings, SimulationSession};
-    use micromouse_sdk::MmCommand;
+    use crate::solver::{SolverLink, BUILTIN_DEMO_NAME};
 
     #[test]
     fn test_cad_stl_and_obj_roundtrip() {
@@ -82,11 +78,16 @@ mod tests {
         start_outside.start = (9, 0);
         let mut zero_width = Maze::empty_enclosed(4, 4);
         zero_width.width = 0;
+        let mut five_goals = Maze::empty_enclosed(4, 4);
+        five_goals.goals = vec![(0, 1), (1, 1), (2, 1), (3, 1), (3, 2)];
+        let wider_than_a_u8 = Maze::empty_enclosed(256, 1);
 
         for (name, maze) in [
             ("short_cells", short_cells),
             ("start_outside", start_outside),
             ("zero_width", zero_width),
+            ("five_goals", five_goals),
+            ("wider_than_a_u8", wider_than_a_u8),
         ] {
             let path = dir.join(format!("{name}.json"));
             std::fs::write(&path, serde_json::to_string(&maze).unwrap()).unwrap();
@@ -119,7 +120,11 @@ mod tests {
 
         // Cornering at 1.05 m/s with 20 deg steering (~0.75 G lateral centripetal load):
         // High-grip mouse (mu_s = 1.35) holds static grip; low-grip heavy mouse (mu_s = 0.42) breaks traction!
-        let cmd = MmCommand::vector(20.0, 1.05, 4.5, "hard corner");
+        let cmd = Drive::Vector {
+            steer_rad: 20.0f32.to_radians(),
+            speed_mps: 1.05,
+            accel_mps2: 4.5,
+        };
 
         // 1. High-traction featherweight racer (60g, mu_s = 1.35, mu_k = 1.05)
         let grip_mouse = RobotProfile {
@@ -172,16 +177,11 @@ mod tests {
             ..SimSettings::default()
         };
 
-        let mut sim = SimulationSession::new(
-            maze,
-            robot,
-            cad,
-            settings,
-            "Builtin Demo".into(),
-            Box::new(BuiltinDemoSolver::new()),
-        );
-        sim.advance_by(10.0);
+        let solver = SolverLink::builtin_demo().unwrap();
+        let mut sim = SimulationSession::new(maze, robot, cad, settings, solver).unwrap();
+        sim.advance_by(10.0).unwrap();
         let summary = sim.summary();
+        assert_eq!(summary.algorithm_name, BUILTIN_DEMO_NAME);
         assert!(
             summary.sensor_ticks >= 490,
             "Expected ~50 Hz solver polling"

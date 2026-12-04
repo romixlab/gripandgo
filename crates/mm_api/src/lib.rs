@@ -1,17 +1,19 @@
-//! The micromouse's wire_weaver API: what a solver serves, and what the simulator, or the loop on a real robot, calls.
+//! The micromouse's `wire_weaver` API: what a solver serves, and what the simulator, or the loop on a real robot, calls.
 //!
-//! The solver is the device. Each control tick the host calls [Micromouse::step] with a [SensorFrame] and drives the
+//! The solver is the device. Each control tick the host calls [`Micromouse::step`] with a [`SensorFrame`] and drives the
 //! wheels by the [Command] it returns, so a run is the same every time. Before the first tick it calls
-//! [Micromouse::init] with the run's [Config]. A host observes the solver's own state through [Solver].
+//! [`Micromouse::init`] with the run's [Config]. A host observes the solver's own state through [Solver].
 //!
-//! Every number carries its unit, step and storage in its type ([exact_units](ww_si::exact_units) through `ww_si`):
+//! Every number carries its unit, step and storage in its type ([`exact_units`](ww_si::exact_units) through `ww_si`):
 //! lengths in µm, speeds in µm/s, angles in µrad. On the wire each is exactly its integer.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
-use ww_si::Fixed;
 use ww_si::prefix::{Micro, Milli};
 use ww_si::units;
+use ww_si::Fixed;
+
+pub use ww_si;
 
 /// A length or a position along an axis: ±2 147 m in steps of 1 µm.
 pub type Length = Fixed<units::Meter, Micro, i32>;
@@ -38,10 +40,10 @@ pub trait Micromouse {
     /// Sets the solver up for a run: the maze's size and goals, the robot's build. Called once before the first
     /// [step](Micromouse::step), and again to start over.
     #[effect(actuate)]
-    fn init(config: Config<'i>);
+    fn init(config: Config<'i>) -> Result<(), SolverFault>;
     /// One control tick: the sensors as they read now in, the drive command for the next tick out.
     #[effect(actuate)]
-    fn step(frame: SensorFrame) -> Command;
+    fn step(frame: SensorFrame) -> Result<Reply<'i>, SolverFault>;
     /// The solver's own state.
     ww_impl!(solver: Solver);
 }
@@ -58,11 +60,18 @@ pub trait Solver {
 }
 
 /// One cell of the maze: column from the west, row from the south, both from 0.
-#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Debug, PartialEq, Eq, Clone, Copy, Hash))]
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Debug, PartialEq, Eq, Clone, Copy, Hash)
+)]
 pub struct Cell {
     pub col: u8,
     pub row: u8,
 }
+
+/// The most goal cells a [Config] has.
+pub const GOALS_MAX: usize = 4;
 
 /// The run's setup: the maze as the solver may know it, and the robot's build. Walls are not in it: the solver finds
 /// them with its sensors.
@@ -78,13 +87,17 @@ pub struct Config<'i> {
     /// Time between two [steps](Micromouse::step).
     pub step_period: Period,
     pub start: Cell,
-    /// The goal cells, any of which ends the search; 1 to 4 of them.
+    /// The goal cells, any of which ends the search; 1 to [GOALS_MAX] of them.
     pub goals: RefVec<'i, Cell>,
     pub robot: Robot,
 }
 
 /// The robot's build.
-#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Debug, PartialEq, Clone, Copy))]
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Debug, PartialEq, Clone, Copy)
+)]
 pub struct Robot {
     /// Chassis length, nose to tail.
     pub length: Length,
@@ -105,7 +118,11 @@ pub struct Robot {
 ///
 /// Positions use the maze's frame: origin at the south-west corner of cell (0, 0), x east, y north, heading 0 east
 /// and counter-clockwise positive.
-#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Debug, PartialEq, Clone, Copy))]
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Debug, PartialEq, Clone, Copy)
+)]
 pub struct SensorFrame {
     /// Ticks since [init](Micromouse::init), from 0.
     pub tick: u32,
@@ -124,7 +141,11 @@ pub struct SensorFrame {
 }
 
 /// The five rangefinders, from each sensor to the wall it sees, up to the sensor's range.
-#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Debug, PartialEq, Clone, Copy))]
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Debug, PartialEq, Clone, Copy)
+)]
 pub struct Ranges {
     /// Straight ahead.
     pub front: Length,
@@ -139,7 +160,11 @@ pub struct Ranges {
 }
 
 /// Walls of the current cell the rangefinders see.
-#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Debug, PartialEq, Eq, Clone, Copy))]
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Debug, PartialEq, Eq, Clone, Copy)
+)]
 pub struct Walls {
     pub front: bool,
     pub left: bool,
@@ -149,7 +174,11 @@ pub struct Walls {
 }
 
 /// The gyroscope and accelerometer.
-#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Debug, PartialEq, Clone, Copy))]
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Debug, PartialEq, Clone, Copy)
+)]
 pub struct Imu {
     /// Heading, integrated from the gyroscope.
     pub yaw: Angle,
@@ -161,7 +190,11 @@ pub struct Imu {
 }
 
 /// Wheel encoders and the pose estimated from them.
-#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Debug, PartialEq, Clone, Copy))]
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Debug, PartialEq, Clone, Copy)
+)]
 pub struct Odometry {
     /// Distance the left wheel rolled since [init](Micromouse::init).
     pub left: Length,
@@ -175,6 +208,17 @@ pub struct Odometry {
     pub y: Length,
     /// The cell the pose is in.
     pub cell: Cell,
+}
+
+/// The longest [`Reply::status`], in bytes.
+pub const STATUS_LEN_MAX: usize = 63;
+
+/// The solver's answer to one [step](Micromouse::step).
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Debug, PartialEq, Clone))]
+pub struct Reply<'i> {
+    pub command: Command,
+    /// A line for people about what the solver does now, at most [STATUS_LEN_MAX] bytes.
+    pub status: &'i str,
 }
 
 /// What the wheels do until the next tick.
@@ -195,10 +239,38 @@ pub enum Command {
         accel: Acceleration,
     },
     /// Each wheel at its own speed, accelerating at most `accel`.
-    Wheels { left: Speed, right: Speed, accel: Acceleration },
+    Wheels {
+        left: Speed,
+        right: Speed,
+        accel: Acceleration,
+    },
     /// Brake to a stop: the run is over.
     Stop,
 }
+
+/// Why a solver refused a call.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Debug, PartialEq, Eq, Clone, Copy), ww_repr = u4)]
+pub enum SolverFault {
+    /// The solver can't run this maze or robot: a maze larger or with more goals than it holds.
+    Unsupported,
+    /// The solver's answer broke the contract: a drive mode that doesn't exist, a status that isn't UTF-8 or is
+    /// longer than [STATUS_LEN_MAX].
+    BadAnswer,
+}
+
+ww_api::api_error!(SolverFault);
+
+impl core::fmt::Display for SolverFault {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Unsupported => f.write_str("the solver can't run this maze or robot"),
+            Self::BadAnswer => f.write_str("the solver's answer broke the contract"),
+            Self::Unknown(n) => write!(f, "unknown solver fault {n}"),
+        }
+    }
+}
+
+impl core::error::Error for SolverFault {}
 
 /// What the solver is doing.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Debug, PartialEq, Eq, Clone, Copy), ww_repr = u4)]

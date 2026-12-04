@@ -152,7 +152,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
  "x11rb",
 ]
 
@@ -182,12 +182,21 @@ name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
+dependencies = [
+ "portable-atomic",
+]
 
 [[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+
+[[package]]
+name = "base64"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
 name = "bit-set"
@@ -271,6 +280,12 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "byteorder"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
 
 [[package]]
 name = "byteorder-lite"
@@ -531,6 +546,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "crc"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d"
+dependencies = [
+ "crc-catalog",
+]
+
+[[package]]
+name = "crc-catalog"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
+
+[[package]]
 name = "crc32fast"
 version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -538,6 +568,12 @@ checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
 ]
+
+[[package]]
+name = "critical-section"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 
 [[package]]
 name = "crossbeam-utils"
@@ -636,6 +672,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "doctest-file"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2db04e74f0a9a93103b50e90b96024c9b2bdca8bce6a632ec71b88736d3d359"
+
+[[package]]
 name = "document-features"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -665,6 +707,24 @@ dependencies = [
  "bytemuck",
  "emath",
 ]
+
+[[package]]
+name = "edge-http"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e8d05b815a091dc636cc1d62374cf1b96b763117291242882f9741dd4e251ed"
+dependencies = [
+ "base64",
+ "heapless",
+ "httparse",
+ "sha1_smol",
+]
+
+[[package]]
+name = "edge-ws"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b0540ed0af1b8e98c055b74d87aec4ebd22c1bddb447bb625f5a86559f268bf"
 
 [[package]]
 name = "eframe"
@@ -800,6 +860,133 @@ dependencies = [
 ]
 
 [[package]]
+name = "embassy-futures"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc2d050bdc5c21e0862a89256ed8029ae6c290a93aecefc73084b3002cdebb01"
+
+[[package]]
+name = "embassy-net"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "347bc855bdbdf50ed9c5a1d80e8204badb0ba149b8732dde38e1e9708ed9d313"
+dependencies = [
+ "document-features",
+ "embassy-net-driver",
+ "embassy-sync",
+ "embassy-time",
+ "embedded-io-async",
+ "embedded-nal-async",
+ "heapless",
+ "managed",
+ "smoltcp",
+]
+
+[[package]]
+name = "embassy-net-driver"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "524eb3c489760508f71360112bca70f6e53173e6fe48fc5f0efd0f5ab217751d"
+
+[[package]]
+name = "embassy-sync"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7bbd85cf5a5ae56bdf26f618364af642d1d0a4e245cdd75cd9aabda382f65a81"
+dependencies = [
+ "cfg-if",
+ "critical-section",
+ "embedded-io-async",
+ "futures-core",
+ "futures-sink",
+ "heapless",
+]
+
+[[package]]
+name = "embassy-time"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "592b0c143ec626e821d4d90da51a2bd91d559d6c442b7c74a47d368c9e23d97a"
+dependencies = [
+ "cfg-if",
+ "critical-section",
+ "document-features",
+ "embassy-time-driver",
+ "embedded-hal 0.2.7",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "futures-core",
+]
+
+[[package]]
+name = "embassy-time-driver"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ee71af1b3a0deaa53eaf2d39252f83504c853646e472400b763060389b9fcc9"
+dependencies = [
+ "document-features",
+]
+
+[[package]]
+name = "embedded-hal"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35949884794ad573cf46071e41c9b60efb0cb311e3ca01f7af807af1debc66ff"
+dependencies = [
+ "nb 0.1.3",
+ "void",
+]
+
+[[package]]
+name = "embedded-hal"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "361a90feb7004eca4019fb28352a9465666b24f840f5c3cddf0ff13920590b89"
+
+[[package]]
+name = "embedded-hal-async"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c4c685bbef7fe13c3c6dd4da26841ed3980ef33e841cddfa15ce8a8fb3f1884"
+dependencies = [
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
+name = "embedded-io"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9eb1aa714776b75c7e67e1da744b81a129b3ff919c8712b5e1b32252c1f07cc7"
+
+[[package]]
+name = "embedded-io-async"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2564b9f813c544241430e147d8bc454815ef9ac998878d30cc3055449f7fd4c0"
+dependencies = [
+ "embedded-io",
+]
+
+[[package]]
+name = "embedded-nal"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c56a28be191a992f28f178ec338a0bf02f63d7803244add736d026a471e6ed77"
+dependencies = [
+ "nb 1.1.0",
+]
+
+[[package]]
+name = "embedded-nal-async"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eb5a1bd585135d302f8f6d7de329310938093da6271b37a6c94b8798795c0c6d"
+dependencies = [
+ "embedded-io-async",
+ "embedded-nal",
+]
+
+[[package]]
 name = "epaint"
 version = "0.36.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -843,7 +1030,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -870,6 +1057,12 @@ dependencies = [
  "serde",
  "shrink_wrap",
 ]
+
+[[package]]
+name = "fastrand"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fax"
@@ -952,10 +1145,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
+name = "futures-channel"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4"
+dependencies = [
+ "futures-core",
+]
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
+
+[[package]]
+name = "futures-io"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed"
+
+[[package]]
+name = "futures-lite"
+version = "2.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28aadd44bf60a243dd4f49b467a5ff30fee9e4dbaed326795d433ffa8a561730"
+dependencies = [
+ "fastrand",
+ "futures-core",
+ "futures-io",
+ "parking",
+ "pin-project-lite",
+]
+
+[[package]]
+name = "futures-sink"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d"
 
 [[package]]
 name = "futures-task"
@@ -970,7 +1197,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
 dependencies = [
  "futures-core",
+ "futures-io",
+ "futures-sink",
  "futures-task",
+ "memchr",
  "pin-project-lite",
  "slab",
 ]
@@ -1151,6 +1381,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hash32"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47d60b12902ba28e2730cd37e95b8c9223af2808df9e902d4df49588d1470606"
+dependencies = [
+ "byteorder",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1171,6 +1410,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "heapless"
+version = "0.9.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "411fdef4df93751117bd9ef8caa0e7f99c65dafec5bd84313eb8e2fdd75e32f2"
+dependencies = [
+ "hash32",
+ "stable_deref_trait",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1187,6 +1436,12 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "httparse"
+version = "1.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "hybrid-array"
@@ -1225,6 +1480,21 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
+]
+
+[[package]]
+name = "interprocess"
+version = "2.4.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3224ab05fe77e9d2dc7bb73963d0f6fdcac2df6cbc2f40d4fae55920193a7e3b"
+dependencies = [
+ "doctest-file",
+ "futures-core",
+ "libc",
+ "recvmsg",
+ "tokio",
+ "widestring",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1436,6 +1706,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ecbdfe44b1bd960b68170b417450a628c43f7cf56bb3c5317e61cb230ee7f226"
 
 [[package]]
+name = "managed"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ca88d725a0a943b096803bd34e73a4437208b6077654cc4ecb2947a5f91618d"
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1453,6 +1729,17 @@ dependencies = [
 [[package]]
 name = "micromouse-sdk"
 version = "0.1.0"
+dependencies = [
+ "mm_api",
+ "tokio",
+ "wire_weaver",
+ "wire_weaver_client",
+ "wire_weaver_server",
+ "ww_client_server",
+ "ww_device",
+ "ww_local_socket",
+ "ww_stream",
+]
 
 [[package]]
 name = "miniz_oxide"
@@ -1475,12 +1762,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mio"
+version = "1.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20521a903f02b0a573cd6840e9d0a5a0cc043d361fe924092cd70f8556cc9c4a"
+dependencies = [
+ "libc",
+ "wasi",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "mm-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
- "micromouse-sdk",
  "mm-core",
+ "mm-launch",
+ "mm-solver-host",
  "serde_json",
 ]
 
@@ -1488,12 +1787,15 @@ dependencies = [
 name = "mm-core"
 version = "0.1.0"
 dependencies = [
- "libc",
  "micromouse-sdk",
+ "mm_api",
  "png 0.17.16",
  "serde",
  "serde_json",
+ "tokio",
  "toml 0.8.23",
+ "wire_weaver",
+ "wire_weaver_client",
 ]
 
 [[package]]
@@ -1502,9 +1804,33 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui",
+ "mm-core",
+ "mm-launch",
+ "mm-solver-host",
+ "png 0.17.16",
+]
+
+[[package]]
+name = "mm-launch"
+version = "0.1.0"
+dependencies = [
  "micromouse-sdk",
  "mm-core",
- "png 0.17.16",
+ "mm-solver-host",
+ "mm_api",
+ "serde_json",
+ "tokio",
+ "ww_local_socket",
+]
+
+[[package]]
+name = "mm-solver-host"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "micromouse-sdk",
+ "mm_api",
+ "shrink_wrap_c",
 ]
 
 [[package]]
@@ -1562,6 +1888,21 @@ dependencies = [
  "rustc-hash 1.1.0",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "nb"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "801d31da0513b6ec5214e9bf433a77966320625a37860f910be265be6e18d06f"
+dependencies = [
+ "nb 1.1.0",
+]
+
+[[package]]
+name = "nb"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d5439c4ad607c3c23abf66de8c8bf57ba8adcd1f129e699851a6e43935d339d"
 
 [[package]]
 name = "ndk"
@@ -1973,6 +2314,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "parking"
+version = "2.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba"
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2240,6 +2587,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "recvmsg"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3edd4d5d42c92f0a659926464d4cce56b562761267ecf0f469d85b7de384175"
+
+[[package]]
 name = "redox_syscall"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2371,7 +2724,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2479,6 +2832,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha1_smol"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d"
+
+[[package]]
 name = "sha2"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2507,6 +2866,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "shrink_wrap_c"
+version = "0.1.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "cc",
+ "exact_units",
+ "shrink_wrap",
+]
+
+[[package]]
 name = "shrink_wrap_derive"
 version = "0.2.0"
 source = "git+https://github.com/romixlab/shrink_wrap#ebc7a7bacce0ec48d57c684c9dc7b456fd53ab46"
@@ -2515,6 +2884,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "signal-hook-registry"
+version = "1.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
+dependencies = [
+ "errno",
+ "libc",
 ]
 
 [[package]]
@@ -2643,6 +3022,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "smoltcp"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f73d40463bba65efc9adc6370b56df76d563cc46e2482bba58351b4afb7535e"
+dependencies = [
+ "bitflags 1.3.2",
+ "byteorder",
+ "cfg-if",
+ "heapless",
+ "managed",
+]
+
+[[package]]
+name = "socket2"
+version = "0.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "spirv"
 version = "0.4.0+sdk-1.4.341.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2668,6 +3070,27 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "strum"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9628de9b8791db39ceda2b119bbe13134770b56c138ec1d3af810d045c04f9bd"
+dependencies = [
+ "strum_macros",
+]
+
+[[package]]
+name = "strum_macros"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab85eea0270ee17587ed4156089e10b9e6880ee688791d45a905f5b1ca36f664"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "subprocess"
@@ -2770,7 +3193,39 @@ version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
 dependencies = [
+ "bytes",
+ "libc",
+ "mio",
  "pin-project-lite",
+ "signal-hook-registry",
+ "socket2",
+ "tokio-macros",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tokio-macros"
+version = "2.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "tokio-util"
+version = "0.7.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
+dependencies = [
+ "bytes",
+ "futures-core",
+ "futures-io",
+ "futures-sink",
+ "pin-project-lite",
+ "tokio",
 ]
 
 [[package]]
@@ -2976,6 +3431,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "void"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
+
+[[package]]
 name = "walkdir"
 version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2984,6 +3445,12 @@ dependencies = [
  "same-file",
  "winapi-util",
 ]
+
+[[package]]
+name = "wasi"
+version = "0.11.1+wasi-snapshot-preview1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
 
 [[package]]
 name = "wasm-bindgen"
@@ -3385,12 +3852,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "widestring"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72069c3113ab32ab29e5584db3c6ec55d416895e60715417b5b883a357c3e471"
+
+[[package]]
 name = "winapi-util"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3743,6 +4216,63 @@ dependencies = [
 ]
 
 [[package]]
+name = "wire_weaver"
+version = "0.6.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "exact_units",
+ "futures-core",
+ "shrink_wrap",
+ "ww_api",
+ "ww_self",
+ "ww_trace_context",
+ "ww_version",
+]
+
+[[package]]
+name = "wire_weaver_client"
+version = "0.6.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "anyhow",
+ "either",
+ "exact_units",
+ "futures-lite",
+ "futures-util",
+ "hex",
+ "libc",
+ "ron",
+ "semver",
+ "sha2",
+ "strum",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "windows-sys 0.61.2",
+ "wire_weaver",
+ "wire_weaver_evolution",
+ "ww_byte_stream",
+ "ww_client_server",
+ "ww_device",
+ "ww_error",
+ "ww_framer",
+ "ww_global",
+ "ww_keyed",
+ "ww_link",
+ "ww_local_socket",
+ "ww_lz4",
+ "ww_numeric",
+ "ww_quantity",
+ "ww_self",
+ "ww_si",
+ "ww_snapshots",
+ "ww_stream",
+ "ww_tap",
+ "ww_version",
+]
+
+[[package]]
 name = "wire_weaver_core"
 version = "0.6.0"
 source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
@@ -3786,6 +4316,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "wire_weaver_evolution"
+version = "0.6.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "exact_units",
+ "ron",
+ "serde",
+ "shrink_wrap",
+ "ww_numeric",
+ "ww_self",
+ "ww_snapshots",
+ "ww_version",
+]
+
+[[package]]
+name = "wire_weaver_server"
+version = "0.6.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "futures-channel",
+ "futures-util",
+ "libc",
+ "rustix 1.1.6",
+ "tokio",
+ "tokio-util",
+ "wire_weaver",
+ "wire_weaver_client",
+ "ww_byte_stream",
+ "ww_client_server",
+ "ww_device",
+ "ww_link",
+ "ww_local_socket",
+ "ww_self",
+]
+
+[[package]]
 name = "ww_api"
 version = "0.6.0"
 source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
@@ -3798,12 +4364,69 @@ dependencies = [
 ]
 
 [[package]]
+name = "ww_byte_stream"
+version = "0.6.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "edge-http",
+ "edge-ws",
+ "futures-util",
+ "httparse",
+ "ww_device",
+]
+
+[[package]]
+name = "ww_client_server"
+version = "0.2.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "wire_weaver",
+ "ww_error",
+ "ww_global",
+ "ww_si",
+]
+
+[[package]]
+name = "ww_crc"
+version = "0.5.0"
+source = "git+https://github.com/vhrdtech/ww_base#8d6e8180cdc455a73620e9106436e5882c454b6b"
+dependencies = [
+ "crc",
+]
+
+[[package]]
+name = "ww_device"
+version = "0.6.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "embassy-futures",
+ "embassy-net",
+ "shrink_wrap",
+ "wire_weaver",
+ "ww_client_server",
+ "ww_framer",
+ "ww_global",
+ "ww_link",
+ "ww_self",
+ "ww_tap",
+]
+
+[[package]]
 name = "ww_error"
 version = "0.1.0"
 source = "git+https://github.com/vhrdtech/ww_base#8d6e8180cdc455a73620e9106436e5882c454b6b"
 dependencies = [
  "shrink_wrap",
  "ww_si",
+]
+
+[[package]]
+name = "ww_framer"
+version = "0.6.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "shrink_wrap",
+ "ww_crc",
 ]
 
 [[package]]
@@ -3814,6 +4437,42 @@ dependencies = [
  "convert_case",
  "serde_json",
  "ww_version",
+]
+
+[[package]]
+name = "ww_keyed"
+version = "0.1.0"
+source = "git+https://github.com/vhrdtech/ww_base#8d6e8180cdc455a73620e9106436e5882c454b6b"
+dependencies = [
+ "shrink_wrap",
+]
+
+[[package]]
+name = "ww_link"
+version = "0.6.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "shrink_wrap",
+ "wire_weaver",
+ "ww_framer",
+ "ww_global",
+ "ww_version",
+]
+
+[[package]]
+name = "ww_local_socket"
+version = "0.6.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "futures-util",
+ "interprocess",
+ "libc",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "widestring",
+ "windows-sys 0.61.2",
+ "wire_weaver",
 ]
 
 [[package]]
@@ -3834,15 +4493,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "ww_quantity"
+version = "0.1.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "shrink_wrap",
+ "ww_numeric",
+ "ww_self",
+ "ww_si",
+]
+
+[[package]]
 name = "ww_self"
 version = "0.3.0"
 source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
 dependencies = [
  "anyhow",
  "exact_units",
+ "quote",
  "serde",
  "sha2",
  "shrink_wrap",
+ "syn 3.0.10",
  "ww_error",
  "ww_lz4",
  "ww_numeric",
@@ -3874,6 +4546,35 @@ dependencies = [
  "tracing",
  "ww_self",
  "ww_version",
+]
+
+[[package]]
+name = "ww_stream"
+version = "0.6.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "atomic-waker",
+ "portable-atomic",
+ "wire_weaver",
+ "ww_client_server",
+ "ww_crc",
+ "ww_si",
+]
+
+[[package]]
+name = "ww_tap"
+version = "0.1.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "wire_weaver",
+]
+
+[[package]]
+name = "ww_trace_context"
+version = "0.1.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
+dependencies = [
+ "shrink_wrap",
 ]
 
 [[package]]

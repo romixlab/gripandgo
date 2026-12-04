@@ -1,12 +1,23 @@
 /**
- * Minimal C11 SDK Template for Micromouse Simulator.
+ * C11 starter template for a micromouse solver.
  *
- * Demonstrates reading `MmSensorReading` at `sensor_hz` and returning
- * `mm_cmd_vector` / `mm_cmd_twist` actuation commands.
- * Replace `mm_step` with your own maze-mapping & path-planning algorithm!
+ * Reads the sensors of each tick (`MmSensorFrame`, fixed-point integers) and answers with a drive command. It
+ * cruises down open corridors and turns toward the more open side when blocked: replace `mm_step` with your own
+ * mapping and path planning.
  */
 
 #include "micromouse_api.h"
+#include "micromouse_units.h"
+
+/* Open corridor ahead: more free range than 85 mm. */
+#define FRONT_FREE_UM 85000
+#define CRUISE_UM_PER_S 700000
+#define CRUISE_ACCEL_MM_PER_S2 4500
+#define TURN_ACCEL_MM_PER_S2 5500
+
+/* Set in mm_init from degrees, through micromouse_units.h. */
+static int32_t steer_max_urad;
+static int32_t turn_rate_urad_per_s;
 
 uint32_t mm_abi_version(void) {
     return MM_ABI_VERSION;
@@ -16,27 +27,30 @@ const char* mm_algorithm_name(void) {
     return "C11 SDK Starter Template";
 }
 
-void mm_init(const MmConfig* config) {
-    /* Initialize your maze state using config->maze_width, config->maze_height, etc. */
-    (void)config;
+int32_t mm_init(const MmConfig* config) {
+    (void)config; /* the maze size, goals and robot build are in config */
+    if (!mm_deg_to_urad(18.0f, &steer_max_urad) || !mm_deg_to_urad(210.0f, &turn_rate_urad_per_s)) {
+        return MM_UNSUPPORTED;
+    }
+    return MM_OK;
 }
 
-MmCommand mm_step(const MmSensorReading* sensors) {
-    if (sensors->goal_reached) {
+MmCommand mm_step(const MmSensorFrame* frame) {
+    const MmRanges* r = &frame->ranges;
+    if (frame->in_goal) {
         return mm_cmd_stop("Goal Reached!");
     }
-
-    /* Simple non-solving demo: cruise straight when clear, turn toward more open side when blocked */
-    if (!sensors->wall_front && sensors->front_m > 0.085f) {
-        float steer_deg = 0.0f;
-        if (sensors->wall_left && sensors->wall_right) {
-            steer_deg = (sensors->left_m - sensors->right_m) * 70.0f;
-            if (steer_deg > 18.0f) steer_deg = 18.0f;
-            if (steer_deg < -18.0f) steer_deg = -18.0f;
+    if (!frame->walls.front && r->front_um > FRONT_FREE_UM) {
+        int32_t steer_urad = 0;
+        if (frame->walls.left && frame->walls.right) {
+            /* steer toward the middle: 70 degrees per metre of offset, 1.2217 urad per um */
+            int64_t steer = ((int64_t)r->left_um - r->right_um) * 12217 / 10000;
+            if (steer > steer_max_urad) steer = steer_max_urad;
+            if (steer < -steer_max_urad) steer = -steer_max_urad;
+            steer_urad = (int32_t)steer;
         }
-        return mm_cmd_vector(steer_deg, 0.70f, 4.5f, "C Template: Forward");
+        return mm_cmd_vector(steer_urad, CRUISE_UM_PER_S, CRUISE_ACCEL_MM_PER_S2, "C Template: Forward");
     }
-
-    float turn_rate_dps = (sensors->left_m >= sensors->right_m) ? 210.0f : -210.0f;
-    return mm_cmd_twist(0.0f, turn_rate_dps, 5.5f, "C Template: Turn");
+    int32_t rate = (r->left_um >= r->right_um) ? turn_rate_urad_per_s : -turn_rate_urad_per_s;
+    return mm_cmd_twist(0, rate, TURN_ACCEL_MM_PER_S2, "C Template: Turn");
 }

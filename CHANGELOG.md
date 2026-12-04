@@ -8,15 +8,22 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 - GitHub Actions CI: `just lint` and `just test` on pushes to main and on pull requests.
 - spirit_level checks, rustfmt and Clippy included (`just lint` is `spl check`), the standard `just` recipes and the repo's rule files.
+- Each solver runs in its own process over wire_weaver; a crash or hang ends the run with an error (SIM-4).
+- `micromouse_units.h` converts between floats and the contract's fixed-point integers in C and C++.
 
 ### Changed
 
 - `mmsim-gui` runs on eframe and egui 0.36 with the wgpu renderer instead of glow (GUI-2).
-- `export_solver!` exports `mm_init` and `mm_step` as `unsafe extern "C"` functions, with their pointer contracts documented.
+- Breaking: C ABI version 2 carries fixed-point integers (`front_um`, `speed_um_per_s`); version 1 solvers no longer load.
+- Breaking: a Rust solver is a binary calling `micromouse_sdk::run`; `export_solver!` and `cdylib` solvers are gone.
+- Mazes with more than 4 goals or a side over 255 cells are rejected on load.
 
 ### Fixed
 
 - Maze files and replays with an inconsistent grid are rejected on load instead of crashing.
+- The C++ solver's name stays valid across `mm_init` (SDK-2).
+- A C status line cut at 63 bytes keeps whole UTF-8 characters (SDK-3).
+- Loading a solver no longer leaves library copies in the temp directory (SDK-4).
 
 ## [0.1.0] - 2026-12-03
 

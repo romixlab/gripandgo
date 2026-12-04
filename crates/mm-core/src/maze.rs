@@ -11,8 +11,8 @@ pub const WALL_EAST: u8 = 1 << 1;
 pub const WALL_SOUTH: u8 = 1 << 2;
 pub const WALL_WEST: u8 = 1 << 3;
 
-/// Largest maze side, in cells, that a maze file may have.
-pub const MAZE_SIDE_CELLS_MAX: u32 = 256;
+/// Largest maze side, in cells, that a maze file may have: the solver contract carries a side in a `u8`.
+pub const MAZE_SIDE_CELLS_MAX: u32 = u8::MAX as u32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CardinalDir {
@@ -381,7 +381,8 @@ impl Maze {
     }
 
     /// Check what a maze from outside must hold before it is used: a size within
-    /// `1..=MAZE_SIDE_CELLS_MAX` per side, one wall byte per cell, and start and goals inside.
+    /// `1..=MAZE_SIDE_CELLS_MAX` per side, one wall byte per cell, start and goals inside, and at most
+    /// [`mm_api::GOALS_MAX`] goals.
     pub fn validate(&self) -> Result<(), String> {
         let side_ok = |side: u32| (1..=MAZE_SIDE_CELLS_MAX).contains(&side);
         if !side_ok(self.width) || !side_ok(self.height) {
@@ -405,6 +406,13 @@ impl Maze {
         }
         if let Some(goal) = self.goals.iter().find(|&&g| !inside(g)) {
             return Err(format!("goal {goal:?} lies outside the maze"));
+        }
+        if self.goals.len() > mm_api::GOALS_MAX {
+            return Err(format!(
+                "{} goals, more than the {} a solver takes",
+                self.goals.len(),
+                mm_api::GOALS_MAX
+            ));
         }
         Ok(())
     }

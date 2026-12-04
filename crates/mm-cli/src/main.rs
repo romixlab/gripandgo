@@ -5,16 +5,17 @@
 )]
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use micromouse_sdk::MicromouseSolver;
 use mm_core::cad::{
     encode_binary_stl, encode_obj, generate_parametric_mouse_tris, CadModel, CadUnits,
 };
 use mm_core::find_simulation_root;
 use mm_core::maze::{CardinalDir, Maze};
 use mm_core::physics::RobotProfile;
-use mm_core::plugin::{compile_if_needed, BuiltinDemoSolver, DynamicPluginSolver};
 use mm_core::render2d::{render_run_png, render_run_svg, RenderOptions};
 use mm_core::sim::{ReplayRecording, RunSummary, SimSettings, SimulationSession, TrailColorMode};
+use mm_core::solver::SolverLink;
+use mm_launch::{build, launch, start, Built, Host};
+use mm_solver_host::Invocation;
 use std::fmt::{self, Write as _};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -301,7 +302,7 @@ enum CadCommands {
 enum AlgoCommands {
     /// List bundled C, C++, and Rust SDK starter templates
     List,
-    /// Compile a `.c`, `.cpp`, or Rust crate into a C-ABI `.so` plugin and verify symbols
+    /// Build a `.c`, `.cpp` or Rust solver, start it and check that it answers
     Build { path: PathBuf },
     /// Scaffold a new starter C, C++, or Rust Micromouse algorithm project
     Init {
@@ -316,6 +317,16 @@ enum AlgoCommands {
     reason = "main reports a failed command to the user on stderr"
 )]
 fn main() -> ExitCode {
+    // a C or C++ solver runs in this executable's solver host subcommand, started by `launch`
+    if let Some(host) = Invocation::from_args(std::env::args_os()) {
+        return match host.and_then(|h| h.run()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("Error: {}", error_chain(&err));
+                ExitCode::FAILURE
+            }
+        };
+    }
     let cli = Cli::parse();
     match run_cli(cli) {
         Ok(()) => ExitCode::SUCCESS,
@@ -377,7 +388,7 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
     }
     apply_robot_overrides(&mut profile, mass_g, mu_static, mu_kinetic, downforce_n);
 
-    let (algo_name, solver) = resolve_solver(root, sdk_root, &algo)?;
+    let solver = resolve_solver(root, sdk_root, &algo)?;
     let settings = SimSettings {
         physics_hz: 1000.0,
         sensor_hz,
@@ -385,9 +396,11 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
         trail_record_hz: 60.0,
     };
 
-    let mut session =
-        SimulationSession::new(maze_obj, profile, cad_model, settings, algo_name, solver);
-    let summary = session.run_to_completion(stop_on_first_goal);
+    let mut session = SimulationSession::new(maze_obj, profile, cad_model, settings, solver)
+        .map_err(|e| error_chain(&e))?;
+    let summary = session
+        .run_to_completion(stop_on_first_goal)
+        .map_err(|e| error_chain(&e))?;
 
     let render_opts = RenderOptions {
         width_px: image_size,
@@ -496,6 +509,8 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
         "mass_g,mu_static,mu_kinetic,goal_reached,first_goal_time_s,total_time_s,peak_speed_mps,peak_lateral_g,slip_percent,collisions\n",
     );
 
+    // one solver process for the whole sweep: each run starts it over with `init`
+    let mut solver = Some(resolve_solver(root, sdk_root, &algo)?);
     for &mg in &masses {
         for &ms in &mus {
             let mk = (ms * kinetic_ratio).clamp(0.04, ms * 0.95);
@@ -506,7 +521,6 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
                 mu_kinetic: mk,
                 ..RobotProfile::default()
             };
-            let (algo_name, solver) = resolve_solver(root, sdk_root, &algo)?;
             let settings = SimSettings {
                 physics_hz: 1000.0,
                 sensor_hz,
@@ -518,10 +532,13 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
                 profile,
                 cad_model.clone(),
                 settings,
-                algo_name,
-                solver,
-            );
-            let sum = sim.run_to_completion(stop_on_first_goal);
+                solver.take().expect("each run gives the solver back"),
+            )
+            .map_err(|e| error_chain(&e))?;
+            let sum = sim
+                .run_to_completion(stop_on_first_goal)
+                .map_err(|e| error_chain(&e))?;
+            solver = Some(sim.into_solver());
             let goal_str = sum
                 .first_goal_time_s
                 .map(|t| format!("{t:.2}"))
@@ -733,11 +750,14 @@ fn run_algo_command(root: &Path, sdk_root: &Path, action: AlgoCommands) -> Resul
             } else {
                 root.join(&path)
             };
-            let so = compile_if_needed(&resolved, sdk_root)?;
-            let plugin = DynamicPluginSolver::load_any(&so, sdk_root)?;
-            println!("Successfully built & verified C-ABI solver plugin!");
-            println!("  Algorithm Name : {}", plugin.display_name());
-            println!("  Shared Library : {}", plugin.so_path().display());
+            let built = build(&resolved, sdk_root).map_err(|e| error_chain(&e))?;
+            let solver = start(&built, &host()?).map_err(|e| error_chain(&e))?;
+            println!("Built the solver, started it and connected.");
+            println!("  Algorithm Name : {}", solver.name());
+            match built {
+                Built::Library(p) => println!("  Shared Library : {}", p.display()),
+                Built::Program(p) => println!("  Program        : {}", p.display()),
+            }
         }
         AlgoCommands::Init { lang, target_dir } => {
             scaffold_algorithm(root, lang, &target_dir)?;
@@ -893,16 +913,9 @@ fn resolve_robot(root: &Path, spec: Option<&str>) -> Result<(RobotProfile, CadMo
     }
 }
 
-fn resolve_solver(
-    root: &Path,
-    sdk_root: &Path,
-    spec: &str,
-) -> Result<(String, Box<dyn MicromouseSolver>), String> {
+fn resolve_solver(root: &Path, sdk_root: &Path, spec: &str) -> Result<SolverLink, String> {
     if spec.eq_ignore_ascii_case("builtin") {
-        return Ok((
-            "Built-in Demo (Corridor Cruiser)".to_owned(),
-            Box::new(BuiltinDemoSolver::new()),
-        ));
+        return SolverLink::builtin_demo().map_err(|e| error_chain(&e));
     }
 
     let candidates = [
@@ -912,14 +925,28 @@ fn resolve_solver(
     ];
     for c in candidates {
         if c.exists() {
-            let plugin = DynamicPluginSolver::load_any(&c, sdk_root)?;
-            let name = plugin.display_name().to_owned();
-            return Ok((name, Box::new(plugin)));
+            return launch(&c, sdk_root, &host()?).map_err(|e| error_chain(&e));
         }
     }
     Err(format!(
         "Could not locate solver '{spec}'. Pass a path to .c, .cpp, Cargo.toml, .so, or 'builtin'."
     ))
+}
+
+/// This executable, whose solver host subcommand runs C and C++ solvers.
+fn host() -> Result<Host, String> {
+    Host::this_program().map_err(|e| format!("cannot find this executable to host the solver: {e}"))
+}
+
+/// An error and its causes, one after the other.
+fn error_chain(err: &dyn std::error::Error) -> String {
+    let mut text = err.to_string();
+    let mut cause = err.source();
+    while let Some(e) = cause {
+        write!(text, ": {e}").expect("writing to a String");
+        cause = e.source();
+    }
+    text
 }
 
 fn write_telemetry_csv(path: &Path, session: &SimulationSession) -> Result<(), String> {
@@ -1005,68 +1032,23 @@ fn scaffold_algorithm(root: &Path, lang: CliLang, target_dir: &Path) -> Result<(
         fs::canonicalize(root.join("sdk").join("c")).unwrap_or_else(|_| root.join("sdk").join("c"));
     let sdk_rust = fs::canonicalize(root.join("sdk").join("rust"))
         .unwrap_or_else(|_| root.join("sdk").join("rust"));
+    let examples = root.join("examples");
+    let copy = |from: PathBuf, to: &Path| {
+        fs::copy(&from, to)
+            .map(|_| ())
+            .map_err(|e| format!("copying {} to {}: {e}", from.display(), to.display()))
+    };
 
     match lang {
-        CliLang::C => {
-            let file = target_dir.join("my_solver.c");
-            let code = r#"#include "micromouse_api.h"
-
-uint32_t mm_abi_version(void) { return MM_ABI_VERSION; }
-const char* mm_algorithm_name(void) { return "Custom C Micromouse Solver"; }
-
-void mm_init(const MmConfig* cfg) {
-    (void)cfg;
-}
-
-MmCommand mm_step(const MmSensorReading* s) {
-    if (s->goal_reached) {
-        return mm_cmd_stop("Goal Reached!");
-    }
-    if (!s->wall_left) {
-        return mm_cmd_vector(24.0f, 0.55f, 4.5f, "Turning Left");
-    }
-    if (!s->wall_front) {
-        float center_corr = (s->wall_left && s->wall_right) ? (s->left_m - s->right_m) * 80.0f : 0.0f;
-        return mm_cmd_vector(center_corr, 0.75f, 5.0f, "Driving Straight");
-    }
-    return mm_cmd_twist(0.0f, -220.0f, 5.5f, "Pivoting Right");
-}
-"#;
-            fs::write(&file, code).map_err(|e| e.to_string())?;
+        CliLang::C | CliLang::Cpp => {
+            let (template, file) = match lang {
+                CliLang::C => ("c_template/template.c", "my_solver.c"),
+                _ => ("cpp_template/template.cpp", "my_solver.cpp"),
+            };
+            let file = target_dir.join(file);
+            copy(examples.join(template), &file)?;
             println!(
-                "Scaffolded C solver at {} (SDK headers at {})",
-                file.display(),
-                sdk_c.display()
-            );
-        }
-        CliLang::Cpp => {
-            let file = target_dir.join("my_solver.cpp");
-            let code = r#"#include "micromouse_cpp.hpp"
-
-class CustomCppSolver final : public mm::Solver {
-public:
-    const char* name() const override { return "Custom C++20 Micromouse Solver"; }
-
-    void init(const MmConfig& cfg) override {
-        (void)cfg;
-    }
-
-    MmCommand step(const MmSensorReading& s) override {
-        if (s.goal_reached) {
-            return mm_cmd_stop("Goal Reached!");
-        }
-        if (!s.wall_front) {
-            return mm_cmd_vector(0.0f, 0.80f, 5.0f, "Cruising");
-        }
-        return mm_cmd_twist(0.0f, s.left_m > s.right_m ? 220.0f : -220.0f, 5.5f, "Turning");
-    }
-};
-
-MM_EXPORT_CPP_SOLVER(CustomCppSolver)
-"#;
-            fs::write(&file, code).map_err(|e| e.to_string())?;
-            println!(
-                "Scaffolded C++20 solver at {} (SDK headers at {})",
+                "Scaffolded a solver at {} (SDK headers at {})",
                 file.display(),
                 sdk_c.display()
             );
@@ -1074,50 +1056,27 @@ MM_EXPORT_CPP_SOLVER(CustomCppSolver)
         CliLang::Rust => {
             let src_dir = target_dir.join("src");
             fs::create_dir_all(&src_dir).map_err(|e| e.to_string())?;
+            // `[workspace]` keeps the crate its own, wherever it is put
             let cargo_toml = format!(
                 r#"[package]
 name = "custom-micromouse-solver"
 version = "0.1.0"
 edition = "2021"
 
-[lib]
-crate-type = ["cdylib"]
-
 [dependencies]
 micromouse-sdk = {{ path = "{}" }}
+
+[workspace]
 "#,
                 sdk_rust.display()
             );
             fs::write(target_dir.join("Cargo.toml"), cargo_toml).map_err(|e| e.to_string())?;
-            let lib_rs = r#"use micromouse_sdk::{export_solver, MicromouseSolver, MmCommand, MmConfig, MmSensorReading};
-
-pub struct CustomRustSolver;
-
-impl MicromouseSolver for CustomRustSolver {
-    fn c_name(&self) -> &'static [u8] {
-        b"Custom Rust Micromouse Solver\0"
-    }
-
-    fn init(&mut self, _cfg: &MmConfig) {}
-
-    fn step(&mut self, s: &MmSensorReading) -> MmCommand {
-        if s.goal_reached != 0 {
-            return MmCommand::stop_solved("Goal Reached!");
-        }
-        if s.wall_front == 0 {
-            MmCommand::vector(0.0, 0.80, 5.0, "Cruising")
-        } else {
-            let rate = if s.left_m > s.right_m { 220.0 } else { -220.0 };
-            MmCommand::twist(0.0, rate, 5.5, "Turning")
-        }
-    }
-}
-
-export_solver!(CustomRustSolver);
-"#;
-            fs::write(src_dir.join("lib.rs"), lib_rs).map_err(|e| e.to_string())?;
+            copy(
+                examples.join("rust_template/src/main.rs"),
+                &src_dir.join("main.rs"),
+            )?;
             println!(
-                "Scaffolded Rust cdylib solver crate at {}",
+                "Scaffolded a Rust solver program crate at {}",
                 target_dir.display()
             );
         }

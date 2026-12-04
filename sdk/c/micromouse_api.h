@@ -1,3 +1,17 @@
+/*
+ * The micromouse solver contract for C and C++ solvers, ABI version 2.
+ *
+ * A solver is a shared library exporting the functions at the end of this header. The simulator runs it in a
+ * solver host process of its own and calls `mm_init` once per run, then `mm_step` once per sensor tick.
+ *
+ * Every quantity is a fixed-point integer with its unit last in its name: `_um` micrometres, `_um_per_s`
+ * micrometres per second, `_mm_per_s2` millimetres per second squared, `_urad` microradians, `_us` microseconds,
+ * `_mg` milligrams, `_milli` thousandths. The values are the same integers the Rust contract (`mm_api`) carries;
+ * `micromouse_units.h` converts them from and to floats.
+ *
+ * Coordinates: origin at the south-west corner of cell (0, 0), x east, y north, heading 0 east, counter-clockwise
+ * positive.
+ */
 #ifndef MICROMOUSE_API_H
 #define MICROMOUSE_API_H
 
@@ -8,214 +22,231 @@
 extern "C" {
 #endif
 
-#define MM_ABI_VERSION 1u
+#define MM_ABI_VERSION 2u
+
+/** The most goal cells a run has. */
+#define MM_GOALS_MAX 4u
+
+/** The longest status line, in bytes, without its terminating NUL. */
+#define MM_STATUS_LEN_MAX 63u
+
+/** `mm_init` accepts the run. */
+#define MM_OK 0
+/** `mm_init` can't run this maze or robot. */
+#define MM_UNSUPPORTED 1
+
+/** One cell of the maze: column from the west, row from the south, both from 0. */
+typedef struct MmCell {
+    uint8_t col;
+    uint8_t row;
+} MmCell;
+
+/** The robot's build. */
+typedef struct MmRobot {
+    int32_t length_um;
+    int32_t width_um;
+    /** Between the wheels' contact patches, across. */
+    int32_t wheel_track_um;
+    /** Between the axles, along. */
+    int32_t wheelbase_um;
+    uint32_t mass_mg;
+    uint16_t mu_static_milli;
+    uint16_t mu_kinetic_milli;
+} MmRobot;
 
 /**
- * Control modes supported by the simulator's vehicle dynamics controller.
- */
-typedef enum MmDriveMode {
-    /**
-     * Steering-vector command: accelerate at `steer_angle_deg` relative to the
-     * robot's current heading toward `target_speed_mps` with `max_accel_mps2`.
-     */
-    MM_DRIVE_VECTOR = 0,
-
-    /**
-     * Chassis twist command: drive at `target_speed_mps` forward velocity and
-     * `angular_vel_dps` yaw rate (degrees/sec, +CCW/left, -CW/right).
-     */
-    MM_DRIVE_TWIST = 1,
-
-    /**
-     * Differential wheel velocity command: independent left & right wheel
-     * linear speeds in m/s.
-     */
-    MM_DRIVE_WHEELS = 2,
-
-    /**
-     * Brake to a stop and mark the algorithm's run complete.
-     */
-    MM_DRIVE_STOP_SOLVED = 3
-} MmDriveMode;
-
-/**
- * Static maze geometry & physical robot configuration passed to `mm_init`.
- * Note: Wall positions are intentionally NOT exposed here — algorithms must
- * discover walls dynamically through `MmSensorReading` at `sensor_hz`.
+ * The run's setup, passed to `mm_init`. Walls are not in it: the solver finds them with its sensors.
  */
 typedef struct MmConfig {
-    uint32_t maze_width;
-    uint32_t maze_height;
-    float cell_size_m;
-    float wall_thickness_m;
-    float sensor_hz;
-
-    float mouse_length_m;
-    float mouse_width_m;
-    float wheel_track_m;
-    float wheelbase_m;
-    float mass_kg;
-    float mu_static;
-    float mu_kinetic;
-
-    uint32_t start_col;
-    uint32_t start_row;
-    uint32_t num_goals;
-    uint32_t goal_cols[4];
-    uint32_t goal_rows[4];
+    uint8_t maze_width;
+    uint8_t maze_height;
+    /** How many entries of `goals` are set, 1 to MM_GOALS_MAX. */
+    uint8_t goal_count;
+    MmCell start;
+    MmCell goals[MM_GOALS_MAX];
+    /** From one post's centre to the next. */
+    int32_t cell_size_um;
+    int32_t wall_thickness_um;
+    /** Time between two `mm_step` calls. */
+    uint32_t step_period_us;
+    MmRobot robot;
 } MmConfig;
 
-/**
- * Sensor packet delivered to `mm_step` at the configured polling rate (e.g. 50 Hz).
- * Coordinate convention:
- *   Origin (0, 0) is the south-west corner of cell (0, 0).
- *   +X = East (col+), +Y = North (row+).
- *   Yaw 0 rad = East (+X), +PI/2 rad = North (+Y), +CCW.
- */
-typedef struct MmSensorReading {
-    uint64_t tick;
-    float time_s;
-    float dt_s;
+/** The five rangefinders, from each sensor to the wall it sees. */
+typedef struct MmRanges {
+    int32_t front_um;       /*   0 degrees */
+    int32_t front_left_um;  /* +45 degrees */
+    int32_t front_right_um; /* -45 degrees */
+    int32_t left_um;        /* +90 degrees */
+    int32_t right_um;       /* -90 degrees */
+} MmRanges;
 
-    /* 5 ToF / IR rangefinders in meters (from chassis sensor mount to wall) */
-    float front_m;        /*   0 deg (straight ahead) */
-    float front_left_m;   /* +45 deg (diagonal left)  */
-    float front_right_m;  /* -45 deg (diagonal right) */
-    float left_m;         /* +90 deg (perpendicular left)  */
-    float right_m;        /* -90 deg (perpendicular right) */
+/** Walls of the current cell the rangefinders see: 1 for a wall, 0 for none. */
+typedef struct MmWalls {
+    uint8_t front;
+    uint8_t left;
+    uint8_t right;
+    uint8_t front_left;
+    uint8_t front_right;
+} MmWalls;
 
-    /* Convenience boolean wall detections for the current cell lookahead */
-    uint8_t wall_front;
-    uint8_t wall_left;
-    uint8_t wall_right;
-    uint8_t wall_front_left;
-    uint8_t wall_front_right;
-    uint8_t is_slipping;
+/** The gyroscope and accelerometer. */
+typedef struct MmImu {
+    /** Heading integrated from the gyroscope, not wrapped. */
+    int32_t yaw_urad;
+    int32_t yaw_rate_urad_per_s;
+    /** Along the chassis, forward positive. */
+    int32_t accel_long_mm_per_s2;
+    /** Across the chassis, left positive. */
+    int32_t accel_lat_mm_per_s2;
+} MmImu;
+
+/** Wheel encoders and the pose estimated from them. */
+typedef struct MmOdometry {
+    int32_t left_um;
+    int32_t right_um;
+    int32_t forward_speed_um_per_s;
+    int32_t lateral_speed_um_per_s;
+    int32_t x_um;
+    int32_t y_um;
+    MmCell cell;
+} MmOdometry;
+
+/** What the sensors read at one tick, passed to `mm_step`. */
+typedef struct MmSensorFrame {
+    /** Ticks since `mm_init`, from 0. */
+    uint32_t tick;
+    uint64_t time_us;
+    MmRanges ranges;
+    MmWalls walls;
+    uint8_t slipping;
     uint8_t wall_contact;
-    uint8_t goal_reached;
+    uint8_t in_goal;
+    MmImu imu;
+    MmOdometry odometry;
+} MmSensorFrame;
 
-    /* IMU + Wheel Encoders + Odometry */
-    float gyro_yaw_rad;
-    float gyro_yaw_rate_rps;
-    float accel_long_mps2;
-    float accel_lat_mps2;
-    float forward_speed_mps;
-    float lateral_speed_mps;
-    float encoder_left_dist_m;
-    float encoder_right_dist_m;
+/** What the wheels do until the next tick. */
+typedef enum MmDriveMode {
+    /** Turn toward `steer_urad` from the heading now and run at `speed_um_per_s`. */
+    MM_DRIVE_VECTOR = 0,
+    /** Run at `speed_um_per_s` while turning at `yaw_rate_urad_per_s`. */
+    MM_DRIVE_TWIST = 1,
+    /** Each wheel at its own speed. */
+    MM_DRIVE_WHEELS = 2,
+    /** Brake to a stop: the run is over. */
+    MM_DRIVE_STOP = 3
+} MmDriveMode;
 
-    float pose_x_m;
-    float pose_y_m;
-    uint32_t current_col;
-    uint32_t current_row;
-} MmSensorReading;
-
-/**
- * Actuation command returned by `mm_step` on every sensor tick.
- */
+/** The answer of `mm_step`. */
 typedef struct MmCommand {
-    uint32_t mode;           /* MmDriveMode */
-    float steer_angle_deg;   /* Used by MM_DRIVE_VECTOR (+left, -right) */
-    float target_speed_mps;  /* Used by MM_DRIVE_VECTOR & MM_DRIVE_TWIST */
-    float angular_vel_dps;   /* Used by MM_DRIVE_TWIST (+CCW/left, -CW/right) */
-    float left_speed_mps;    /* Used by MM_DRIVE_WHEELS */
-    float right_speed_mps;   /* Used by MM_DRIVE_WHEELS */
-    float max_accel_mps2;    /* Longitudinal acceleration limit (m/s^2) */
-    char status_text[64];    /* Optional live telemetry label shown in GUI/CLI */
+    uint32_t mode;               /* MmDriveMode */
+    int32_t steer_urad;          /* VECTOR, left positive */
+    int32_t speed_um_per_s;      /* VECTOR and TWIST */
+    int32_t yaw_rate_urad_per_s; /* TWIST, counter-clockwise positive */
+    int32_t left_um_per_s;       /* WHEELS */
+    int32_t right_um_per_s;      /* WHEELS */
+    int32_t accel_mm_per_s2;     /* acceleration limit, all but STOP */
+    /** A line for people, UTF-8, NUL-terminated. */
+    char status[MM_STATUS_LEN_MAX + 1];
 } MmCommand;
 
-/* ---------------- Helper Constructors for C / C++ Solvers ---------------- */
+/** What the solver is doing, for `mm_phase`. */
+typedef enum MmPhase {
+    MM_PHASE_IDLE = 0,
+    MM_PHASE_EXPLORING = 1,
+    MM_PHASE_RETURNING = 2,
+    MM_PHASE_SPEED_RUN = 3,
+    MM_PHASE_DONE = 4
+} MmPhase;
 
+/* ---------------- Helpers ---------------- */
+
+/** Sets the status line to `msg`, cut to MM_STATUS_LEN_MAX bytes at a UTF-8 character boundary. */
 static inline void mm_set_status(MmCommand* cmd, const char* msg) {
-    if (!msg) {
-        cmd->status_text[0] = '\0';
-        return;
+    size_t len = 0;
+    if (msg) {
+        while (len < MM_STATUS_LEN_MAX && msg[len] != '\0') {
+            len++;
+        }
+        /* cut inside a character: drop the whole character, back to its lead byte */
+        if (msg[len] != '\0') {
+            while (len > 0 && ((unsigned char)msg[len] & 0xC0u) == 0x80u) {
+                len--;
+            }
+        }
+        memcpy(cmd->status, msg, len);
     }
-    size_t i = 0;
-    while (i < 63 && msg[i] != '\0') {
-        cmd->status_text[i] = msg[i];
-        i++;
-    }
-    cmd->status_text[i] = '\0';
+    cmd->status[len] = '\0';
 }
 
-/**
- * Accelerate along `steer_angle_deg` (relative to mouse heading, +left / -right)
- * toward `target_speed_mps` with max acceleration `max_accel_mps2`.
- */
-static inline MmCommand mm_cmd_vector(
-    float steer_angle_deg,
-    float target_speed_mps,
-    float max_accel_mps2,
-    const char* status
-) {
+/** Turn toward `steer_urad` (left positive) and run at `speed_um_per_s`, accelerating at most `accel_mm_per_s2`. */
+static inline MmCommand mm_cmd_vector(int32_t steer_urad, int32_t speed_um_per_s, int32_t accel_mm_per_s2,
+                                      const char* status) {
     MmCommand cmd;
     memset(&cmd, 0, sizeof(cmd));
     cmd.mode = MM_DRIVE_VECTOR;
-    cmd.steer_angle_deg = steer_angle_deg;
-    cmd.target_speed_mps = target_speed_mps;
-    cmd.max_accel_mps2 = max_accel_mps2;
+    cmd.steer_urad = steer_urad;
+    cmd.speed_um_per_s = speed_um_per_s;
+    cmd.accel_mm_per_s2 = accel_mm_per_s2;
     mm_set_status(&cmd, status);
     return cmd;
 }
 
-/**
- * Drive with chassis forward velocity `target_speed_mps` and angular yaw rate
- * `angular_vel_dps` (deg/s, +left / -right).
- */
-static inline MmCommand mm_cmd_twist(
-    float target_speed_mps,
-    float angular_vel_dps,
-    float max_accel_mps2,
-    const char* status
-) {
+/** Run at `speed_um_per_s` while turning at `yaw_rate_urad_per_s` (counter-clockwise positive). */
+static inline MmCommand mm_cmd_twist(int32_t speed_um_per_s, int32_t yaw_rate_urad_per_s, int32_t accel_mm_per_s2,
+                                     const char* status) {
     MmCommand cmd;
     memset(&cmd, 0, sizeof(cmd));
     cmd.mode = MM_DRIVE_TWIST;
-    cmd.target_speed_mps = target_speed_mps;
-    cmd.angular_vel_dps = angular_vel_dps;
-    cmd.max_accel_mps2 = max_accel_mps2;
+    cmd.speed_um_per_s = speed_um_per_s;
+    cmd.yaw_rate_urad_per_s = yaw_rate_urad_per_s;
+    cmd.accel_mm_per_s2 = accel_mm_per_s2;
     mm_set_status(&cmd, status);
     return cmd;
 }
 
-/**
- * Drive left and right wheels independently at `left_mps` and `right_mps`.
- */
-static inline MmCommand mm_cmd_wheels(
-    float left_mps,
-    float right_mps,
-    float max_accel_mps2,
-    const char* status
-) {
+/** Drive the left and right wheels at their own speeds. */
+static inline MmCommand mm_cmd_wheels(int32_t left_um_per_s, int32_t right_um_per_s, int32_t accel_mm_per_s2,
+                                      const char* status) {
     MmCommand cmd;
     memset(&cmd, 0, sizeof(cmd));
     cmd.mode = MM_DRIVE_WHEELS;
-    cmd.left_speed_mps = left_mps;
-    cmd.right_speed_mps = right_mps;
-    cmd.max_accel_mps2 = max_accel_mps2;
+    cmd.left_um_per_s = left_um_per_s;
+    cmd.right_um_per_s = right_um_per_s;
+    cmd.accel_mm_per_s2 = accel_mm_per_s2;
     mm_set_status(&cmd, status);
     return cmd;
 }
 
-/**
- * Brake to zero speed and signal that the run is complete.
- */
+/** Brake to a stop: the run is over. */
 static inline MmCommand mm_cmd_stop(const char* status) {
     MmCommand cmd;
     memset(&cmd, 0, sizeof(cmd));
-    cmd.mode = MM_DRIVE_STOP_SOLVED;
-    cmd.max_accel_mps2 = 8.0f;
+    cmd.mode = MM_DRIVE_STOP;
     mm_set_status(&cmd, status);
     return cmd;
 }
 
-/* ---------------- Symbols Exported by a Solver Plugin ---------------- */
+/* ---------------- Functions a solver exports ---------------- */
 
+/** Returns MM_ABI_VERSION. Required. */
 uint32_t mm_abi_version(void);
+
+/** The solver's name, valid for as long as the library is loaded. Optional: the file name stands in. */
 const char* mm_algorithm_name(void);
-void mm_init(const MmConfig* config);
-MmCommand mm_step(const MmSensorReading* sensors);
+
+/** Starts a run, and starts over on a later call. Returns MM_OK or MM_UNSUPPORTED. Required. */
+int32_t mm_init(const MmConfig* config);
+
+/** One control tick. Required. */
+MmCommand mm_step(const MmSensorFrame* frame);
+
+/** What the solver is doing now, an MmPhase. Optional. */
+uint32_t mm_phase(void);
+
+/** The cell the solver heads for at this tick. Optional. */
+MmCell mm_target(void);
 
 #ifdef __cplusplus
 }

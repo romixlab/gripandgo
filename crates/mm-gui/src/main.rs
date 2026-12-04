@@ -4,24 +4,56 @@ use eframe::egui::{
     self, Color32, CornerRadius, FontId, Key, PointerButton, Pos2, Rect, RichText, Sense, Shape,
     Stroke, StrokeKind, Vec2,
 };
-use micromouse_sdk::MicromouseSolver;
 use mm_core::cad::{CadModel, CadUnits};
 use mm_core::find_simulation_root;
 use mm_core::maze::{CardinalDir, Maze};
 use mm_core::physics::RobotProfile;
-use mm_core::plugin::{BuiltinDemoSolver, DynamicPluginSolver};
 use mm_core::render2d::{render_run_png, RenderOptions};
 use mm_core::sim::{
     trail_gradient_rgba, FrameSnapshot, SimSettings, SimulationSession, TrailColorMode,
 };
+use mm_core::solver::{SolverError, SolverLink};
+use mm_launch::{launch, Host};
+use mm_solver_host::Invocation;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// Why the app ended with an error.
+#[derive(Debug)]
+enum MainError {
+    /// The window failed.
+    Gui(eframe::Error),
+    /// The solver host subcommand failed.
+    Host(mm_solver_host::HostError),
+}
+
+impl std::fmt::Display for MainError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Gui(e) => write!(f, "{e}"),
+            Self::Host(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for MainError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Gui(e) => Some(e),
+            Self::Host(e) => std::error::Error::source(e),
+        }
+    }
+}
 
 #[expect(
     clippy::print_stdout,
     reason = "--help prints the usage on stdout and exits"
 )]
-fn main() -> eframe::Result<()> {
+fn main() -> Result<(), MainError> {
+    // a C or C++ solver runs in this executable's solver host subcommand, started by `mm_launch`
+    if let Some(host) = Invocation::from_args(std::env::args_os()) {
+        return host.and_then(|h| h.run()).map_err(MainError::Host);
+    }
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("mmsim-gui — Micromouse Physics & Maze-Solving Desktop Simulator");
@@ -42,6 +74,7 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| Ok(Box::new(MicromouseGuiApp::new(cc, &args)))),
     )
+    .map_err(MainError::Gui)
 }
 
 #[derive(Clone)]
@@ -188,12 +221,6 @@ impl MicromouseGuiApp {
         let kinetic_grip_ratio = (robot.mu_kinetic / robot.mu_static.max(0.1)).clamp(0.50, 0.90);
         let sensor_hz = 50.0f32;
 
-        let (algo_name, solver, init_err) = instantiate_solver(
-            &algo_presets,
-            selected_algo_idx.min(algo_presets.len() - 1),
-            &sdk_dir,
-        );
-
         let settings = SimSettings {
             physics_hz: 1000.0,
             sensor_hz,
@@ -201,13 +228,12 @@ impl MicromouseGuiApp {
             trail_record_hz: 60.0,
         };
 
-        let session = SimulationSession::new(
-            maze.clone(),
-            robot.clone(),
-            cad.clone(),
-            settings,
-            algo_name,
-            solver,
+        let (session, init_err) = start_session(
+            &algo_presets,
+            selected_algo_idx.min(algo_presets.len() - 1),
+            &sdk_dir,
+            (&maze, &robot, &cad),
+            &settings,
         );
 
         Self {
@@ -244,26 +270,33 @@ impl MicromouseGuiApp {
         let idx = self
             .selected_algo_idx
             .min(self.algo_presets.len().saturating_sub(1));
-        let (algo_name, solver, err) = instantiate_solver(&self.algo_presets, idx, &self.sdk_dir);
-        if let Some(e) = err {
-            self.banner_message = Some((e, true));
-        }
         let settings = SimSettings {
             physics_hz: 1000.0,
             sensor_hz: self.sensor_hz,
             max_time_s: 140.0,
             trail_record_hz: 60.0,
         };
-        self.session = SimulationSession::new(
-            self.maze.clone(),
-            self.robot.clone(),
-            self.cad.clone(),
-            settings,
-            algo_name,
-            solver,
+        let (session, err) = start_session(
+            &self.algo_presets,
+            idx,
+            &self.sdk_dir,
+            (&self.maze, &self.robot, &self.cad),
+            &settings,
         );
+        self.session = session;
+        if let Some(e) = err {
+            self.banner_message = Some((e, true));
+        }
         self.scrub_frame = None;
         self.playing = auto_play;
+    }
+
+    /// Runs the session on; a solver that fails stops playback and shows why.
+    fn advance(&mut self, step: impl FnOnce(&mut SimulationSession) -> Result<(), SolverError>) {
+        if let Err(e) = step(&mut self.session) {
+            self.playing = false;
+            self.banner_message = Some((format!("Solver stopped: {}", error_chain(&e)), true));
+        }
     }
 
     fn active_frame_index(&self) -> usize {
@@ -362,7 +395,7 @@ impl MicromouseGuiApp {
                 }
             } else if !self.session.is_finished() {
                 let sim_dt = (raw_dt * self.playback_speed).min(0.25);
-                self.session.advance_by(sim_dt);
+                self.advance(|session| session.advance_by(sim_dt));
             } else {
                 self.playing = false;
             }
@@ -897,10 +930,10 @@ impl MicromouseGuiApp {
                                 self.scrub_frame = Some(idx + 1);
                             } else {
                                 self.scrub_frame = None;
-                                self.session.step_one_sensor_tick();
+                                self.advance(SimulationSession::step_one_sensor_tick);
                             }
                         } else {
-                            self.session.step_one_sensor_tick();
+                            self.advance(SimulationSession::step_one_sensor_tick);
                         }
                     }
 
@@ -1935,33 +1968,53 @@ fn discover_algos(root: &Path) -> Vec<NamedEntry> {
     out
 }
 
-fn instantiate_solver(
+/// A session with the solver of preset `idx`, or with the built-in demo and the reason when that solver fails.
+fn start_session(
     presets: &[NamedEntry],
     idx: usize,
     sdk_dir: &Path,
-) -> (String, Box<dyn MicromouseSolver>, Option<String>) {
-    if let Some(entry) = presets.get(idx) {
-        if let Some(ref p) = entry.path {
-            match DynamicPluginSolver::load_any(p, sdk_dir) {
-                Ok(plugin) => {
-                    let name = plugin.display_name().to_owned();
-                    return (name, Box::new(plugin), None);
-                }
-                Err(e) => {
-                    return (
-                        "Built-in Demo (Fallback)".into(),
-                        Box::new(BuiltinDemoSolver::new()),
-                        Some(e),
-                    );
-                }
+    (maze, robot, cad): (&Maze, &RobotProfile, &CadModel),
+    settings: &SimSettings,
+) -> (SimulationSession, Option<String>) {
+    let session = |solver: SolverLink| {
+        SimulationSession::new(
+            maze.clone(),
+            robot.clone(),
+            cad.clone(),
+            settings.clone(),
+            solver,
+        )
+    };
+    let chosen = presets.get(idx).and_then(|entry| entry.path.as_ref());
+    let err = match chosen {
+        None => None,
+        Some(path) => {
+            let started = Host::this_program()
+                .map_err(|e| format!("cannot find this executable to host the solver: {e}"))
+                .and_then(|host| launch(path, sdk_dir, &host).map_err(|e| error_chain(&e)))
+                .and_then(|solver| session(solver).map_err(|e| error_chain(&e)));
+            match started {
+                Ok(session) => return (session, None),
+                Err(e) => Some(format!("{e} (running the built-in demo instead)")),
             }
         }
+    };
+    let demo = SolverLink::builtin_demo()
+        .and_then(session)
+        .expect("the built-in demo runs in this process on any maze the loader accepts");
+    (demo, err)
+}
+
+/// An error and its causes, one after the other.
+fn error_chain(err: &dyn std::error::Error) -> String {
+    let mut text = err.to_string();
+    let mut cause = err.source();
+    while let Some(e) = cause {
+        text.push_str(": ");
+        text.push_str(&e.to_string());
+        cause = e.source();
     }
-    (
-        "Built-in Demo (Corridor Cruiser)".into(),
-        Box::new(BuiltinDemoSolver::new()),
-        None,
-    )
+    text
 }
 
 #[cfg(test)]
@@ -2046,7 +2099,7 @@ mod tests {
         app.playing = false;
 
         // Advance simulation to 9.70s (matching the user's screenshot timestamp!)
-        app.session.advance_by(9.70);
+        app.session.advance_by(9.70).unwrap();
 
         // Run two frames so egui layout stabilizes completely
         let mut final_primitives = Vec::new();
@@ -2080,7 +2133,7 @@ mod tests {
             app.robot = prof;
             app.cad = cad_m;
             app.rebuild_simulation(false);
-            app.session.advance_by(2.5);
+            app.session.advance_by(2.5).unwrap();
 
             for step_yaw in 0..16 {
                 if let Some(last_f) = app.session.frames.last_mut() {

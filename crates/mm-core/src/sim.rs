@@ -2,10 +2,11 @@
 //! history recorder, and shared gradient color palette.
 
 use crate::cad::CadModel;
+use crate::contract;
 use crate::maze::Maze;
-use crate::physics::{step_vehicle_physics, PhysicsState, RobotProfile};
+use crate::physics::{step_vehicle_physics, Drive, PhysicsState, RobotProfile};
 use crate::sensor::{sample_sensors, SensorRay};
-use micromouse_sdk::{MicromouseSolver, MmCommand, MmConfig, MmDriveMode};
+use crate::solver::{SolverError, SolverLink};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -85,6 +86,13 @@ pub struct SimSettings {
     pub trail_record_hz: f32,
 }
 
+impl SimSettings {
+    /// Time between two solver ticks: the sensor rate, kept within 5 Hz to 1 kHz.
+    pub fn sensor_period_s(&self) -> f32 {
+        1.0 / self.sensor_hz.clamp(5.0, 1000.0)
+    }
+}
+
 impl Default for SimSettings {
     fn default() -> Self {
         Self {
@@ -156,9 +164,12 @@ pub struct SimulationSession {
     pub settings: SimSettings,
     pub algorithm_name: String,
 
-    solver: Box<dyn MicromouseSolver>,
+    solver: SolverLink,
     pub state: PhysicsState,
-    pub last_cmd: MmCommand,
+    /// The solver's last command, as the physics takes it.
+    pub last_drive: Drive,
+    /// The solver's last status line.
+    pub last_status: String,
     pub last_rays: [SensorRay; 5],
 
     pub sim_time_s: f32,
@@ -181,14 +192,18 @@ pub struct SimulationSession {
 }
 
 impl SimulationSession {
+    /// A session at the start of `maze`, with `solver` set up for the run.
+    ///
+    /// # Errors
+    ///
+    /// The run's setup doesn't fit the contract, or the solver refuses it.
     pub fn new(
         maze: Maze,
         robot: RobotProfile,
         cad: CadModel,
         settings: SimSettings,
-        algorithm_name: String,
-        mut solver: Box<dyn MicromouseSolver>,
-    ) -> Self {
+        mut solver: SolverLink,
+    ) -> Result<Self, SolverError> {
         let (sx, sy) = maze.cell_center_m(maze.start.0, maze.start.1);
         // Orient mouse toward an open exit from the start cell (prefer North, then East, etc.)
         let start_yaw =
@@ -202,43 +217,11 @@ impl SimulationSession {
                 std::f32::consts::PI
             };
 
-        let mut goal_cols = [0u32; 4];
-        let mut goal_rows = [0u32; 4];
-        let num_goals = maze.goals.len().min(4);
-        for ((col, row), &(gc, gr)) in goal_cols
-            .iter_mut()
-            .zip(goal_rows.iter_mut())
-            .zip(&maze.goals)
-        {
-            *col = gc;
-            *row = gr;
-        }
-
-        let mm_cfg = MmConfig {
-            maze_width: maze.width,
-            maze_height: maze.height,
-            cell_size_m: maze.cell_size_m,
-            wall_thickness_m: maze.wall_thickness_m,
-            sensor_hz: settings.sensor_hz.max(5.0),
-            mouse_length_m: cad.length_m,
-            mouse_width_m: cad.width_m,
-            wheel_track_m: robot.wheel_track_m(&cad),
-            wheelbase_m: robot.wheelbase_m(&cad),
-            mass_kg: robot.mass_kg,
-            mu_static: robot.mu_static,
-            mu_kinetic: robot.mu_kinetic,
-            start_col: maze.start.0,
-            start_row: maze.start.1,
-            num_goals: num_goals as u32,
-            goal_cols,
-            goal_rows,
-        };
-
-        solver.init(&mm_cfg);
+        solver.init(contract::config(&maze, &robot, &cad, &settings)?)?;
+        let algorithm_name = solver.name().to_owned();
 
         let state = PhysicsState::new_at_pose(sx, sy, start_yaw);
-        let init_sensors =
-            sample_sensors(0, 0.0, 1.0 / mm_cfg.sensor_hz, &state, &cad, &maze, false);
+        let init_sensors = sample_sensors(0, 0.0, &state, &cad, &maze, false);
 
         let mut session = Self {
             maze,
@@ -248,7 +231,12 @@ impl SimulationSession {
             algorithm_name,
             solver,
             state,
-            last_cmd: MmCommand::default().with_status("Ready"),
+            last_drive: Drive::Twist {
+                speed_mps: 0.0,
+                yaw_rate_rps: 0.0,
+                accel_mps2: 0.0,
+            },
+            last_status: "Ready".to_owned(),
             last_rays: init_sensors.rays,
             sim_time_s: 0.0,
             physics_step_count: 0,
@@ -267,7 +255,12 @@ impl SimulationSession {
             frames: Vec::with_capacity(4096),
         };
         session.record_snapshot();
-        session
+        Ok(session)
+    }
+
+    /// The solver, to run it again in another session.
+    pub fn into_solver(self) -> SolverLink {
+        self.solver
     }
 
     pub fn is_finished(&self) -> bool {
@@ -275,11 +268,10 @@ impl SimulationSession {
     }
 
     /// Sample the sensors, hand them to the solver and take its next command.
-    fn poll_solver(&mut self, sensor_period: f32) {
+    fn poll_solver(&mut self, sensor_period: f32) -> Result<(), SolverError> {
         let suite = sample_sensors(
             self.sensor_ticks,
             self.sim_time_s,
-            sensor_period,
             &self.state,
             &self.cad,
             &self.maze,
@@ -287,24 +279,29 @@ impl SimulationSession {
         );
         self.wall_contact_latch = false;
         self.last_rays = suite.rays;
-        self.last_cmd = self.solver.step(&suite.reading);
+        let reply = self.solver.step(contract::frame(&suite.reading)?)?;
+        self.last_drive = contract::drive(&reply.command).ok_or(SolverError::UnknownCommand)?;
+        self.last_status = reply.status;
         self.sensor_ticks += 1;
         self.next_sensor_time_s += sensor_period;
 
-        if MmDriveMode::from_u32(self.last_cmd.mode) == MmDriveMode::StopSolved
-            && self.state.speed_mps() < 0.04
-        {
+        if self.last_drive == Drive::Stop && self.state.speed_mps() < 0.04 {
             self.solver_completed = true;
         }
+        Ok(())
     }
 
     /// Advance simulation by `duration_s` simulated seconds.
-    pub fn advance_by(&mut self, duration_s: f32) {
+    ///
+    /// # Errors
+    ///
+    /// The solver failed; the session stays where it was at that tick.
+    pub fn advance_by(&mut self, duration_s: f32) -> Result<(), SolverError> {
         if self.is_finished() || duration_s <= 0.0 {
-            return;
+            return Ok(());
         }
         let dt_phys = 1.0 / self.settings.physics_hz.clamp(200.0, 5000.0);
-        let sensor_period = 1.0 / self.settings.sensor_hz.clamp(5.0, 1000.0);
+        let sensor_period = self.settings.sensor_period_s();
         let trail_period = 1.0 / self.settings.trail_record_hz.clamp(10.0, 240.0);
 
         let steps = ((duration_s / dt_phys).round() as usize).max(1);
@@ -315,7 +312,7 @@ impl SimulationSession {
 
             // Poll sensors & invoke C/C++/Rust algorithm at `sensor_hz`
             if self.sim_time_s + 1e-6 >= self.next_sensor_time_s {
-                self.poll_solver(sensor_period);
+                self.poll_solver(sensor_period)?;
             }
 
             let prev_x = self.state.x_m;
@@ -325,7 +322,7 @@ impl SimulationSession {
                 &self.robot,
                 &self.cad,
                 &self.maze,
-                &self.last_cmd,
+                &self.last_drive,
                 dt_phys,
             );
             self.physics_step_count += 1;
@@ -363,7 +360,7 @@ impl SimulationSession {
                 }
             }
 
-            if MmDriveMode::from_u32(self.last_cmd.mode) == MmDriveMode::StopSolved && spd < 0.025 {
+            if self.last_drive == Drive::Stop && spd < 0.025 {
                 self.solver_completed = true;
             }
 
@@ -372,7 +369,6 @@ impl SimulationSession {
                 let preview = sample_sensors(
                     self.sensor_ticks,
                     self.sim_time_s,
-                    sensor_period,
                     &self.state,
                     &self.cad,
                     &self.maze,
@@ -383,25 +379,36 @@ impl SimulationSession {
                 self.next_trail_time_s += trail_period;
             }
         }
+        Ok(())
     }
 
     /// Advance exactly one sensor/controller cycle (e.g. 20 ms at 50 Hz).
-    pub fn step_one_sensor_tick(&mut self) {
-        let period = 1.0 / self.settings.sensor_hz.clamp(5.0, 1000.0);
-        self.advance_by(period);
+    ///
+    /// # Errors
+    ///
+    /// As [`advance_by`](Self::advance_by).
+    pub fn step_one_sensor_tick(&mut self) -> Result<(), SolverError> {
+        self.advance_by(self.settings.sensor_period_s())
     }
 
     /// Run until solver signals completion, or first goal arrival if `stop_on_first_goal` is set,
     /// or `max_time_s` elapses.
-    pub fn run_to_completion(&mut self, stop_on_first_goal: bool) -> RunSummary {
+    ///
+    /// # Errors
+    ///
+    /// As [`advance_by`](Self::advance_by).
+    pub fn run_to_completion(
+        &mut self,
+        stop_on_first_goal: bool,
+    ) -> Result<RunSummary, SolverError> {
         let chunk = 0.05f32;
         while !self.is_finished() {
-            self.advance_by(chunk);
+            self.advance_by(chunk)?;
             if stop_on_first_goal && self.first_goal_time_s.is_some() {
                 break;
             }
         }
-        self.summary()
+        Ok(self.summary())
     }
 
     fn record_snapshot(&mut self) {
@@ -421,7 +428,7 @@ impl SimulationSession {
             wall_contact: self.state.wall_contact,
             collision_count: self.state.collision_count,
             rays: self.last_rays,
-            status_text: self.last_cmd.status_str().to_owned(),
+            status_text: self.last_status.clone(),
         });
     }
 

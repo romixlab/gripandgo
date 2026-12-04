@@ -1,0 +1,21 @@
+[package]
+name = "mm-solver-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+description = "Runs a C or C++ micromouse solver library in a process of its own and serves it over wire_weaver"
+
+[dependencies]
+libc.workspace = true
+micromouse-sdk.workspace = true
+mm_api = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+shrink_wrap_c.workspace = true
+
+[lints]
+workspace = true

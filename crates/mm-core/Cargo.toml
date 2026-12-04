@@ -7,15 +7,21 @@ rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish = false
-description = "Micromouse physics, 3D CAD loader, maze representation, sensor raycasting, and C-ABI plugin host"
+description = "Micromouse physics, 3D CAD loader, maze representation, sensor raycasting, and the solver client"
 
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
-libc.workspace = true
 png.workspace = true
 micromouse-sdk.workspace = true
+mm_api = { workspace = true, features = ["std"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+wire_weaver = { workspace = true, features = ["std"] }
+wire_weaver_client = { workspace = true, features = [
+  "in_process",
+  "local_socket",
+] }
 
 [lints]
 workspace = true

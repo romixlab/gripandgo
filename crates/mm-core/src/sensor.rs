@@ -3,7 +3,6 @@
 use crate::cad::CadModel;
 use crate::maze::{Maze, ObstacleRect};
 use crate::physics::PhysicsState;
-use micromouse_sdk::MmSensorReading;
 use serde::{Deserialize, Serialize};
 
 pub const MAX_SENSOR_RANGE_M: f32 = 1.50;
@@ -15,9 +14,39 @@ pub struct SensorRay {
     pub distance_m: f32,
 }
 
+/// What the sensors read at one tick, in the simulator's floats; [`crate::contract`] turns it into the solver's
+/// `SensorFrame`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SensorReading {
+    pub tick: u64,
+    pub time_s: f32,
+    /// Front, front-left, front-right, left, right, as the rays of [`SensorSuiteOutput`].
+    pub ranges_m: [f32; 5],
+    pub wall_front: bool,
+    pub wall_left: bool,
+    pub wall_right: bool,
+    pub wall_front_left: bool,
+    pub wall_front_right: bool,
+    pub slipping: bool,
+    pub wall_contact: bool,
+    pub in_goal: bool,
+    pub yaw_rad: f32,
+    pub yaw_rate_rps: f32,
+    pub accel_long_mps2: f32,
+    pub accel_lat_mps2: f32,
+    pub forward_speed_mps: f32,
+    pub lateral_speed_mps: f32,
+    pub encoder_left_m: f32,
+    pub encoder_right_m: f32,
+    pub x_m: f32,
+    pub y_m: f32,
+    pub col: u32,
+    pub row: u32,
+}
+
 #[derive(Debug, Clone)]
 pub struct SensorSuiteOutput {
-    pub reading: MmSensorReading,
+    pub reading: SensorReading,
     pub rays: [SensorRay; 5],
 }
 
@@ -27,7 +56,6 @@ pub struct SensorSuiteOutput {
 pub fn sample_sensors(
     tick: u64,
     time_s: f32,
-    dt_s: f32,
     state: &PhysicsState,
     cad: &CadModel,
     maze: &Maze,
@@ -69,7 +97,7 @@ pub fn sample_sensors(
     }
 
     let (col, row) = maze.world_to_cell(state.x_m, state.y_m);
-    let goal_reached = maze.is_goal(col, row) as u8;
+    let in_goal = maze.is_goal(col, row);
 
     // Thresholds calibrated to cell geometry relative to chassis sensor mounts:
     // At cell center, an adjacent wall is ~45-55mm away; an open cell's next wall is ~225mm away.
@@ -77,35 +105,30 @@ pub fn sample_sensors(
     let side_thresh = (maze.cell_size_m * 0.58).max(0.075);
     let diag_thresh = (maze.cell_size_m * 0.82).max(0.10);
 
-    let reading = MmSensorReading {
+    let reading = SensorReading {
         tick,
         time_s,
-        dt_s,
-        front_m: rays[0].distance_m,
-        front_left_m: rays[1].distance_m,
-        front_right_m: rays[2].distance_m,
-        left_m: rays[3].distance_m,
-        right_m: rays[4].distance_m,
-        wall_front: (rays[0].distance_m < front_thresh) as u8,
-        wall_left: (rays[3].distance_m < side_thresh) as u8,
-        wall_right: (rays[4].distance_m < side_thresh) as u8,
-        wall_front_left: (rays[1].distance_m < diag_thresh) as u8,
-        wall_front_right: (rays[2].distance_m < diag_thresh) as u8,
-        is_slipping: state.is_slipping as u8,
-        wall_contact: wall_contact_since_last_tick as u8,
-        goal_reached,
-        gyro_yaw_rad: state.yaw_rad,
-        gyro_yaw_rate_rps: state.omega_rps,
+        ranges_m: rays.map(|r| r.distance_m),
+        wall_front: rays[0].distance_m < front_thresh,
+        wall_left: rays[3].distance_m < side_thresh,
+        wall_right: rays[4].distance_m < side_thresh,
+        wall_front_left: rays[1].distance_m < diag_thresh,
+        wall_front_right: rays[2].distance_m < diag_thresh,
+        slipping: state.is_slipping,
+        wall_contact: wall_contact_since_last_tick,
+        in_goal,
+        yaw_rad: state.yaw_rad,
+        yaw_rate_rps: state.omega_rps,
         accel_long_mps2: state.ax_mps2,
         accel_lat_mps2: state.ay_mps2,
         forward_speed_mps: state.vx_mps,
         lateral_speed_mps: state.vy_mps,
-        encoder_left_dist_m: state.encoder_left_m,
-        encoder_right_dist_m: state.encoder_right_m,
-        pose_x_m: state.x_m,
-        pose_y_m: state.y_m,
-        current_col: col,
-        current_row: row,
+        encoder_left_m: state.encoder_left_m,
+        encoder_right_m: state.encoder_right_m,
+        x_m: state.x_m,
+        y_m: state.y_m,
+        col,
+        row,
     };
 
     SensorSuiteOutput { reading, rays }

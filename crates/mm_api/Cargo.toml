@@ -20,7 +20,13 @@ std = ["ww_api/std", "ww_si/std"]
 [dependencies]
 ww_api.workspace = true
 # the quantity groups the API uses
-ww_si = { workspace = true, features = ["time", "mechanical", "angle", "dimensionless", "counting"] }
+ww_si = { workspace = true, features = [
+  "time",
+  "mechanical",
+  "angle",
+  "dimensionless",
+  "counting",
+] }
 
 [lints]
 workspace = true

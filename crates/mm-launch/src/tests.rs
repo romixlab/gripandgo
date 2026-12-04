@@ -1,0 +1,107 @@
+use super::*;
+use mm_core::cad::CadModel;
+use mm_core::maze::Maze;
+use mm_core::physics::RobotProfile;
+use mm_core::sim::{SimSettings, SimulationSession};
+use mm_solver_host::CSolver;
+use std::sync::{Arc, Mutex};
+
+fn repo() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Serves the library `built` through the solver host on a local socket, on threads of this test, until the
+/// returned sender drops.
+fn host_in_thread(
+    built: &Built,
+    socket: &Path,
+) -> (tokio::sync::oneshot::Sender<()>, tokio::runtime::Runtime) {
+    let Built::Library(library) = built else {
+        panic!("expected a library, got {built:?}");
+    };
+    let solver: micromouse_sdk::SharedSolver =
+        Arc::new(Mutex::new(CSolver::load(library).unwrap()));
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let socket = socket.to_path_buf();
+    runtime.spawn(async move {
+        micromouse_sdk::serve_local_socket(solver, &socket, async {
+            stopped.await.ok();
+        })
+        .await
+        .unwrap();
+    });
+    (stop, runtime)
+}
+
+#[test]
+fn c_and_cpp_templates_run_through_the_solver_host() {
+    let sdk = repo().join("sdk");
+    for (source, name) in [
+        ("examples/c_template/template.c", "C11 SDK Starter Template"),
+        (
+            "examples/cpp_template/template.cpp",
+            "C++20 SDK Starter Template",
+        ),
+    ] {
+        let built = build(&repo().join(source), &sdk).unwrap();
+        let socket = ww_local_socket::runtime_dir().unwrap().join(format!(
+            "mm-launch-test-{}-{}.sock",
+            std::process::id(),
+            name.len()
+        ));
+        let served = host_in_thread(&built, &socket);
+        let started = std::time::Instant::now();
+        while !socket.exists() {
+            assert!(started.elapsed().as_secs() < 5, "the host did not serve");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        let solver = SolverLink::local_socket(&socket).unwrap();
+        assert_eq!(solver.name(), name);
+        let settings = SimSettings {
+            max_time_s: 4.0,
+            ..SimSettings::default()
+        };
+        let mut session = SimulationSession::new(
+            Maze::generate_solvable(8, 8, 7),
+            RobotProfile::default(),
+            CadModel::default_classic_chassis(),
+            settings,
+            solver,
+        )
+        .unwrap();
+        let summary = session.run_to_completion(false).unwrap();
+        assert!(
+            summary.sensor_ticks >= 190,
+            "{name}: {} ticks",
+            summary.sensor_ticks
+        );
+        assert!(
+            summary.total_distance_m > 0.2,
+            "{name} should drive the robot"
+        );
+        assert!(session
+            .frames
+            .iter()
+            .any(|f| f.status_text.contains("Template")));
+        drop(session);
+        drop(served);
+    }
+}
+
+#[test]
+fn a_missing_solver_is_a_build_error() {
+    assert!(matches!(
+        build(Path::new("/nonexistent/solver.c"), &repo().join("sdk")),
+        Err(BuildError::NotFound(_))
+    ));
+    assert!(matches!(
+        build(&repo().join("README.md"), &repo().join("sdk")),
+        Err(BuildError::Unsupported(_))
+    ));
+}

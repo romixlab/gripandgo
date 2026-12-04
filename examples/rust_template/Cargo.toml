@@ -7,10 +7,11 @@ rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish = false
-description = "Starter crate for a Rust micromouse solver plugin, built as a cdylib"
+description = "Starter crate for a Rust micromouse solver, a program the simulator starts"
 
-[lib]
-crate-type = ["cdylib"]
+[[bin]]
+name = "rust-sdk-template"
+path = "src/main.rs"
 
 [dependencies]
 micromouse-sdk.workspace = true

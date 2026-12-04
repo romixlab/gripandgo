@@ -7,9 +7,26 @@ rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish = false
-description = "Cross-language C-ABI compatible Rust SDK for Micromouse maze-solving algorithms"
+description = "Write a micromouse solver in Rust and serve it over wire_weaver, in process or on a local socket"
 
 [dependencies]
+mm_api = { workspace = true, features = ["std"] }
+tokio = { workspace = true, features = ["io-std", "io-util", "rt", "sync"] }
+wire_weaver = { workspace = true, features = ["std"] }
+wire_weaver_client = { workspace = true, features = ["in_process"] }
+wire_weaver_server = { workspace = true, features = [
+  "in_process",
+  "local_socket",
+  "tokio",
+] }
+ww_client_server = { workspace = true, features = ["std"] }
+ww_device.workspace = true
+ww_local_socket = { workspace = true, features = ["socket"] }
+ww_stream = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true
+
+[package.metadata.cargo-machete]
+# the server ww_codegen! writes names ww_stream; machete reads the sources before the macro expands
+ignored = ["ww_stream"]

@@ -15,30 +15,42 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - ✅ **SIM-3 rangefinders**
   - Five raycast rangefinders at the sensor rate, with wall flags, IMU, encoders and odometry in the sensor packet.
   - Where: `crates/mm-core/src/sensor.rs`.
-- 🚧 **SIM-4 wire-weaver-contract**
-  - The solver contract as a wire_weaver API with `ww_si` fixed-point quantities: the solver serves `init`, `step` and its
-    state, the simulator calls them each sensor tick.
-  - Where: `crates/mm_api/src/lib.rs`.
-  - Open: the solver server in the SDK, the simulator's client, in-process and local socket transports, C and C++
-    solvers through a solver host.
+- ✅ **SIM-4 wire-weaver-contract**
+  - The solver contract as a wire_weaver API with `ww_si` fixed-point quantities.
+  - The solver serves `init`, `step` and its state; the simulator calls `step` each sensor tick and waits for the answer.
+  - Each loaded solver runs in a process of its own over a local socket; the built-in demo and tests run in process.
+  - Where: `crates/mm_api/src/lib.rs`, `sdk/rust/`, `crates/mm-core/src/solver/`, `crates/mm-launch/`,
+    `crates/mm-solver-host/`.
+  - Tested: `in_process_step_roundtrip`, `a_hung_solver_times_out`,
+    `c_and_cpp_templates_run_through_the_solver_host`, the ABI layout test.
 - 📋 **SIM-5 tape-recording**
   - Runs recorded at full rate as eventfull runs on ww_tape: series, state, span and instant tracks, one project per sweep.
   - Open: everything; replaces the 60 Hz `FrameSnapshot` list and the JSON replay.
+- 📋 **SIM-6 sensor-resolution**
+  - The robot profile sets each sensor's step: ToF, encoder counts per turn, gyroscope and accelerometer LSB.
+  - The sensor model rounds readings to it, and the step into the API's Fixed values stays exact.
+  - Open: everything; the simulator rounds to the contract's step (1 µm, 1 µrad) with nearest-even meanwhile.
+- 📋 **SIM-7 typed-physics**
+  - The physics engine and sensor model carry exact_units f32 quantities (`Fixed<_, One, f32>`) instead of suffixed
+    f32 fields: same numbers, units checked by the compiler, spl `exact-units-quantity` findings gone.
+  - Open: everything.
 
 ## Solvers (`SDK`)
 
 - ✅ **SDK-1 c-abi-plugins**
-  - C, C++ and Rust solvers as shared objects behind `micromouse_api.h`, compiled on the fly from source.
-  - Where: `sdk/`, `crates/mm-core/src/plugin.rs`.
-- 🐛 **SDK-2 algorithm-name-lifetime**
-  - `mm_algorithm_name` returns a pointer into the solver instance, which `mm_init` replaces.
-  - Bug: a name read before `mm_init` points into a dropped solver.
-- 🐛 **SDK-3 status-text-utf8-cut**
-  - `MmCommand::with_status` keeps the first 63 bytes of the status text.
-  - Bug: a cut inside a multi-byte character makes `status_str` return an empty string (`sdk/rust/src/lib.rs` `with_status`).
-- 🐛 **SDK-4 staged-plugin-copies**
-  - Each plugin load copies the `.so` into `mmsim_plugin_instances` in the temp directory, so a rebuilt library reloads.
-  - Bug: the copies are never deleted (`crates/mm-core/src/plugin.rs` `open_shared_lib`).
+  - C, C++ and Rust solvers compiled on the fly from source.
+  - C and C++ solvers are shared libraries on `micromouse_api.h` (ABI version 2, fixed-point integers) in the solver host.
+  - A Rust solver is a binary on `micromouse-sdk`.
+  - Where: `sdk/`, `crates/mm-launch/`, `crates/mm-solver-host/`.
+- ✅ **SDK-2 algorithm-name-lifetime**
+  - The C++ wrapper keeps one solver instance for the library's lifetime, so `mm_algorithm_name` stays valid.
+  - Where: `sdk/c/micromouse_cpp.hpp` `mm::instance`.
+- ✅ **SDK-3 status-text-utf8-cut**
+  - `mm_set_status` cuts a long status at a UTF-8 character boundary; the solver host refuses a status that is not
+    UTF-8.
+  - Tested: `c_status_helper_cuts_at_a_character_boundary` in `crates/mm-solver-host/src/tests.rs`.
+- ✅ **SDK-4 staged-plugin-copies**
+  - No staged copies: each load starts a fresh solver process, which removes its socket when it ends.
 
 ## Desktop app (`GUI`)
 
@@ -52,6 +64,10 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - 🐛 **GUI-4 algo-argument-ignored**
   - `mmsim-gui --algo PATH` starts with that solver selected.
   - Bug: the solver list with the new entry is built and dropped, so the last preset runs (`crates/mm-gui/src/main.rs` `new_with_args`).
+- 🐛 **GUI-5 solver-launch-blocks-ui**
+  - `mmsim-gui` builds and starts the selected solver when a run starts.
+  - Bug: the build (gcc, g++ or cargo) and the process start run on the UI thread, so the window freezes until they
+    finish (`crates/mm-gui/src/main.rs` `start_session`).
 - 📋 **GUI-3 eventfull-timeline**
   - eventfull's timeline beside the maze view, its cursor and selection linked to the trail.
   - Open: needs GUI-2 and SIM-5; the spatial view itself is planned in eventfull.
