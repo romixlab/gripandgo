@@ -6,7 +6,7 @@ use eventfull_view::Texts;
 use eventfull_view::decode::{Decoder, Decoders, ItemType, Tooltip, float};
 use eventfull_view::series::{SeriesLook, Wrap};
 use mm_api::{Cell, Phase};
-use mm_core::record::{CadOwned, DriveMode, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
+use mm_core::record::{CadOwned, DriveMode, Format, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use ww_api::prelude::{DeserializeShrinkWrap, DeserializeShrinkWrapOwned};
@@ -46,6 +46,7 @@ pub(crate) fn tape_decoders() -> Decoders {
     let record = |path| ItemType::new(RECORDS_CRATE, path);
     decoders.register(record("record::DriveMode"), Arc::new(DriveModeDecoder));
     decoders.register(record("record::RunEnd"), Arc::new(RunEndDecoder));
+    decoders.register(record("record::Format"), Arc::new(FormatDecoder));
     decoders.register(record("record::Maze"), Arc::new(Fields(maze_fields)));
     decoders.register(record("record::Robot"), Arc::new(Fields(robot_fields)));
     decoders.register(record("record::Cad"), Arc::new(Fields(cad_fields)));
@@ -175,6 +176,28 @@ impl Decoder for RunEndDecoder {
     fn tooltip(&self, payload: &[u8], _flags: u32, _digits: u8, out: &mut Tooltip) {
         if let Ok(end) = RunEnd::from_ww_bytes(payload) {
             out.line("ended by", format_args!("{}", run_end(end)));
+        }
+    }
+}
+
+/// The wire versions of a run's types.
+struct FormatDecoder;
+
+impl Decoder for FormatDecoder {
+    fn labels(&self, payload: &[u8], _flags: u32, _digits: u8, out: &mut Texts) {
+        if let Ok(f) = Format::from_ww_bytes(payload) {
+            out.list_fmt(format_args!(
+                "contract {}, records {}",
+                f.contract, f.records
+            ));
+            out.list_fmt(format_args!("{}, {}", f.contract, f.records));
+        }
+    }
+
+    fn tooltip(&self, payload: &[u8], _flags: u32, _digits: u8, out: &mut Tooltip) {
+        if let Ok(f) = Format::from_ww_bytes(payload) {
+            out.line("contract (mm_api)", format_args!("{}", f.contract));
+            out.line("records (mm-core)", format_args!("{}", f.records));
         }
     }
 }
@@ -337,6 +360,13 @@ mod tests {
         decoders.for_type(Some(&ty)).labels(&mode, 0, &mut texts);
         let labels: Vec<&str> = texts.list(texts.list_since(start)).collect();
         assert_eq!(labels, ["Twist", "Tw"]);
+
+        let format = Format::CURRENT.to_ww_bytes_owned().unwrap();
+        let ty = ItemType::new(RECORDS_CRATE, "record::Format");
+        let start = texts.list_start();
+        decoders.for_type(Some(&ty)).labels(&format, 0, &mut texts);
+        let labels: Vec<&str> = texts.list(texts.list_since(start)).collect();
+        assert_eq!(labels, ["contract w1.0, records w1.0", "w1.0, w1.0"]);
 
         let maze = mm_core::maze::Maze::empty_enclosed(4, 4);
         let maze = MazeOwned::of(&maze).unwrap().to_ww_bytes_owned().unwrap();

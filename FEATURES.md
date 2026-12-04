@@ -46,6 +46,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     quantities are exact_units f32 in SI units. Each run carries the API bundles of `mm_api` and `mm-core`, each
     crate's own `source_bundle!()` with every definition in-line, so a reader sees each field by name from the run
     alone. Tapes whose setup tracks hold JSON no longer read.
+  - The stored types are on a stable wire line: `mm_api` and `mm-core` declare `w1.0`, `VERSION` in each names it.
+    Each run holds a `run.format` item (`record::Format`) with both wire versions. `RecordedRun::open` refuses a run of
+    another line or a newer revision with `ReadError::Format`, naming the crate and both versions.
   - A run the solver ends with an error is kept, closed as aborted. The same run writes the same bytes.
   - A live project (`TapeProject::create_live`) gives each run an id of its own, so an app records one setup again
     and again.
@@ -59,7 +62,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `crates/mm-cli/src/main.rs` (`run_session`, `render_run`, `telemetry_csv`).
   - Tested: `a_recorded_run_reads_back_with_every_track_at_its_exact_period`,
     `two_recordings_of_one_run_are_the_same_bytes`, `the_runs_of_a_sweep_line_up_by_track_id`,
-    `the_series_tracks_listed_are_those_a_run_holds` (each series' scale and base unit).
+    `the_series_tracks_listed_are_those_a_run_holds` (each series' scale and base unit),
+    `a_run_of_another_wire_line_or_a_newer_revision_is_refused_by_name`.
     `a_run_shows_from_its_start_over_the_runs_before_it_while_it_is_written`,
     `a_live_project_takes_one_setup_again_as_a_run_of_its_own`.
     Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,

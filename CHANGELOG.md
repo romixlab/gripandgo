@@ -24,6 +24,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mmsim run --algo reference_rust` runs the reference solver built in, in process, with no build step (SDK-6).
 - `mmsim-gui` lists the reference solver and the demo as built-in solvers that start at once (SDK-6).
 - `mmsim-gui` keys: L and J step a sensor tick forward and back, Shift one physics step; K plays (GUI-3).
+- Each recorded run names its types' wire versions; a reader refuses another line or a newer revision (SIM-5).
 - `mmsim run --csv-hz N` thins the CSV export to N rows a second, at the nearest physics steps (CLI-2).
 
 ### Changed

@@ -21,12 +21,14 @@
 //! | `solver.phase`, `solver.status`, `drive.mode` | state | the solver's phase, its status line, the command's drive mode ([`DriveMode`]) |
 //! | `events.slipping`, `events.wall_contact` | spans | the tyres slide ([`FLAG_SLIPPING`], a warning); the chassis touches a wall ([`FLAG_WALL_CONTACT`], an error) |
 //! | `maze.cell`, `maze.goal`, `run.done` | instants | a cell entered, the first goal arrival, the end of the run ([`RunEnd`]) |
+//! | `run.format` | state | the wire versions of the run's types ([`Format`]) |
 //! | `run.maze`, `run.robot`, `run.cad`, `run.summary` | state, instant | the maze, the robot profile, its CAD model and the run summary |
 //!
 //! Every events item but the status line and the spans is a typed `shrink_wrap` value: the contract's `Cell` and
 //! `Phase`, and `mm-core`'s run records ([`mm_core::record`]). Each run carries the API bundles that describe them,
 //! [`CONTRACT_BUNDLE`] and [`RECORDS_BUNDLE`], with every definition in-line, so a reader sees their fields by name
-//! from the run alone.
+//! from the run alone. Both crates are on a stable wire line; [`RecordedRun::open`] refuses a run whose `run.format`
+//! names a line or a newer revision this build does not read ([`ReadError::Format`]).
 //!
 //! The run's record holds the solver contract's `Config` of the run, so the runs of a sweep have ids of their own.
 //! Writes are deterministic: the same run gives the same bytes.
@@ -47,7 +49,7 @@ use eventfull_time::{Clock, ClockKey, ClockOrigin, ClockSpan, Rate};
 use mm_api::{Cell, Phase, SensorFrame};
 use mm_core::observe::{PhysicsStep, SessionObserver, SolverTick};
 use mm_core::physics::PhysicsState;
-use mm_core::record::{CadOwned, DriveMode, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
+use mm_core::record::{CadOwned, DriveMode, Format, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
 use mm_core::sim::SimulationSession;
 use tracks::{CommandFields, Payload, Scalar, SeriesTable, Shape};
 use ww_api::prelude::SerializeShrinkWrapOwned;
@@ -143,13 +145,22 @@ impl TapeProject {
 
     /// Start recording the run of `session`, which has not stepped yet; it shows over every run before it.
     pub fn begin(&self, session: &SimulationSession) -> Result<RunRecorder, TapeError> {
+        self.begin_as(session, Format::CURRENT)
+    }
+
+    /// [`Self::begin`], the run named as of `format`.
+    fn begin_as(
+        &self,
+        session: &SimulationSession,
+        format: Format,
+    ) -> Result<RunRecorder, TapeError> {
         let mut options = if self.live {
             RunOptions::live()
         } else {
             RunOptions::deterministic()
         };
         options.bundles = tracks::bundles();
-        RunRecorder::begin(&self.store, session, options)
+        RunRecorder::begin(&self.store, session, options, format)
     }
 
     /// The store the project is open in, to read its runs; a timeline keeps a handle to it.
@@ -259,6 +270,7 @@ impl Tracks<'_> {
 
 /// The run's events tracks.
 struct Events {
+    format: EventsWriter,
     maze: EventsWriter,
     robot: EventsWriter,
     cad: EventsWriter,
@@ -278,6 +290,7 @@ impl Events {
         let (record, text, cell) = (Payload::Record, Payload::Text, Payload::Contract("Cell"));
         let spans = (Payload::Empty, Shape::FlaggedSpans);
         Ok(Self {
+            format: run.events(&["run", "format"], record("record::Format"), Shape::State)?,
             maze: run.events(&["run", "maze"], record("record::Maze"), Shape::State)?,
             robot: run.events(&["run", "robot"], record("record::Robot"), Shape::State)?,
             cad: run.events(&["run", "cad"], record("record::Cad"), Shape::State)?,
@@ -346,6 +359,7 @@ impl RunRecorder {
         store: &Store,
         session: &SimulationSession,
         options: RunOptions,
+        format: Format,
     ) -> Result<Self, TapeError> {
         if session.physics_steps() != 0 {
             return Err(TapeError::Started(session.physics_steps()));
@@ -386,13 +400,15 @@ impl RunRecorder {
             last: Last::default(),
             failed: None,
         };
-        recorder.start(session)?;
+        recorder.start(session, format)?;
         Ok(recorder)
     }
 
-    /// The run's setup and the robot at tick 0.
-    fn start(&mut self, session: &SimulationSession) -> Result<(), TapeError> {
+    /// The run's format and setup, and the robot at tick 0.
+    fn start(&mut self, session: &SimulationSession, format: Format) -> Result<(), TapeError> {
         let zero = Tick(0);
+        let format = format.to_ww_bytes_owned()?;
+        self.events.format.push(zero, zero, 0, &format)?;
         let maze = MazeOwned::of(&session.maze)?.to_ww_bytes_owned()?;
         self.events.maze.push(zero, zero, 0, &maze)?;
         let robot = RobotOwned::of(&session.robot).to_ww_bytes_owned()?;

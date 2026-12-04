@@ -11,7 +11,7 @@ description = "Micromouse physics, 3D CAD loader, maze representation, sensor ra
 
 # Wire version of the run records (`record`): w0, the design line, whose snapshot is saved again as they change
 [package.metadata.wire_weaver]
-wire = "w0.0"
+wire = "w1.0"
 
 [dependencies]
 serde.workspace = true

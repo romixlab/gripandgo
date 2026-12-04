@@ -3,13 +3,18 @@
 //! A recorded run holds the maze, the robot profile, its CAD model and the run summary as values of these types, in
 //! their `shrink_wrap` encoding, and the drive mode and the end of the run as the enums here. The run carries this
 //! crate's API bundle, [`crate::SOURCE_BUNDLE`], made from its source with every definition in-line, so a reader
-//! without this crate sees their fields by name. Lengths, masses, speeds and the rest are `exact_units` f32 quantities in SI units, the
-//! numbers the simulator computes with; cells are the solver contract's [`Cell`].
+//! without this crate sees their fields by name. Lengths, masses, speeds and the rest are `exact_units` f32
+//! quantities in SI units, the numbers the simulator computes with; cells are the solver contract's [`Cell`].
+//!
+//! The types are stored, so they are on a stable wire line, [VERSION]: they change only as `wire_weaver`'s evolution
+//! rules allow. Each run names the wire versions of its types in a [Format], which a reader checks before it reads
+//! anything else.
 //!
 //! Each type converts from the simulator's own value and back, losing nothing a run needs.
 
 use mm_api::Cell;
 use ww_api::prelude::*;
+use ww_api::ww_version::WireVersion;
 
 use crate::cad::{self, CadModel, ProjectedTri2D};
 use crate::contract::ConvertError;
@@ -34,6 +39,42 @@ pub type Area = Fixed<u::Area, One, f32>;
 pub type Rate = Fixed<u::Hertz, One, f32>;
 /// A mass, in grams, as the summary gives it.
 pub type Grams = Fixed<u::Gram, One, f32>;
+
+/// Wire version of this crate's types, as `[package.metadata.wire_weaver]` declares it.
+pub const VERSION: WireVersion = WireVersion::new(1, 0);
+
+/// The wire versions of the types a recorded run holds: the solver contract's and this module's.
+///
+/// Its fields stay first on every wire line, so a build of any version reads them.
+#[derive_shrink_wrap(borrowed, owned, derive(Debug, PartialEq, Eq, Clone, Copy))]
+pub struct Format {
+    /// Wire version of the solver contract's types the run holds, [`mm_api::VERSION`].
+    pub contract: WireVersion,
+    /// Wire version of this module's types the run holds, [VERSION].
+    pub records: WireVersion,
+}
+
+impl Format {
+    /// The format this build writes.
+    pub const CURRENT: Self = Self {
+        contract: mm_api::VERSION,
+        records: VERSION,
+    };
+
+    /// The types a reader of format `reader` does not read in a run of this format, by crate: the crate, the wire
+    /// version written and the one read. A reader reads a run of its line up to its own revision; a run of another
+    /// line, older or newer, it refuses, since no reader of an older shape is kept.
+    pub fn refused_by(&self, reader: &Self) -> Option<(&'static str, WireVersion, WireVersion)> {
+        let reads =
+            |written: WireVersion, read: WireVersion| written.same_line(&read) && written <= read;
+        [
+            ("mm_api", self.contract, reader.contract),
+            ("mm-core", self.records, reader.records),
+        ]
+        .into_iter()
+        .find(|&(_, written, read)| !reads(written, read))
+    }
+}
 
 /// The walls around one cell.
 #[derive_shrink_wrap(borrowed, owned, derive(Debug, PartialEq, Eq, Clone, Copy))]

@@ -14,11 +14,12 @@ use eventfull_store::{EventItem, HeldRun, Store, StoreError};
 use eventfull_time::{Tick, TickSpan};
 use mm_core::cad::CadModel;
 use mm_core::maze::Maze;
-use mm_core::record::{CadOwned, MazeOwned, SummaryOwned};
+use mm_core::record::{CadOwned, Format, MazeOwned, SummaryOwned};
 use mm_core::render2d::TrailPoint;
 use mm_core::sensor::Pose;
 use mm_core::sim::RunSummary;
 use ww_api::prelude::DeserializeShrinkWrapOwned;
+use ww_api::ww_version::WireVersion;
 use ww_tape::{Sample, TrackKindOwned};
 
 use crate::TICKS_PER_S;
@@ -125,6 +126,13 @@ pub enum ReadError {
     NoSetup(&'static str),
     /// An item of the track of this label did not decode as its type.
     Decode(&'static str, ww_api::shrink_wrap::Error),
+    /// The run holds types of crate `types` at wire version `written`, which this build, at `read`, does not read:
+    /// another line, or a newer revision.
+    Format {
+        types: &'static str,
+        written: WireVersion,
+        read: WireVersion,
+    },
 }
 
 impl std::fmt::Display for ReadError {
@@ -141,6 +149,14 @@ impl std::fmt::Display for ReadError {
             }
             Self::NoSetup(label) => write!(f, "the run holds no {label}"),
             Self::Decode(label, e) => write!(f, "an item of track {label} did not decode: {e:?}"),
+            Self::Format {
+                types,
+                written,
+                read,
+            } => write!(
+                f,
+                "the run holds {types} types at wire {written}, which this build, at {read}, does not read"
+            ),
         }
     }
 }
@@ -154,7 +170,8 @@ impl std::error::Error for ReadError {
             | Self::Damaged(_)
             | Self::Missing { .. }
             | Self::Rate
-            | Self::NoSetup(_) => None,
+            | Self::NoSetup(_)
+            | Self::Format { .. } => None,
         }
     }
 }
@@ -177,6 +194,7 @@ const FLAGS: &str = "physics.flags";
 const STATUS: &str = "solver.status";
 const GOAL: &str = "maze.goal";
 const WALL_CONTACT: &str = "events.wall_contact";
+const FORMAT: &str = "run.format";
 const MAZE: &str = "run.maze";
 const CAD: &str = "run.cad";
 const SUMMARY: &str = "run.summary";
@@ -184,6 +202,7 @@ const SUMMARY: &str = "run.summary";
 /// The ids of the tracks a read takes.
 #[derive(Debug, Clone, Copy)]
 struct Ids {
+    format: TrackId,
     position: TrackId,
     heading: TrackId,
     velocity: TrackId,
@@ -230,6 +249,7 @@ impl RecordedRun {
                 .ok_or(ReadError::Track(label))
         };
         let ids = Ids {
+            format: find(FORMAT)?,
             position: find(POSITION)?,
             heading: find(HEADING)?,
             velocity: find(VELOCITY)?,
@@ -262,13 +282,29 @@ impl RecordedRun {
             .filter(|_| whole)
             .and_then(StepClock::new)
             .ok_or(ReadError::Rate)?;
-        Ok(Self {
+        let run = Self {
             store: Arc::clone(store),
             id,
             run: store.read_run(id)?,
             ids,
             clock,
-        })
+        };
+        run.check_format()?;
+        Ok(run)
+    }
+
+    /// Refuses a run whose types are of a wire version this build does not read.
+    fn check_format(&self) -> Result<(), ReadError> {
+        let bytes = self.setup((FORMAT, self.ids.format))?;
+        let written = decode::<Format>(FORMAT, &bytes)?;
+        match written.refused_by(&Format::CURRENT) {
+            Some((types, written, read)) => Err(ReadError::Format {
+                types,
+                written,
+                read,
+            }),
+            None => Ok(()),
+        }
     }
 
     /// The run's id.

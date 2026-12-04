@@ -6,12 +6,13 @@ use mm_core::cad::CadModel;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
 use mm_core::quantity::Mass;
-use mm_core::record::{DriveMode, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
+use mm_core::record::{DriveMode, Format, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
 use mm_core::sim::{RunSummary, SimSettings};
 use mm_core::solver::SolverLink;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use ww_api::prelude::DeserializeShrinkWrapOwned;
+use ww_api::ww_version::WireVersion;
 use ww_tape::{ItemsOwned, TrackDefOwned, TrackKindOwned};
 
 /// Every track a run holds, by label.
@@ -813,8 +814,67 @@ fn every_typed_track_round_trips_through_a_tape() {
     );
 }
 
+/// Whether a run whose `run.format` names `format` opens.
+fn opens_as(format: Format) -> Result<(), ReadError> {
+    let project = TapeProject::in_memory().unwrap();
+    let mut sim = session(0.095, 0.5);
+    let mut recorder = project.begin_as(&sim, format).unwrap();
+    sim.run_observed(false, &mut recorder).unwrap();
+    let id = recorder.finish(&sim).unwrap();
+    RecordedRun::open(project.store(), id).map(|_| ())
+}
+
+#[test]
+fn a_run_of_another_wire_line_or_a_newer_revision_is_refused_by_name() {
+    let current = Format::CURRENT;
+    assert!(opens_as(current).is_ok(), "this build's format");
+    let next_line = Format {
+        records: current.records.next_line(),
+        ..current
+    };
+    let refused = opens_as(next_line).unwrap_err();
+    assert!(
+        matches!(refused, ReadError::Format { types: "mm-core", written, read }
+            if written == next_line.records && read == current.records),
+        "{refused:?}"
+    );
+    assert_eq!(
+        refused.to_string(),
+        "the run holds mm-core types at wire w2.0, which this build, at w1.0, does not read"
+    );
+    let newer = Format {
+        contract: current.contract.next_revision(),
+        ..current
+    };
+    assert!(
+        matches!(
+            opens_as(newer),
+            Err(ReadError::Format {
+                types: "mm_api",
+                ..
+            })
+        ),
+        "a newer revision of the contract"
+    );
+    let design = Format {
+        contract: WireVersion::new(0, 0),
+        ..current
+    };
+    assert!(
+        matches!(
+            opens_as(design),
+            Err(ReadError::Format {
+                types: "mm_api",
+                ..
+            })
+        ),
+        "the design line"
+    );
+}
+
 /// The typed tracks and a field each must name.
-const TYPED: [(&str, &str, &str); 8] = [
+const TYPED: [(&str, &str, &str); 9] = [
+    ("run.format", "record::Format", "records"),
     ("run.maze", "record::Maze", "cell_size"),
     ("run.robot", "record::Robot", "mu_static"),
     ("run.cad", "record::Cad", "unit_yaw_inertia"),
