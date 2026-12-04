@@ -60,7 +60,7 @@ pub struct ObstacleRect {
     pub max_y: f32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Maze {
     pub name: String,
     pub width: u32,

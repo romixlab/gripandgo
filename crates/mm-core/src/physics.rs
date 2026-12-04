@@ -19,7 +19,7 @@ pub const GRAVITY: Acceleration = Acceleration::bounded(9.80665);
 ///
 /// A profile file names each number with its unit (`mass_kg`, `max_wheel_speed_mps`); the fields carry it in their
 /// types.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RobotProfile {
     pub name: String,
     #[serde(default)]

@@ -57,6 +57,13 @@ ww_device = { git = "https://github.com/vhrdtech/wire_weaver", default-features 
 ww_local_socket = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 ww_stream = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 shrink_wrap_c = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+# mm-tape's build script: walks the source of wire types into API bundles, their definitions in-line
+wire_weaver_core = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = [
+  "std",
+] }
+ww_self = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = [
+  "std",
+] }
 tokio = { version = "1", default-features = false }
 mm_api = { path = "crates/mm_api" }
 mm-core = { path = "crates/mm-core" }

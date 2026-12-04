@@ -18,10 +18,15 @@
 //! | `physics.flags` | series at the physics rate | the tyres slide, the chassis touches a wall |
 //! | `sensors.*` | series at the step period | the sensor frame as the solver got it: ranges, walls, IMU, odometry, cell, state flags |
 //! | `command.*` | series at the step period | the solver's command: steer, speed, yaw rate, wheel speeds, acceleration; 0 where the drive mode has none |
-//! | `solver.phase`, `solver.status`, `drive.mode` | state | the solver's phase, its status line, the command's drive mode |
+//! | `solver.phase`, `solver.status`, `drive.mode` | state | the solver's phase, its status line, the command's drive mode ([`DriveMode`]) |
 //! | `events.slipping`, `events.wall_contact` | spans | the tyres slide ([`FLAG_SLIPPING`], a warning); the chassis touches a wall ([`FLAG_WALL_CONTACT`], an error) |
-//! | `maze.cell`, `maze.goal`, `run.done` | instants | a cell entered, the first goal arrival, the end of the run |
-//! | `run.maze`, `run.robot`, `run.cad`, `run.summary` | state, instant | the maze, the robot profile, its CAD model and the run summary as JSON |
+//! | `maze.cell`, `maze.goal`, `run.done` | instants | a cell entered, the first goal arrival, the end of the run ([`RunEnd`]) |
+//! | `run.maze`, `run.robot`, `run.cad`, `run.summary` | state, instant | the maze, the robot profile, its CAD model and the run summary |
+//!
+//! Every events item but the status line and the spans is a typed `shrink_wrap` value: the contract's `Cell` and
+//! `Phase`, and `mm-core`'s run records ([`mm_core::record`]). Each run carries the API bundles that describe them,
+//! [`CONTRACT_BUNDLE`] and [`RECORDS_BUNDLE`], with every definition in-line, so a reader sees their fields by name
+//! from the run alone.
 //!
 //! The run's record holds the solver contract's `Config` of the run, so the runs of a sweep have ids of their own.
 //! Writes are deterministic: the same run gives the same bytes.
@@ -42,6 +47,7 @@ use eventfull_time::{Clock, ClockKey, ClockOrigin, ClockSpan, Rate};
 use mm_api::{Cell, Phase, SensorFrame};
 use mm_core::observe::{PhysicsStep, SessionObserver, SolverTick};
 use mm_core::physics::PhysicsState;
+use mm_core::record::{CadOwned, DriveMode, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
 use mm_core::sim::SimulationSession;
 use tracks::{CommandFields, Payload, Scalar, SeriesTable, Shape};
 use ww_api::prelude::SerializeShrinkWrapOwned;
@@ -53,7 +59,10 @@ pub use eventfull_core::RunId;
 /// A time on the `sim` clock, and a span of it, as [`StepClock`] takes them.
 pub use eventfull_time::{Tick, TickSpan};
 pub use read::{ReadError, RecordedRun, RobotAt, StepClock};
-pub use tracks::{API_ROOT, FLAG_SLIPPING, FLAG_WALL_CONTACT, SeriesInfo, series_tracks};
+pub use tracks::{
+    API_ROOT, CONTRACT_BUNDLE, CONTRACT_BUNDLE_HASH, FLAG_SLIPPING, FLAG_WALL_CONTACT,
+    RECORDS_BUNDLE, RECORDS_BUNDLE_HASH, SeriesInfo, series_tracks,
+};
 
 /// Ticks of the `sim` clock per second: nanoseconds.
 const TICKS_PER_S: u64 = 1_000_000_000;
@@ -134,11 +143,12 @@ impl TapeProject {
 
     /// Start recording the run of `session`, which has not stepped yet; it shows over every run before it.
     pub fn begin(&self, session: &SimulationSession) -> Result<RunRecorder, TapeError> {
-        let options = if self.live {
+        let mut options = if self.live {
             RunOptions::live()
         } else {
             RunOptions::deterministic()
         };
+        options.bundles = tracks::bundles();
         RunRecorder::begin(&self.store, session, options)
     }
 
@@ -265,21 +275,29 @@ struct Events {
 
 impl Events {
     fn add(run: &mut Tracks<'_>) -> Result<Self, TapeError> {
-        let (json, text, cell) = (Payload::Json, Payload::Text, Payload::Contract("Cell"));
+        let (record, text, cell) = (Payload::Record, Payload::Text, Payload::Contract("Cell"));
         let spans = (Payload::Empty, Shape::FlaggedSpans);
         Ok(Self {
-            maze: run.events(&["run", "maze"], json("maze"), Shape::State)?,
-            robot: run.events(&["run", "robot"], json("robot"), Shape::State)?,
-            cad: run.events(&["run", "cad"], json("cad"), Shape::State)?,
-            summary: run.events(&["run", "summary"], json("summary"), Shape::Instants)?,
-            done: run.events(&["run", "done"], text, Shape::Instants)?,
+            maze: run.events(&["run", "maze"], record("record::Maze"), Shape::State)?,
+            robot: run.events(&["run", "robot"], record("record::Robot"), Shape::State)?,
+            cad: run.events(&["run", "cad"], record("record::Cad"), Shape::State)?,
+            summary: run.events(
+                &["run", "summary"],
+                record("record::Summary"),
+                Shape::Instants,
+            )?,
+            done: run.events(&["run", "done"], record("record::RunEnd"), Shape::Instants)?,
             phase: run.events(
                 &["solver", "phase"],
                 Payload::Contract("Phase"),
                 Shape::State,
             )?,
             status: run.events(&["solver", "status"], text, Shape::State)?,
-            mode: run.events(&["drive", "mode"], text, Shape::State)?,
+            mode: run.events(
+                &["drive", "mode"],
+                record("record::DriveMode"),
+                Shape::State,
+            )?,
             cell: run.events(&["maze", "cell"], cell, Shape::Instants)?,
             goal: run.events(&["maze", "goal"], cell, Shape::Instants)?,
             slipping: run.events(&["events", "slipping"], spans.0, spans.1)?,
@@ -295,7 +313,7 @@ struct Last {
     step: u64,
     phase: Option<Phase>,
     status: Option<String>,
-    mode: Option<&'static str>,
+    mode: Option<DriveMode>,
     cell: (u32, u32),
     /// Where the open slipping span starts.
     slipping: Option<Tick>,
@@ -375,11 +393,11 @@ impl RunRecorder {
     /// The run's setup and the robot at tick 0.
     fn start(&mut self, session: &SimulationSession) -> Result<(), TapeError> {
         let zero = Tick(0);
-        let maze = serde_json::to_vec(&session.maze)?;
+        let maze = MazeOwned::of(&session.maze)?.to_ww_bytes_owned()?;
         self.events.maze.push(zero, zero, 0, &maze)?;
-        let robot = serde_json::to_vec(&session.robot)?;
+        let robot = RobotOwned::of(&session.robot).to_ww_bytes_owned()?;
         self.events.robot.push(zero, zero, 0, &robot)?;
-        let cad = serde_json::to_vec(&session.cad)?;
+        let cad = CadOwned::of(&session.cad)?.to_ww_bytes_owned()?;
         self.events.cad.push(zero, zero, 0, &cad)?;
         self.physics.push(&session.state)?;
         self.physics_flags.push(&session.state)?;
@@ -418,9 +436,11 @@ impl RunRecorder {
             self.events.status.push(at, at, 0, status)?;
             self.last.status = Some(t.reply.status.clone());
         }
-        let mode = tracks::drive_mode(&t.reply.command);
+        let mode = DriveMode::of(&t.reply.command);
         if self.last.mode != Some(mode) {
-            self.events.mode.push(at, at, 0, mode.as_bytes())?;
+            self.events
+                .mode
+                .push(at, at, 0, &mode.to_ww_bytes_owned()?)?;
             self.last.mode = Some(mode);
         }
         Ok(())
@@ -553,14 +573,16 @@ impl RunRecorder {
             FLAG_WALL_CONTACT,
         )?;
         let why = if session.solver_completed {
-            "the solver stopped"
+            RunEnd::SolverStopped
         } else if session.is_finished() {
-            "the time limit"
+            RunEnd::TimeLimit
         } else {
-            "stopped before its end"
+            RunEnd::Stopped
         };
-        self.events.done.push(at, at, 0, why.as_bytes())?;
-        let summary = serde_json::to_vec(&session.summary())?;
+        self.events
+            .done
+            .push(at, at, 0, &why.to_ww_bytes_owned()?)?;
+        let summary = SummaryOwned::of(&session.summary())?.to_ww_bytes_owned()?;
         self.events.summary.push(at, at, 0, &summary)?;
         self.flush_series()
     }

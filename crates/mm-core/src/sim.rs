@@ -118,7 +118,7 @@ impl Default for SimSettings {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RunSummary {
     pub algorithm_name: String,
     pub robot_name: String,

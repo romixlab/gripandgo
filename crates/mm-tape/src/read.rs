@@ -14,9 +14,11 @@ use eventfull_store::{EventItem, HeldRun, Store, StoreError};
 use eventfull_time::{Tick, TickSpan};
 use mm_core::cad::CadModel;
 use mm_core::maze::Maze;
+use mm_core::record::{CadOwned, MazeOwned, SummaryOwned};
 use mm_core::render2d::TrailPoint;
 use mm_core::sensor::Pose;
 use mm_core::sim::RunSummary;
+use ww_api::prelude::DeserializeShrinkWrapOwned;
 use ww_tape::{Sample, TrackKindOwned};
 
 use crate::TICKS_PER_S;
@@ -119,10 +121,10 @@ pub enum ReadError {
     Missing { track: &'static str, step: u64 },
     /// The physics series' period is no whole number of steps a second.
     Rate,
-    /// The run's setup of this label, which the run holds as JSON, is not there.
+    /// The run's setup of this label is not there.
     NoSetup(&'static str),
-    /// A setup did not decode from its JSON.
-    Json(serde_json::Error),
+    /// An item of the track of this label did not decode as its type.
+    Decode(&'static str, ww_api::shrink_wrap::Error),
 }
 
 impl std::fmt::Display for ReadError {
@@ -138,7 +140,7 @@ impl std::fmt::Display for ReadError {
                 f.write_str("the physics series' period is no whole number of steps a second")
             }
             Self::NoSetup(label) => write!(f, "the run holds no {label}"),
-            Self::Json(_) => f.write_str("a setup of the run did not decode"),
+            Self::Decode(label, e) => write!(f, "an item of track {label} did not decode: {e:?}"),
         }
     }
 }
@@ -147,8 +149,8 @@ impl std::error::Error for ReadError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Store(e) => Some(e),
-            Self::Json(e) => Some(e),
             Self::Track(_)
+            | Self::Decode(..)
             | Self::Damaged(_)
             | Self::Missing { .. }
             | Self::Rate
@@ -413,12 +415,14 @@ impl RecordedRun {
 
     /// The maze the run was driven in.
     pub fn maze(&self) -> Result<Maze, ReadError> {
-        serde_json::from_slice(&self.setup((MAZE, self.ids.maze))?).map_err(ReadError::Json)
+        let bytes = self.setup((MAZE, self.ids.maze))?;
+        Ok(decode::<MazeOwned>(MAZE, &bytes)?.to_maze())
     }
 
     /// The robot's CAD model.
     pub fn cad(&self) -> Result<CadModel, ReadError> {
-        serde_json::from_slice(&self.setup((CAD, self.ids.cad))?).map_err(ReadError::Json)
+        let bytes = self.setup((CAD, self.ids.cad))?;
+        Ok(decode::<CadOwned>(CAD, &bytes)?.to_cad())
     }
 
     /// The run's summary; none before the run ended.
@@ -426,11 +430,11 @@ impl RecordedRun {
         let summary = self.items((SUMMARY, self.ids.summary))?;
         summary
             .last()
-            .map(|s| serde_json::from_slice(&s.payload).map_err(ReadError::Json))
+            .map(|s| decode::<SummaryOwned>(SUMMARY, &s.payload).map(|s| s.to_summary()))
             .transpose()
     }
 
-    /// The JSON of setup track `track`, put at the run's start.
+    /// The item of setup track `track`, put at the run's start.
     fn setup(&self, track: (&'static str, TrackId)) -> Result<Vec<u8>, ReadError> {
         let mut items = self.items(track)?;
         if items.is_empty() {
@@ -482,4 +486,12 @@ impl RecordedRun {
         }
         Ok(read.items)
     }
+}
+
+/// `bytes`, an item of the track labelled `label`, as a `T`.
+fn decode<T: DeserializeShrinkWrapOwned>(
+    label: &'static str,
+    bytes: &[u8],
+) -> Result<T, ReadError> {
+    T::from_ww_bytes_owned(bytes).map_err(|e| ReadError::Decode(label, e))
 }

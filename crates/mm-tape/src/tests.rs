@@ -6,10 +6,12 @@ use mm_core::cad::CadModel;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
 use mm_core::quantity::Mass;
+use mm_core::record::{DriveMode, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
 use mm_core::sim::{RunSummary, SimSettings};
 use mm_core::solver::SolverLink;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use ww_api::prelude::DeserializeShrinkWrapOwned;
 use ww_tape::{ItemsOwned, TrackDefOwned, TrackKindOwned};
 
 /// Every track a run holds, by label.
@@ -194,11 +196,12 @@ fn check_speed_reads_in_si(def: &TrackDefOwned, stored: i32) {
 fn check_events(run: &RunReader, tracks: &Tracks, (end, ticks): (i64, u64)) {
     let (done, _) = tracks.get("run.done");
     let done = items(run, done);
-    let last = done.first().map(|d| (d.start, d.payload.as_slice()));
-    assert_eq!((done.len(), last), (1, Some((end, &b"the time limit"[..]))));
+    let time_limit = RunEnd::TimeLimit.to_ww_bytes_owned().unwrap();
+    let last = done.first().map(|d| (d.start, d.payload.clone()));
+    assert_eq!((done.len(), last), (1, Some((end, time_limit))));
     let (summary, _) = tracks.get("run.summary");
     let summary = items(run, summary).pop().expect("a summary");
-    let summary: RunSummary = serde_json::from_slice(&summary.payload).unwrap();
+    let summary = SummaryOwned::from_ww_bytes_owned(&summary.payload).unwrap();
     assert_eq!(summary.sensor_ticks, ticks);
 
     let (phase, _) = tracks.get("solver.phase");
@@ -207,7 +210,7 @@ fn check_events(run: &RunReader, tracks: &Tracks, (end, ticks): (i64, u64)) {
     assert_eq!(at_start.item.map(|i| i.payload), Some(explore));
     let (maze, _) = tracks.get("run.maze");
     let late = run.chain_of(maze).state_at(maze, Tick(end)).unwrap();
-    let maze: Maze = serde_json::from_slice(&late.item.unwrap().payload).unwrap();
+    let maze = MazeOwned::from_ww_bytes_owned(&late.item.unwrap().payload).unwrap();
     assert_eq!(maze.width, 8);
 
     let (cells, _) = tracks.get("maze.cell");
@@ -765,4 +768,109 @@ fn a_step_is_the_tick_the_recorder_writes_and_back() {
         );
     }
     assert_eq!(StepClock::new(0), None);
+}
+
+/// The item of setup track `label`, put at the run's start.
+fn setup_item(run: &RunReader, tracks: &Tracks, label: &str) -> Vec<u8> {
+    let (id, _) = tracks.get(label);
+    let at = run.chain_of(id).state_at(id, Tick(0)).unwrap();
+    at.item.expect("put at the start").payload
+}
+
+#[test]
+fn every_typed_track_round_trips_through_a_tape() {
+    let project = TapeProject::in_memory().unwrap();
+    let sim = session(0.095, 5.0);
+    let (maze, robot, cad) = (sim.maze.clone(), sim.robot.clone(), sim.cad.clone());
+    let (id, summary, _) = record(&project, sim);
+
+    let read = RecordedRun::open(project.store(), id).unwrap();
+    assert_eq!(read.maze().unwrap(), maze);
+    assert_eq!(read.cad().unwrap(), cad);
+    assert_eq!(read.summary().unwrap(), Some(summary));
+
+    let run = project.store().read_run(id).unwrap();
+    let tracks = Tracks(tracks(&run));
+    let robot_item = setup_item(&run, &tracks, "run.robot");
+    let decoded = RobotOwned::from_ww_bytes_owned(&robot_item).unwrap();
+    assert_eq!(decoded, RobotOwned::of(&robot));
+    assert_eq!(
+        decoded.mass, robot.mass,
+        "the mass in kg, as the profile has it"
+    );
+
+    let (mode, _) = tracks.get("drive.mode");
+    let modes: Vec<DriveMode> = items(&run, mode)
+        .iter()
+        .map(|i| DriveMode::from_ww_bytes_owned(&i.payload).unwrap())
+        .collect();
+    assert_eq!(modes.first(), Some(&DriveMode::Vector), "the demo steers");
+    let (done, _) = tracks.get("run.done");
+    let done = items(&run, done).pop().expect("the end of the run");
+    assert_eq!(
+        RunEnd::from_ww_bytes_owned(&done.payload).unwrap(),
+        RunEnd::TimeLimit
+    );
+}
+
+/// The typed tracks and a field each must name.
+const TYPED: [(&str, &str, &str); 8] = [
+    ("run.maze", "record::Maze", "cell_size"),
+    ("run.robot", "record::Robot", "mu_static"),
+    ("run.cad", "record::Cad", "unit_yaw_inertia"),
+    ("run.summary", "record::Summary", "peak_speed"),
+    ("run.done", "record::RunEnd", ""),
+    ("drive.mode", "record::DriveMode", ""),
+    ("solver.phase", "Phase", ""),
+    ("maze.cell", "Cell", "row"),
+];
+
+#[test]
+fn the_runs_bundles_name_the_fields_of_every_typed_track() {
+    use eventfull_view::decode::{DecoderKind, Decoders, Tooltip};
+    let project = TapeProject::in_memory().unwrap();
+    let (id, _, _) = record(&project, session(0.095, 2.0));
+    let run = project.store().read_run(id).unwrap();
+    let described = run.events.described();
+    for hash in [CONTRACT_BUNDLE_HASH, RECORDS_BUNDLE_HASH] {
+        assert!(
+            described.bundles.contains(&hash.to_vec()),
+            "the run carries it"
+        );
+    }
+    // a reader with the run's bundles alone, no decoder of this workspace's
+    let mut decoders = Decoders::default();
+    for bytes in [CONTRACT_BUNDLE, RECORDS_BUNDLE] {
+        decoders
+            .add_bundle(bytes)
+            .expect("a bundle with every definition in-line");
+    }
+    let tracks = Tracks(tracks(&run));
+    for (label, path, field) in TYPED {
+        let (id, def) = tracks.get(label);
+        let ItemsOwned::ShrinkWrap(ty) = &def.items else {
+            panic!("{label} is typed: {:?}", def.items);
+        };
+        assert_eq!(ty.path, path);
+        let decoder = decoders.for_track(&def.items);
+        assert_eq!(decoder.kind(), DecoderKind::Fields, "{label}");
+        let item = items(&run, id).into_iter().next().expect("an item");
+        let mut tooltip = Tooltip::default();
+        decoder.tooltip(&item.payload, 0, &mut tooltip);
+        let names: Vec<String> = tooltip
+            .items()
+            .flat_map(|i| i.lines().map(|(n, _)| n.to_owned()).collect::<Vec<_>>())
+            .collect();
+        assert!(
+            !names.iter().any(|n| n == "bytes"),
+            "{label} decodes by its fields, not as bytes: {names:?}"
+        );
+        if !field.is_empty() {
+            // a quantity shows as its stored number, `field.value`
+            let named = |n: &String| {
+                n == field || n.strip_prefix(field).is_some_and(|r| r.starts_with('.'))
+            };
+            assert!(names.iter().any(named), "{label} names {field}: {names:?}");
+        }
+    }
 }

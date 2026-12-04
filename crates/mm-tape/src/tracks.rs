@@ -87,15 +87,32 @@ pub(crate) fn series_def<T: SeriesValue>(
     )
 }
 
+/// The solver contract's API bundle (`mm_api`), every definition in-line, as the build script walks it.
+pub const CONTRACT_BUNDLE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/contract.bin"));
+/// The `ApiHash` of [`CONTRACT_BUNDLE`], as the contract items' types name it.
+pub const CONTRACT_BUNDLE_HASH: [u8; 8] = include!(concat!(env!("OUT_DIR"), "/contract_hash.rs"));
+/// The run records' API bundle (`mm-core`'s `record` module), every definition in-line.
+pub const RECORDS_BUNDLE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/records.bin"));
+/// The `ApiHash` of [`RECORDS_BUNDLE`], as the record items' types name it.
+pub const RECORDS_BUNDLE_HASH: [u8; 8] = include!(concat!(env!("OUT_DIR"), "/records_hash.rs"));
+
+/// The API bundles a run carries, as (`ApiHash`, bytes).
+pub(crate) fn bundles() -> Vec<(Vec<u8>, Vec<u8>)> {
+    vec![
+        (CONTRACT_BUNDLE_HASH.to_vec(), CONTRACT_BUNDLE.to_vec()),
+        (RECORDS_BUNDLE_HASH.to_vec(), RECORDS_BUNDLE.to_vec()),
+    ]
+}
+
 /// What the items of an events track are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Payload {
     /// A value of the solver contract's type of this name, in its `shrink_wrap` encoding.
     Contract(&'static str),
+    /// A value of the run records' type at this path in `mm-core`, in its `shrink_wrap` encoding.
+    Record(&'static str),
     /// UTF-8 text.
     Text,
-    /// JSON of the simulator's type of this name.
-    Json(&'static str),
     /// Nothing: the item's time and flags say it all.
     Empty,
 }
@@ -126,12 +143,7 @@ pub(crate) fn events_def(
             version: String::new(),
             schema: Vec::new(),
         }),
-        Payload::Json(name) => ItemsOwned::Foreign(ForeignOwned {
-            name: format!("{API_ROOT}.{name}"),
-            media_type: "application/json".to_owned(),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
-            schema: Vec::new(),
-        }),
+        Payload::Record(path) => ItemsOwned::ShrinkWrap(record_type(path)),
         Payload::Empty => ItemsOwned::RawBytes,
     };
     let (repeat, def) = match shape {
@@ -172,9 +184,18 @@ pub(crate) fn workspace_version(krate: &str) -> FullVersionOwned {
 /// The solver contract's type `name`.
 pub(crate) fn contract_type(name: &str) -> TypeRefOwned {
     TypeRefOwned {
-        bundle: Vec::new(),
+        bundle: CONTRACT_BUNDLE_HASH.to_vec(),
         krate: workspace_version("mm_api"),
         path: name.to_owned(),
+    }
+}
+
+/// The run records' type at `path` in `mm-core`.
+pub(crate) fn record_type(path: &str) -> TypeRefOwned {
+    TypeRefOwned {
+        bundle: RECORDS_BUNDLE_HASH.to_vec(),
+        krate: workspace_version("mm-core"),
+        path: path.to_owned(),
     }
 }
 
@@ -468,17 +489,6 @@ impl CommandFields {
             },
             Command::Stop | Command::Unknown(_) => Self::default(),
         }
-    }
-}
-
-/// The name of `command`'s drive mode, as the drive mode track holds it.
-pub(crate) fn drive_mode(command: &Command) -> &'static str {
-    match command {
-        Command::Vector { .. } => "vector",
-        Command::Twist { .. } => "twist",
-        Command::Wheels { .. } => "wheels",
-        Command::Stop => "stop",
-        Command::Unknown(_) => "unknown",
     }
 }
 

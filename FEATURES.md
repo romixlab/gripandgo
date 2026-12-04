@@ -40,8 +40,12 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     contract's integers. Each series names its SI base unit (m/s, rad) and its type's scale of a stored number
     (1e-6 for µm/s). A viewer then writes values with SI prefixes. Phase, status and drive mode are state tracks,
     slipping and wall contact flagged spans.
-    Cell, goal and run end are instants; maze, robot, CAD model and summary are JSON. A `physics.flags` series holds
-    slipping and wall contact at every step.
+    Cell, goal and run end are instants. A `physics.flags` series holds slipping and wall contact at every step.
+  - Every events item but the status line is a typed `shrink_wrap` value: the contract's `Cell` and `Phase`, and the
+    run records of `mm-core`'s `record` module (`Maze`, `Robot`, `Cad`, `Summary`, `DriveMode`, `RunEnd`), whose
+    quantities are exact_units f32 in SI units. Each run carries the API bundles of `mm_api` and `mm-core`, built
+    from source by mm-tape's build script with every definition in-line, so a reader sees each field by name from the
+    run alone. Tapes whose setup tracks hold JSON no longer read.
   - A run the solver ends with an error is kept, closed as aborted. The same run writes the same bytes.
   - A live project (`TapeProject::create_live`) gives each run an id of its own, so an app records one setup again
     and again.
@@ -51,8 +55,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     The sensor rays are cast again from the pose. The 2D renders, the CSV export (a row a physics step) and `mmsim replay TAPE`
     read the tape; a run without `--record` goes to an in-memory project. The 60 Hz frame list and the JSON replay
     are gone.
-  - Where: `crates/mm-tape/` (`read.rs`), `crates/mm-core/src/observe.rs`, `crates/mm-cli/src/main.rs` (`run_session`,
-    `render_run`, `telemetry_csv`).
+  - Where: `crates/mm-tape/` (`read.rs`, `build.rs`), `crates/mm-core/src/record.rs`, `observe.rs`,
+    `crates/mm-cli/src/main.rs` (`run_session`, `render_run`, `telemetry_csv`).
   - Tested: `a_recorded_run_reads_back_with_every_track_at_its_exact_period`,
     `two_recordings_of_one_run_are_the_same_bytes`, `the_runs_of_a_sweep_line_up_by_track_id`,
     `the_series_tracks_listed_are_those_a_run_holds` (each series' scale and base unit).
@@ -61,7 +65,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,
     and a recorded 140 s C template run and 4-point sweep, read back.
     `every_step_reads_back_as_the_session_had_it`, `a_run_reads_back_while_it_is_written`,
-    `a_step_is_the_tick_the_recorder_writes_and_back`.
+    `a_step_is_the_tick_the_recorder_writes_and_back`, `every_typed_track_round_trips_through_a_tape`,
+    `the_runs_bundles_name_the_fields_of_every_typed_track`.
 - 📋 **SIM-6 sensor-resolution**
   - The robot profile sets each sensor's step: ToF, encoder counts per turn, gyroscope and accelerometer LSB.
   - The sensor model rounds readings to it, and the step into the API's Fixed values stays exact.
@@ -175,7 +180,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     own. The project is in a temporary folder removed at exit, or at the new path `mmsim-gui --record PATH` names.
   - A resizable timeline panel under the maze view shows that project. It has the physics, sensor and command
     series with their units, the heading wrapping at ±π. It has the solver's phase and status and the drive mode
-    as coloured bands, each state while it is in force. It has the wall and contact flags as digital rows, the
+    as coloured bands, each state while it is in force. The maze, robot, CAD model and summary show their fields
+    with units in the tooltip; any other typed item shows its fields from the run's bundles. It has the wall and contact flags as digital rows, the
     slipping and wall-contact spans, and the cells entered and goals reached by name.
   - The maze view draws from the tape at 1 kHz: the robot, rays, readouts and trail at any physics step. Time links
     both ways on the `sim` clock. A cursor put on the timeline pauses the run and stays at its tick; the view shows

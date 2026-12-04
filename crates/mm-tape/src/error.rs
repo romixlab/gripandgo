@@ -15,11 +15,9 @@ pub enum TapeError {
     Store(StoreError),
     /// The run's clock.
     Clock(ClockError),
-    /// The run's setup does not fit the solver contract, whose `Config` its record holds.
+    /// The run's setup does not fit the solver contract, whose `Config` its record holds, or a run record.
     Convert(ConvertError),
-    /// A value did not encode as JSON.
-    Json(serde_json::Error),
-    /// A contract value did not encode.
+    /// A contract value or a run record did not encode.
     Encode(ww_api::shrink_wrap::Error),
     /// The physics rate is no whole number of steps a second, so its period has no exact tick count.
     PhysicsRate(f32),
@@ -41,9 +39,8 @@ impl std::fmt::Display for TapeError {
             Self::Exists(path) => write!(f, "{} exists already", path.display()),
             Self::Store(_) => f.write_str("the eventfull store refused a write"),
             Self::Clock(_) => f.write_str("the run's clock was refused"),
-            Self::Convert(_) => f.write_str("the run's setup does not fit the solver contract"),
-            Self::Json(_) => f.write_str("a value did not encode as JSON"),
-            Self::Encode(e) => write!(f, "a contract value did not encode: {e:?}"),
+            Self::Convert(_) => f.write_str("the run's setup or summary does not fit its record"),
+            Self::Encode(e) => write!(f, "a typed value did not encode: {e:?}"),
             Self::PhysicsRate(hz) => write!(
                 f,
                 "the physics rate {hz} Hz is no whole number of steps a second"
@@ -72,7 +69,6 @@ impl std::error::Error for TapeError {
             Self::Store(e) => Some(e),
             Self::Clock(e) => Some(e),
             Self::Convert(e) => Some(e),
-            Self::Json(e) => Some(e),
             Self::Exists(_)
             | Self::Encode(_)
             | Self::PhysicsRate(_)
@@ -100,12 +96,6 @@ impl From<ClockError> for TapeError {
 impl From<ConvertError> for TapeError {
     fn from(e: ConvertError) -> Self {
         Self::Convert(e)
-    }
-}
-
-impl From<serde_json::Error> for TapeError {
-    fn from(e: serde_json::Error) -> Self {
-        Self::Json(e)
     }
 }
 

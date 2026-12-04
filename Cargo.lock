@@ -1968,6 +1968,7 @@ dependencies = [
  "toml 0.8.23",
  "wire_weaver",
  "wire_weaver_client",
+ "ww_api",
 ]
 
 [[package]]
@@ -2028,8 +2029,9 @@ dependencies = [
  "micromouse-sdk",
  "mm-core",
  "mm_api",
- "serde_json",
+ "wire_weaver_core",
  "ww_api",
+ "ww_self",
  "ww_tape",
 ]
 

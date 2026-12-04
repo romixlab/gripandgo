@@ -6,6 +6,7 @@ pub mod maze;
 pub mod observe;
 pub mod physics;
 pub mod quantity;
+pub mod record;
 pub mod render2d;
 pub mod sensor;
 pub mod sim;

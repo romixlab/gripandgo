@@ -38,7 +38,7 @@ pub struct Tri3D {
 
 /// A 2D top-down projected triangle in robot body coordinates (+X forward, +Y left)
 /// sorted back-to-front by Z so top features render cleanly over lower chassis decks.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct ProjectedTri2D {
     pub pts: [[f32; 2]; 3],
     pub z_avg: f32,
@@ -46,7 +46,7 @@ pub struct ProjectedTri2D {
     pub shade: f32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CadModel {
     pub source_name: String,
     pub triangle_count: usize,
