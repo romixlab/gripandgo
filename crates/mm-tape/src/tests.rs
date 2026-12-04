@@ -455,3 +455,40 @@ fn a_live_project_takes_one_setup_again_as_a_run_of_its_own() {
     live.close().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn the_series_tracks_listed_are_those_a_run_holds() {
+    let dir = scratch("series_list");
+    let project = TapeProject::create(&dir.join("run.wwt")).unwrap();
+    let (id, _, _) = record(&project, session(0.095, 1.0));
+    let run = project.store().read_run(id).unwrap();
+    let held = tracks(&run);
+    let listed = series_tracks();
+    for info in &listed {
+        let (_, def) = held.get(&info.label).expect("a listed track is recorded");
+        let TrackKindOwned::Series(grid) = &def.kind else {
+            panic!("{} is a series", info.label);
+        };
+        assert_eq!(
+            grid.channels.0 as usize,
+            info.channels.len(),
+            "{}",
+            info.label
+        );
+        let ItemsOwned::Numbers { unit, .. } = &def.items else {
+            panic!("{} holds numbers", info.label);
+        };
+        assert!(
+            unit.is_some() || info.symbol.is_empty(),
+            "{} has a symbol, so a unit",
+            info.label
+        );
+    }
+    let series = held
+        .values()
+        .filter(|(_, d)| matches!(d.kind, TrackKindOwned::Series(_)));
+    assert_eq!(series.count(), listed.len(), "every series is listed");
+    drop(run);
+    project.close().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

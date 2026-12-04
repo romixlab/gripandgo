@@ -46,7 +46,7 @@ use ww_api::prelude::SerializeShrinkWrapOwned;
 use ww_tape::{Magnitude, Ratio64, Segment};
 
 pub use error::TapeError;
-pub use tracks::{API_ROOT, FLAG_SLIPPING, FLAG_WALL_CONTACT};
+pub use tracks::{API_ROOT, FLAG_SLIPPING, FLAG_WALL_CONTACT, SeriesInfo, series_tracks};
 
 /// Ticks of the `sim` clock per second: nanoseconds.
 const TICKS_PER_S: u64 = 1_000_000_000;

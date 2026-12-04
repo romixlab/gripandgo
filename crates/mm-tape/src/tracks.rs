@@ -182,7 +182,37 @@ pub(crate) struct SeriesTable<S: 'static, T: 'static> {
     pub path: &'static [&'static str],
     /// The `exact_units` type of a value; None for a plain number or a flag.
     pub unit: Option<fn() -> TypeRefOwned>,
+    /// The unit's symbol, as a viewer writes it after a value; empty for a plain number or a flag.
+    pub symbol: &'static str,
     pub channels: &'static [Channel<S, T>],
+}
+
+/// A series track as the recorder writes it, for a viewer to label its lanes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeriesInfo {
+    /// The track's label: its name path, dots between.
+    pub label: String,
+    /// Its channels' names, in order.
+    pub channels: Vec<&'static str>,
+    /// The symbol of its values' unit; empty for plain numbers and flags.
+    pub symbol: &'static str,
+}
+
+/// Every series track a run holds, in the order the recorder adds them.
+pub fn series_tracks() -> Vec<SeriesInfo> {
+    fn infos<S, T>(tables: &[SeriesTable<S, T>]) -> impl Iterator<Item = SeriesInfo> + '_ {
+        tables.iter().map(|t| SeriesInfo {
+            label: t.path.join("."),
+            channels: t.channels.iter().map(|(name, _)| *name).collect(),
+            symbol: t.symbol,
+        })
+    }
+    infos(PHYSICS)
+        .chain(infos(SENSORS))
+        .chain(infos(SENSOR_FLAGS))
+        .chain(infos(SENSOR_CELL))
+        .chain(infos(COMMAND))
+        .collect()
 }
 
 /// A channel of a series: its name and how its value is read from a source `S`.
@@ -197,31 +227,37 @@ pub(crate) const PHYSICS: &[SeriesTable<PhysicsState, f32>] = {
         SeriesTable {
             path: &["physics", "position"],
             unit: Some(unit_of::<Position<MaybeNan>>),
+            symbol: "m",
             channels: &[("x", |s| s.x.raw()), ("y", |s| s.y.raw())],
         },
         SeriesTable {
             path: &["physics", "heading"],
             unit: Some(unit_of::<Angle<MaybeNan>>),
+            symbol: "rad",
             channels: &[("yaw", |s| s.yaw.get())],
         },
         SeriesTable {
             path: &["physics", "velocity"],
             unit: Some(unit_of::<Speed<MaybeNan>>),
+            symbol: "m/s",
             channels: &[("forward", |s| s.vx.get()), ("lateral", |s| s.vy.get())],
         },
         SeriesTable {
             path: &["physics", "yaw_rate"],
             unit: Some(unit_of::<YawRate<MaybeNan>>),
+            symbol: "rad/s",
             channels: &[("yaw_rate", |s| s.omega.get())],
         },
         SeriesTable {
             path: &["physics", "acceleration"],
             unit: Some(unit_of::<Acceleration<MaybeNan>>),
+            symbol: "m/s²",
             channels: &[("forward", |s| s.ax.get()), ("lateral", |s| s.ay.get())],
         },
         SeriesTable {
             path: &["physics", "wheel_travel"],
             unit: Some(unit_of::<Length<PathLength, MaybeNan>>),
+            symbol: "m",
             channels: &[
                 ("left", |s| s.encoder_left.get()),
                 ("right", |s| s.encoder_right.get()),
@@ -230,16 +266,19 @@ pub(crate) const PHYSICS: &[SeriesTable<PhysicsState, f32>] = {
         SeriesTable {
             path: &["physics", "traction_use"],
             unit: Some(unit_of::<Ratio<MaybeNan>>),
+            symbol: "",
             channels: &[("traction_use", |s| s.traction_utilization.get())],
         },
         SeriesTable {
             path: &["physics", "lateral_g"],
             unit: Some(unit_of::<Ratio<MaybeNan>>),
+            symbol: "g",
             channels: &[("lateral_g", |s| s.lateral_g.get())],
         },
         SeriesTable {
             path: &["physics", "slip_angle"],
             unit: Some(unit_of::<Degrees<MaybeNan>>),
+            symbol: "°",
             channels: &[("slip_angle", |s| s.slip_angle.get())],
         },
     ]
@@ -252,6 +291,7 @@ pub(crate) const SENSORS: &[SeriesTable<SensorFrame, i32>] = {
         SeriesTable {
             path: &["sensors", "ranges"],
             unit: Some(unit_of::<Length<Distance>>),
+            symbol: "µm",
             channels: &[
                 ("front", |f| f.ranges.front.get()),
                 ("front_left", |f| f.ranges.front_left.get()),
@@ -263,16 +303,19 @@ pub(crate) const SENSORS: &[SeriesTable<SensorFrame, i32>] = {
         SeriesTable {
             path: &["sensors", "imu", "yaw"],
             unit: Some(unit_of::<Angle>),
+            symbol: "µrad",
             channels: &[("yaw", |f| f.imu.yaw.get())],
         },
         SeriesTable {
             path: &["sensors", "imu", "yaw_rate"],
             unit: Some(unit_of::<YawRate>),
+            symbol: "µrad/s",
             channels: &[("yaw_rate", |f| f.imu.yaw_rate.get())],
         },
         SeriesTable {
             path: &["sensors", "imu", "acceleration"],
             unit: Some(unit_of::<Acceleration>),
+            symbol: "mm/s²",
             channels: &[
                 ("forward", |f| f.imu.accel_long.get()),
                 ("lateral", |f| f.imu.accel_lat.get()),
@@ -281,6 +324,7 @@ pub(crate) const SENSORS: &[SeriesTable<SensorFrame, i32>] = {
         SeriesTable {
             path: &["sensors", "odometry", "travel"],
             unit: Some(unit_of::<Length<PathLength>>),
+            symbol: "µm",
             channels: &[
                 ("left", |f| f.odometry.left.get()),
                 ("right", |f| f.odometry.right.get()),
@@ -289,6 +333,7 @@ pub(crate) const SENSORS: &[SeriesTable<SensorFrame, i32>] = {
         SeriesTable {
             path: &["sensors", "odometry", "velocity"],
             unit: Some(unit_of::<Speed>),
+            symbol: "µm/s",
             channels: &[
                 ("forward", |f| f.odometry.forward_speed.get()),
                 ("lateral", |f| f.odometry.lateral_speed.get()),
@@ -297,6 +342,7 @@ pub(crate) const SENSORS: &[SeriesTable<SensorFrame, i32>] = {
         SeriesTable {
             path: &["sensors", "odometry", "position"],
             unit: Some(unit_of::<Position>),
+            symbol: "µm",
             channels: &[("x", |f| f.odometry.x.raw()), ("y", |f| f.odometry.y.raw())],
         },
     ]
@@ -307,6 +353,7 @@ pub(crate) const SENSOR_FLAGS: &[SeriesTable<SensorFrame, bool>] = &[
     SeriesTable {
         path: &["sensors", "walls"],
         unit: None,
+        symbol: "",
         channels: &[
             ("front", |f| f.walls.front),
             ("front_left", |f| f.walls.front_left),
@@ -318,6 +365,7 @@ pub(crate) const SENSOR_FLAGS: &[SeriesTable<SensorFrame, bool>] = &[
     SeriesTable {
         path: &["sensors", "state"],
         unit: None,
+        symbol: "",
         channels: &[
             ("slipping", |f| f.slipping),
             ("wall_contact", |f| f.wall_contact),
@@ -330,6 +378,7 @@ pub(crate) const SENSOR_FLAGS: &[SeriesTable<SensorFrame, bool>] = &[
 pub(crate) const SENSOR_CELL: &[SeriesTable<SensorFrame, u8>] = &[SeriesTable {
     path: &["sensors", "odometry", "cell"],
     unit: None,
+    symbol: "",
     channels: &[
         ("col", |f| f.odometry.cell.col),
         ("row", |f| f.odometry.cell.row),
@@ -400,26 +449,31 @@ pub(crate) const COMMAND: &[SeriesTable<CommandFields, i32>] = {
         SeriesTable {
             path: &["command", "steer"],
             unit: Some(unit_of::<Angle>),
+            symbol: "µrad",
             channels: &[("steer", |c| c.steer)],
         },
         SeriesTable {
             path: &["command", "speed"],
             unit: Some(unit_of::<Speed>),
+            symbol: "µm/s",
             channels: &[("speed", |c| c.speed)],
         },
         SeriesTable {
             path: &["command", "yaw_rate"],
             unit: Some(unit_of::<YawRate>),
+            symbol: "µrad/s",
             channels: &[("yaw_rate", |c| c.yaw_rate)],
         },
         SeriesTable {
             path: &["command", "wheels"],
             unit: Some(unit_of::<Speed>),
+            symbol: "µm/s",
             channels: &[("left", |c| c.left), ("right", |c| c.right)],
         },
         SeriesTable {
             path: &["command", "accel"],
             unit: Some(unit_of::<Acceleration>),
+            symbol: "mm/s²",
             channels: &[("accel", |c| c.accel)],
         },
     ]
