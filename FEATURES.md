@@ -77,3 +77,11 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - ✅ **CLI-1 mmsim**
   - Headless runs, PNG and SVG renders, CSV and JSON exports, weight and traction sweeps, maze and project tools.
   - Where: `crates/mm-cli/src/main.rs`.
+
+## Documentation (`DOC`)
+
+- 📋 **DOC-1 book**
+  - A Zensical book: getting started, writing a solver in C, C++ or Rust, the contract, the physics model, the tools.
+  - It replaces `docs/slide_deck.md`, `docs/slide_deck.html` and `docs/Micromouse_Simulator_Guide.pptx`;
+    `docs/contract.md` becomes a chapter.
+  - Open: everything; the slide deck and the PowerPoint guide stay as they are until then.
