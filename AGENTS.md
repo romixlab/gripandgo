@@ -25,7 +25,7 @@ gripandgo is a micromouse simulator: rigid-body cornering physics at 1 kHz, a 3D
 
 ```sh
 just test       # cargo nextest + doctests; `just test --changed` for the crates changed against main
-just lint       # fmt --check, clippy -D warnings, spl check
+just lint       # spl check: rustfmt, Clippy (-D warnings), deny, machete, typos, taplo and the rest
 just install    # deploy-profile build of mmsim and mmsim-gui, put on PATH
 ```
 
@@ -33,7 +33,7 @@ just install    # deploy-profile build of mmsim and mmsim-gui, put on PATH
 
 ## Rules
 
-- `spirit_level.toml` sets the lints (`spl check`, run by `just lint`). `spl explain LINT` says why and how to fix a finding. Fix the cause; waive only where the code is right, with a reason.
+- `spirit_level.toml` sets the lints (`spl check`, run by `just lint`); it runs rustfmt and Clippy too, with the workspace lint table. `spl explain LINT` says why and how to fix a finding. Fix the cause; waive only where the code is right, with a reason.
 - Edition 2021 for now, toolchain pinned in `rust-toolchain.toml`. Dependencies come from `[workspace.dependencies]`; every crate has `[lints] workspace = true`.
 - Unsafe code only in `mm-core`'s `plugin` module and the SDK's `export_solver!`: the C ABI of solver plugins. Every unsafe block has a `// SAFETY:` comment.
 - The C header, the C++ wrapper and the Rust SDK are one contract: change them together and bump `MM_ABI_VERSION` when the layout changes.

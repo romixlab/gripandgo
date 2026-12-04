@@ -11,3 +11,49 @@ extends = ["small-workspace", "egui", "ai"]
 [lints.no-sys-crates]
 allow = ["cc", "objc-sys", "pkg-config", "wasm-bindgen-shared"]
 reason = "eframe's windowing stack per platform; AGENTS.md \"Native dependencies\" names each"
+
+# rustfmt and Clippy run inside spl check, so just lint and CI are one command and one report
+[lints.rustfmt-unformatted]
+level = "deny"
+reason = "one formatting for the workspace"
+
+[lints.clippy-build]
+level = "deny"
+reason = "warnings are fixed, not collected"
+args = ["--workspace", "--all-targets"]
+
+[lints.clippy-correctness]
+level = "deny"
+reason = "the workspace lint table turns these on; a finding fails the check as clippy -D warnings did"
+
+[lints.clippy-suspicious]
+level = "deny"
+reason = "the workspace lint table turns these on; a finding fails the check as clippy -D warnings did"
+
+[lints.clippy-style]
+level = "deny"
+reason = "the workspace lint table turns these on; a finding fails the check as clippy -D warnings did"
+
+[lints.clippy-complexity]
+level = "deny"
+reason = "the workspace lint table turns these on; a finding fails the check as clippy -D warnings did"
+
+[lints.clippy-perf]
+level = "deny"
+reason = "the workspace lint table turns these on; a finding fails the check as clippy -D warnings did"
+
+[lints.clippy-pedantic]
+level = "deny"
+reason = "the workspace lint table turns these on; a finding fails the check as clippy -D warnings did"
+
+[lints.clippy-nursery]
+level = "deny"
+reason = "the workspace lint table turns these on; a finding fails the check as clippy -D warnings did"
+
+[lints.clippy-restriction]
+level = "deny"
+reason = "the workspace lint table turns these on; a finding fails the check as clippy -D warnings did"
+
+[lints.clippy-cargo]
+level = "deny"
+reason = "the workspace lint table turns these on; a finding fails the check as clippy -D warnings did"

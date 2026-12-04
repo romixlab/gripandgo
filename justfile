@@ -18,10 +18,8 @@ test-all *args:
     cargo nextest run --workspace --no-tests=pass {{ args }}
     cargo test --workspace --doc
 
-# Formatting, Clippy and spirit_level
+# spirit_level: rustfmt, Clippy and the other checks in one report
 lint:
-    cargo fmt --all --check
-    cargo clippy --workspace --all-targets -- -D warnings
     spl check
 
 # Build mmsim and mmsim-gui (deploy profile) and put them on PATH
