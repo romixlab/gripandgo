@@ -150,10 +150,10 @@ impl Maze {
         };
         set_bit(bits, dir.bit());
 
-        if let Some((nc, nr)) = self.neighbor(col, row, dir) {
-            if let Some(bits) = self.cell_bits_mut(nc, nr) {
-                set_bit(bits, dir.opposite().bit());
-            }
+        if let Some((nc, nr)) = self.neighbor(col, row, dir)
+            && let Some(bits) = self.cell_bits_mut(nc, nr)
+        {
+            set_bit(bits, dir.opposite().bit());
         }
     }
 
@@ -296,10 +296,10 @@ impl Maze {
         while let Some(&(c, r)) = stack.last() {
             let mut candidates = Vec::with_capacity(4);
             for &d in &dirs {
-                if let Some((uc, ur)) = maze.neighbor(c, r, d) {
-                    if !visited[maze.idx(uc, ur)] {
-                        candidates.push((d, uc, ur));
-                    }
+                if let Some((uc, ur)) = maze.neighbor(c, r, d)
+                    && !visited[maze.idx(uc, ur)]
+                {
+                    candidates.push((d, uc, ur));
                 }
             }
             if candidates.is_empty() {
@@ -721,10 +721,10 @@ impl AsciiHeader {
                     if let Ok(val) = v.trim().parse::<f32>() {
                         self.cell_size_m = val;
                     }
-                } else if let Some(v) = part.strip_prefix("wall_thickness_m:") {
-                    if let Ok(val) = v.trim().parse::<f32>() {
-                        self.wall_thickness_m = val;
-                    }
+                } else if let Some(v) = part.strip_prefix("wall_thickness_m:")
+                    && let Ok(val) = v.trim().parse::<f32>()
+                {
+                    self.wall_thickness_m = val;
                 }
             }
         }

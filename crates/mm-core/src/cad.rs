@@ -413,10 +413,10 @@ pub fn parse_stl(bytes: &[u8]) -> Result<Vec<Tri3D>, String> {
     if !ascii.is_empty() {
         return Ok(ascii);
     }
-    if let Some(stl) = &binary {
-        if stl.tri_count.saturating_mul(STL_RECORD_BYTES) <= stl.records.len() {
-            return Ok(parse_binary_stl(stl));
-        }
+    if let Some(stl) = &binary
+        && stl.tri_count.saturating_mul(STL_RECORD_BYTES) <= stl.records.len()
+    {
+        return Ok(parse_binary_stl(stl));
     }
     Err("No triangles found in STL file".to_owned())
 }
@@ -447,16 +447,15 @@ fn parse_ascii_stl(text: &str) -> Vec<Tri3D> {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("vertex") {
             let mut it = rest.split_whitespace();
-            if let (Some(xs), Some(ys), Some(zs)) = (it.next(), it.next(), it.next()) {
-                if let (Ok(x), Ok(y), Ok(z)) =
+            if let (Some(xs), Some(ys), Some(zs)) = (it.next(), it.next(), it.next())
+                && let (Ok(x), Ok(y), Ok(z)) =
                     (xs.parse::<f32>(), ys.parse::<f32>(), zs.parse::<f32>())
-                {
-                    verts.push([x, y, z]);
-                    if let &[v0, v1, v2] = verts.as_slice() {
-                        let normal = compute_normal(v0, v1, v2);
-                        tris.push(Tri3D { v0, v1, v2, normal });
-                        verts.clear();
-                    }
+            {
+                verts.push([x, y, z]);
+                if let &[v0, v1, v2] = verts.as_slice() {
+                    let normal = compute_normal(v0, v1, v2);
+                    tris.push(Tri3D { v0, v1, v2, normal });
+                    verts.clear();
                 }
             }
         }

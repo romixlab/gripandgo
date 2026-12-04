@@ -429,11 +429,11 @@ fn resolve_wall_collisions(state: &mut PhysicsState, cad: &CadModel, maze: &Maze
         let mut deepest_depth = 0.0f32;
 
         for obs in &obstacles {
-            if let Some((mtv, depth)) = convex_poly_vs_aabb_mtv(&world_hull, obs) {
-                if depth > deepest_depth {
-                    deepest_depth = depth;
-                    deepest_mtv = Some(mtv);
-                }
+            if let Some((mtv, depth)) = convex_poly_vs_aabb_mtv(&world_hull, obs)
+                && depth > deepest_depth
+            {
+                deepest_depth = depth;
+                deepest_mtv = Some(mtv);
             }
         }
 

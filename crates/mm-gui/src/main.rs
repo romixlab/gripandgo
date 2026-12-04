@@ -176,10 +176,10 @@ impl MicromouseGuiApp {
             match arg.as_str() {
                 "--paused" => playing = false,
                 "--screenshot-after-sec" => {
-                    if let (Some(sec), Some(path)) = (rest.next(), rest.next()) {
-                        if let Ok(sec) = sec.parse::<f32>() {
-                            auto_screenshot = Some((sec, PathBuf::from(path), false));
-                        }
+                    if let (Some(sec), Some(path)) = (rest.next(), rest.next())
+                        && let Ok(sec) = sec.parse::<f32>()
+                    {
+                        auto_screenshot = Some((sec, PathBuf::from(path), false));
                     }
                 }
                 "--maze" => {
@@ -449,16 +449,14 @@ impl MicromouseGuiApp {
                                 }
                             });
 
-                        if let Some(idx) = picked_maze {
-                            if let Some(p) =
+                        if let Some(idx) = picked_maze
+                            && let Some(p) =
                                 self.maze_presets.get(idx).and_then(|e| e.path.as_deref())
-                            {
-                                if let Ok(m) = Maze::load_from_path(p) {
-                                    self.selected_maze_idx = idx;
-                                    self.maze = m;
-                                    self.rebuild_simulation(false);
-                                }
-                            }
+                            && let Ok(m) = Maze::load_from_path(p)
+                        {
+                            self.selected_maze_idx = idx;
+                            self.maze = m;
+                            self.rebuild_simulation(false);
                         }
 
                         ui.add_space(6.0);
@@ -555,19 +553,17 @@ impl MicromouseGuiApp {
                                 }
                             });
 
-                        if let Some(idx) = picked_robot {
-                            if let Some(p) =
+                        if let Some(idx) = picked_robot
+                            && let Some(p) =
                                 self.robot_presets.get(idx).and_then(|e| e.path.as_deref())
-                            {
-                                if let Ok((prof, cad_m)) = RobotProfile::load_toml(p) {
-                                    self.selected_robot_idx = idx;
-                                    self.kinetic_grip_ratio =
-                                        (prof.mu_kinetic / prof.mu_static.max(0.1)).clamp(0.5, 0.9);
-                                    self.robot = prof;
-                                    self.cad = cad_m;
-                                    self.rebuild_simulation(false);
-                                }
-                            }
+                            && let Ok((prof, cad_m)) = RobotProfile::load_toml(p)
+                        {
+                            self.selected_robot_idx = idx;
+                            self.kinetic_grip_ratio =
+                                (prof.mu_kinetic / prof.mu_static.max(0.1)).clamp(0.5, 0.9);
+                            self.robot = prof;
+                            self.cad = cad_m;
+                            self.rebuild_simulation(false);
                         }
 
                         ui.add_space(5.0);
@@ -1063,30 +1059,30 @@ impl MicromouseGuiApp {
 
         // 3. Interactive Wall Editing (when `Edit Walls` is toggled on)
         let mut pending_toggle: Option<(u32, u32, CardinalDir)> = None;
-        if self.edit_walls_mode {
-            if let Some(hover_pos) = response.hover_pos() {
-                let (wx, wy) = view.screen_to_world(hover_pos);
-                if let Some(WallEdge {
-                    col: c,
-                    row: r,
-                    dir,
-                    p0: edge_p0,
-                    p1: edge_p1,
-                }) = nearest_editable_wall(maze, wx, wy)
-                {
-                    painter.line_segment(
-                        [
-                            view.world_to_screen(edge_p0.0, edge_p0.1),
-                            view.world_to_screen(edge_p1.0, edge_p1.1),
-                        ],
-                        Stroke::new(
-                            (maze.wall_thickness_m * scale * 1.6).max(5.0),
-                            Color32::from_rgba_unmultiplied(251, 191, 36, 190),
-                        ),
-                    );
-                    if response.clicked_by(PointerButton::Primary) {
-                        pending_toggle = Some((c, r, dir));
-                    }
+        if self.edit_walls_mode
+            && let Some(hover_pos) = response.hover_pos()
+        {
+            let (wx, wy) = view.screen_to_world(hover_pos);
+            if let Some(WallEdge {
+                col: c,
+                row: r,
+                dir,
+                p0: edge_p0,
+                p1: edge_p1,
+            }) = nearest_editable_wall(maze, wx, wy)
+            {
+                painter.line_segment(
+                    [
+                        view.world_to_screen(edge_p0.0, edge_p0.1),
+                        view.world_to_screen(edge_p1.0, edge_p1.1),
+                    ],
+                    Stroke::new(
+                        (maze.wall_thickness_m * scale * 1.6).max(5.0),
+                        Color32::from_rgba_unmultiplied(251, 191, 36, 190),
+                    ),
+                );
+                if response.clicked_by(PointerButton::Primary) {
+                    pending_toggle = Some((c, r, dir));
                 }
             }
         }
@@ -1132,10 +1128,10 @@ impl MicromouseGuiApp {
             .open(&mut keep_open)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.button("⬆ Up").clicked() {
-                        if let Some(p) = modal.current_dir.parent() {
-                            modal.current_dir = p.to_path_buf();
-                        }
+                    if ui.button("⬆ Up").clicked()
+                        && let Some(p) = modal.current_dir.parent()
+                    {
+                        modal.current_dir = p.to_path_buf();
                     }
                     ui.label(
                         RichText::new(modal.current_dir.to_string_lossy())
@@ -1407,12 +1403,12 @@ fn draw_trail(
                 let rgba =
                     trail_gradient_rgba((i as f32) / denom, f.speed_mps, f.is_slipping, trail_mode);
                 let col = Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], 235);
-                if let Some((last_p, last_c)) = pts.last_mut() {
-                    if (*last_p - p).length_sq() < 1.0 {
-                        *last_p = p;
-                        *last_c = col;
-                        continue;
-                    }
+                if let Some((last_p, last_c)) = pts.last_mut()
+                    && (*last_p - p).length_sq() < 1.0
+                {
+                    *last_p = p;
+                    *last_c = col;
+                    continue;
                 }
                 pts.push((p, col));
             }
@@ -1907,31 +1903,31 @@ fn discover_algos(root: &Path) -> Vec<NamedEntry> {
     let mut out = Vec::new();
 
     // 1. Auto-discover your private solvers in a sibling `../algorithms/` folder (if present)
-    if let Some(private_dir) = private_algorithms_dir(root) {
-        if let Ok(rd) = fs::read_dir(&private_dir) {
-            let mut dirs: Vec<PathBuf> = rd
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.is_dir()
-                        && !p
-                            .file_name()
-                            .is_none_or(|n| n.to_string_lossy().starts_with('.'))
-                })
-                .collect();
-            dirs.sort();
-            for dir in dirs {
-                if let Some(entry) = find_solver_entry(&dir) {
-                    let dir_name = dir
+    if let Some(private_dir) = private_algorithms_dir(root)
+        && let Ok(rd) = fs::read_dir(&private_dir)
+    {
+        let mut dirs: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_dir()
+                    && !p
                         .file_name()
-                        .expect("only directories with a file name pass the filter")
-                        .to_string_lossy()
-                        .into_owned();
-                    out.push(NamedEntry {
-                        label: format!("{dir_name} (private)"),
-                        path: Some(entry),
-                    });
-                }
+                        .is_none_or(|n| n.to_string_lossy().starts_with('.'))
+            })
+            .collect();
+        dirs.sort();
+        for dir in dirs {
+            if let Some(entry) = find_solver_entry(&dir) {
+                let dir_name = dir
+                    .file_name()
+                    .expect("only directories with a file name pass the filter")
+                    .to_string_lossy()
+                    .into_owned();
+                out.push(NamedEntry {
+                    label: format!("{dir_name} (private)"),
+                    path: Some(entry),
+                });
             }
         }
     }
