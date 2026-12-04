@@ -1,0 +1,556 @@
+//! Records simulation runs at full rate as eventfull runs on `ww_tape`.
+//!
+//! A [`TapeProject`] is one eventfull project file: a single run, or every run of a sweep. [`TapeProject::begin`] starts
+//! the run of a session; the [`RunRecorder`] it returns observes the session
+//! ([`SessionObserver`]) and writes each physics step and each solver tick as it
+//! comes. [`RunRecorder::finish`] closes the run.
+//!
+//! The tracks run on one clock, `sim`: nanoseconds from the run's start, which counts the session's physics steps
+//! exactly. Their identities depend on their names alone, so every run of a project holds the same tracks:
+//!
+//! | Tracks | Kind | What |
+//! |---|---|---|
+//! | `physics.*` | series at the physics rate | position, heading, velocity, yaw rate, acceleration, wheel travel, traction use, lateral g, slip angle: f32 in SI units |
+//! | `sensors.*` | series at the step period | the sensor frame as the solver got it: ranges, walls, IMU, odometry, cell, state flags |
+//! | `command.*` | series at the step period | the solver's command: steer, speed, yaw rate, wheel speeds, acceleration; 0 where the drive mode has none |
+//! | `solver.phase`, `solver.status`, `drive.mode` | state | the solver's phase, its status line, the command's drive mode |
+//! | `events.slipping`, `events.wall_contact` | spans | the tyres slide ([`FLAG_SLIPPING`], a warning); the chassis touches a wall ([`FLAG_WALL_CONTACT`], an error) |
+//! | `maze.cell`, `maze.goal`, `run.done` | instants | a cell entered, the first goal arrival, the end of the run |
+//! | `run.maze`, `run.robot`, `run.summary` | state, instant | the maze, the robot profile and the run summary as JSON |
+//!
+//! The run's record holds the solver contract's `Config` of the run, so the runs of a sweep have ids of their own.
+//! Writes are deterministic: the same run gives the same bytes.
+
+mod error;
+mod tracks;
+
+use std::path::Path;
+
+use eventfull_core::{ProducerOwned, RunId, RunRecordOwned, TypedItemOwned};
+use eventfull_store::{
+    CloseAs, EventsWriter, RunOptions, SeriesChain, SeriesWriter, Store, StoreOptions, StoreWriter,
+};
+use eventfull_time::{Clock, ClockKey, ClockOrigin, Rate, Tick};
+use mm_api::{Cell, Phase, SensorFrame};
+use mm_core::observe::{PhysicsStep, SessionObserver, SolverTick};
+use mm_core::physics::PhysicsState;
+use mm_core::sim::SimulationSession;
+use tracks::{CommandFields, Payload, Scalar, SeriesTable, Shape};
+use ww_api::prelude::SerializeShrinkWrapOwned;
+use ww_tape::{Magnitude, Ratio64, Segment};
+
+pub use error::TapeError;
+pub use tracks::{API_ROOT, FLAG_SLIPPING, FLAG_WALL_CONTACT};
+
+/// Ticks of the `sim` clock per second: nanoseconds.
+const TICKS_PER_S: u64 = 1_000_000_000;
+
+/// Values a series buffers before it hands them to its writer.
+const BUFFER_VALUES: usize = 4096;
+
+/// The name of the run's producer in its record.
+const PRODUCER: &str = "mmsim";
+
+/// An eventfull project file holding recorded runs.
+#[derive(Debug)]
+pub struct TapeProject {
+    store: Store,
+}
+
+impl TapeProject {
+    /// A new project file at `path`, with its stream folder beside it; refused when `path` is there already.
+    pub fn create(path: &Path) -> Result<Self, TapeError> {
+        if path.exists() {
+            return Err(TapeError::Exists(path.to_owned()));
+        }
+        Ok(Self {
+            store: Store::open(path, StoreOptions::deterministic())?,
+        })
+    }
+
+    /// Start recording the run of `session`, which has not stepped yet.
+    pub fn begin(&self, session: &SimulationSession) -> Result<RunRecorder, TapeError> {
+        RunRecorder::begin(&self.store, session)
+    }
+
+    /// The store the project is open in, to read its runs.
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
+    /// Close the project file.
+    pub fn close(self) -> Result<(), TapeError> {
+        Ok(self.store.close()?)
+    }
+}
+
+/// One series track's writer and the values it holds back.
+struct Buffered<T> {
+    writer: SeriesWriter,
+    values: Vec<T>,
+}
+
+/// The series tracks of one table, read from a source `S`.
+struct SeriesSet<S: 'static, T: Scalar> {
+    tables: &'static [SeriesTable<S, T>],
+    tracks: Vec<Buffered<T>>,
+}
+
+impl<S: 'static, T: Scalar> SeriesSet<S, T> {
+    /// The tracks of `tables` added to `run`, a sample every `period` ticks from tick 0.
+    fn add(
+        run: &mut Tracks<'_>,
+        tables: &'static [SeriesTable<S, T>],
+        period: Ratio64,
+    ) -> Result<Self, TapeError> {
+        let mut tracks = Vec::with_capacity(tables.len());
+        for table in tables {
+            let channels = u32::try_from(table.channels.len()).expect("a table has a few channels");
+            let def = tracks::series_def::<T>(
+                (run.next_number(), run.clock),
+                table.path,
+                channels,
+                (period, table.unit.map(|unit| unit())),
+            );
+            let writer = run
+                .writer
+                .add_series_track(&def, Tick(0), None, SeriesChain::Shared)?;
+            tracks.push(Buffered {
+                writer,
+                values: Vec::with_capacity(BUFFER_VALUES + 8),
+            });
+        }
+        Ok(Self { tables, tracks })
+    }
+
+    /// One sample of each track, read from `source`.
+    fn push(&mut self, source: &S) -> Result<(), TapeError> {
+        for (table, track) in self.tables.iter().zip(&mut self.tracks) {
+            track
+                .values
+                .extend(table.channels.iter().map(|(_, get)| get(source)));
+            if track.values.len() >= BUFFER_VALUES {
+                track.writer.push_samples(&track.values)?;
+                track.values.clear();
+            }
+        }
+        Ok(())
+    }
+
+    /// Hand every value held back to the writers.
+    fn flush(&mut self) -> Result<(), TapeError> {
+        for track in &mut self.tracks {
+            if !track.values.is_empty() {
+                track.writer.push_samples(&track.values)?;
+                track.values.clear();
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The run's writer while its tracks are added: its clock and the last track number given.
+struct Tracks<'a> {
+    writer: &'a mut StoreWriter,
+    clock: u32,
+    number: u32,
+}
+
+impl Tracks<'_> {
+    fn next_number(&mut self) -> u32 {
+        self.number += 1;
+        self.number
+    }
+
+    fn events(
+        &mut self,
+        path: &[&str],
+        payload: Payload,
+        shape: Shape,
+    ) -> Result<EventsWriter, TapeError> {
+        let def = tracks::events_def((self.next_number(), self.clock), path, payload, shape);
+        Ok(self.writer.add_events_track(&def)?)
+    }
+}
+
+/// The run's events tracks.
+struct Events {
+    maze: EventsWriter,
+    robot: EventsWriter,
+    summary: EventsWriter,
+    done: EventsWriter,
+    phase: EventsWriter,
+    status: EventsWriter,
+    mode: EventsWriter,
+    cell: EventsWriter,
+    goal: EventsWriter,
+    slipping: EventsWriter,
+    wall_contact: EventsWriter,
+}
+
+impl Events {
+    fn add(run: &mut Tracks<'_>) -> Result<Self, TapeError> {
+        let (json, text, cell) = (Payload::Json, Payload::Text, Payload::Contract("Cell"));
+        let spans = (Payload::Empty, Shape::FlaggedSpans);
+        Ok(Self {
+            maze: run.events(&["run", "maze"], json("maze"), Shape::State)?,
+            robot: run.events(&["run", "robot"], json("robot"), Shape::State)?,
+            summary: run.events(&["run", "summary"], json("summary"), Shape::Instants)?,
+            done: run.events(&["run", "done"], text, Shape::Instants)?,
+            phase: run.events(
+                &["solver", "phase"],
+                Payload::Contract("Phase"),
+                Shape::State,
+            )?,
+            status: run.events(&["solver", "status"], text, Shape::State)?,
+            mode: run.events(&["drive", "mode"], text, Shape::State)?,
+            cell: run.events(&["maze", "cell"], cell, Shape::Instants)?,
+            goal: run.events(&["maze", "goal"], cell, Shape::Instants)?,
+            slipping: run.events(&["events", "slipping"], spans.0, spans.1)?,
+            wall_contact: run.events(&["events", "wall_contact"], spans.0, spans.1)?,
+        })
+    }
+}
+
+/// What the recorder last wrote to the tracks that change only now and then.
+#[derive(Debug, Default)]
+struct Last {
+    /// The physics steps recorded.
+    step: u64,
+    phase: Option<Phase>,
+    status: Option<String>,
+    mode: Option<&'static str>,
+    cell: (u32, u32),
+    /// Where the open slipping span starts.
+    slipping: Option<Tick>,
+    /// Where the open wall contact span starts.
+    wall_contact: Option<Tick>,
+}
+
+/// The recorder of one run: a [`SessionObserver`] that writes what the session reports.
+///
+/// A write that fails stops the recording; [`finish`](Self::finish) says why.
+pub struct RunRecorder {
+    writer: StoreWriter,
+    /// The physics rate, whole steps a second.
+    physics_hz: u64,
+    /// Physics steps from one solver tick to the next.
+    sensor_every: u64,
+    physics: SeriesSet<PhysicsState, f32>,
+    sensors: SeriesSet<SensorFrame, i32>,
+    sensor_flags: SeriesSet<SensorFrame, bool>,
+    sensor_cell: SeriesSet<SensorFrame, u8>,
+    command: SeriesSet<CommandFields, i32>,
+    events: Events,
+    last: Last,
+    failed: Option<TapeError>,
+}
+
+impl RunRecorder {
+    fn begin(store: &Store, session: &SimulationSession) -> Result<Self, TapeError> {
+        if session.physics_steps() != 0 {
+            return Err(TapeError::Started(session.physics_steps()));
+        }
+        let rate = session.settings.physics_rate_hz();
+        if rate.fract() != 0.0 {
+            return Err(TapeError::PhysicsRate(rate));
+        }
+        let physics_hz = rate as u64;
+        let sensor_every = u64::from(session.settings.sensor_every_steps());
+        let step_period = period(physics_hz, 1)?;
+        let tick_period = period(physics_hz, sensor_every)?;
+
+        let mut writer = store.begin_run(&run_record(session)?, RunOptions::deterministic())?;
+        let clock = writer.add_clock(&sim_clock()?)?;
+        let mut run = Tracks {
+            writer: &mut writer,
+            clock,
+            number: 0,
+        };
+        let physics = SeriesSet::add(&mut run, tracks::PHYSICS, step_period)?;
+        let sensors = SeriesSet::add(&mut run, tracks::SENSORS, tick_period)?;
+        let sensor_flags = SeriesSet::add(&mut run, tracks::SENSOR_FLAGS, tick_period)?;
+        let sensor_cell = SeriesSet::add(&mut run, tracks::SENSOR_CELL, tick_period)?;
+        let command = SeriesSet::add(&mut run, tracks::COMMAND, tick_period)?;
+        let events = Events::add(&mut run)?;
+        let mut recorder = Self {
+            writer,
+            physics_hz,
+            sensor_every,
+            physics,
+            sensors,
+            sensor_flags,
+            sensor_cell,
+            command,
+            events,
+            last: Last::default(),
+            failed: None,
+        };
+        recorder.start(session)?;
+        Ok(recorder)
+    }
+
+    /// The run's setup and the robot at tick 0.
+    fn start(&mut self, session: &SimulationSession) -> Result<(), TapeError> {
+        let zero = Tick(0);
+        let maze = serde_json::to_vec(&session.maze)?;
+        self.events.maze.push(zero, zero, 0, &maze)?;
+        let robot = serde_json::to_vec(&session.robot)?;
+        self.events.robot.push(zero, zero, 0, &robot)?;
+        self.physics.push(&session.state)?;
+        let cell = session
+            .maze
+            .world_to_cell(session.state.x.raw(), session.state.y.raw());
+        self.events.cell.push(zero, zero, 0, &cell_bytes(cell)?)?;
+        self.last.cell = cell;
+        Ok(())
+    }
+
+    /// The tick of the end of physics step `step`.
+    fn tick_of(&self, step: u64) -> Tick {
+        let ns = u128::from(step) * u128::from(TICKS_PER_S) / u128::from(self.physics_hz);
+        // i64::MAX ns is 292 years of simulated time
+        Tick(i64::try_from(ns).unwrap_or(i64::MAX))
+    }
+
+    fn tick(&mut self, t: &SolverTick<'_>) -> Result<(), TapeError> {
+        if t.step != t.tick * self.sensor_every {
+            return Err(TapeError::OffGrid {
+                tick: t.tick,
+                step: t.step,
+            });
+        }
+        self.sensors.push(t.frame)?;
+        self.sensor_flags.push(t.frame)?;
+        self.sensor_cell.push(t.frame)?;
+        self.command.push(&CommandFields::of(&t.reply.command))?;
+        let at = self.tick_of(t.step);
+        if self.last.phase != Some(t.phase) {
+            let phase = t.phase.to_ww_bytes_owned()?;
+            self.events.phase.push(at, at, 0, &phase)?;
+            self.last.phase = Some(t.phase);
+        }
+        if self.last.status.as_deref() != Some(t.reply.status.as_str()) {
+            let status = t.reply.status.as_bytes();
+            self.events.status.push(at, at, 0, status)?;
+            self.last.status = Some(t.reply.status.clone());
+        }
+        let mode = tracks::drive_mode(&t.reply.command);
+        if self.last.mode != Some(mode) {
+            self.events.mode.push(at, at, 0, mode.as_bytes())?;
+            self.last.mode = Some(mode);
+        }
+        Ok(())
+    }
+
+    fn step(&mut self, s: &PhysicsStep<'_>) -> Result<(), TapeError> {
+        self.physics.push(s.state)?;
+        let at = self.tick_of(s.step);
+        if s.cell != self.last.cell {
+            self.events.cell.push(at, at, 0, &cell_bytes(s.cell)?)?;
+            self.last.cell = s.cell;
+        }
+        if s.goal_reached {
+            self.events.goal.push(at, at, 0, &cell_bytes(s.cell)?)?;
+        }
+        let slipping = (s.state.is_slipping, at);
+        span(
+            &mut self.events.slipping,
+            &mut self.last.slipping,
+            slipping,
+            FLAG_SLIPPING,
+        )?;
+        let contact = (s.state.wall_contact, at);
+        span(
+            &mut self.events.wall_contact,
+            &mut self.last.wall_contact,
+            contact,
+            FLAG_WALL_CONTACT,
+        )?;
+        self.last.step = s.step;
+        Ok(())
+    }
+
+    /// Close the run: the open spans end, the end of the run and its summary go in, the tracks are sealed. Its id.
+    ///
+    /// # Errors
+    ///
+    /// A write failed during the run or now: the run is closed as aborted, with what it holds.
+    pub fn finish(mut self, session: &SimulationSession) -> Result<RunId, TapeError> {
+        let ended = match self.failed.take() {
+            Some(e) => Err(e),
+            None => self.end(session),
+        };
+        match ended {
+            Ok(()) => self.close(CloseAs::Closed),
+            Err(e) => {
+                self.close(CloseAs::Aborted {
+                    why: &e.to_string(),
+                })?;
+                Err(e)
+            }
+        }
+    }
+
+    /// Close the run of a session that failed, for `why`, as aborted with what it holds. Its id.
+    ///
+    /// # Errors
+    ///
+    /// A write failed during the run or now.
+    pub fn abort(mut self, why: &str) -> Result<RunId, TapeError> {
+        let flushed = match self.failed.take() {
+            Some(e) => Err(e),
+            None => self.flush(),
+        };
+        let id = self.close(CloseAs::Aborted { why })?;
+        flushed.map(|()| id)
+    }
+
+    /// Close the run as `how` says, every track's handle given back first.
+    fn close(self, how: CloseAs<'_>) -> Result<RunId, TapeError> {
+        let Self {
+            mut writer,
+            physics,
+            sensors,
+            sensor_flags,
+            sensor_cell,
+            command,
+            events,
+            ..
+        } = self;
+        drop((physics, sensors, sensor_flags, sensor_cell, command, events));
+        Ok(writer.close(how)?.id)
+    }
+
+    /// Hand every series value held back to the writers.
+    fn flush(&mut self) -> Result<(), TapeError> {
+        self.physics.flush()?;
+        self.sensors.flush()?;
+        self.sensor_flags.flush()?;
+        self.sensor_cell.flush()?;
+        self.command.flush()
+    }
+
+    /// The end of the run at the last step recorded.
+    fn end(&mut self, session: &SimulationSession) -> Result<(), TapeError> {
+        let at = self.tick_of(self.last.step);
+        let off = (false, at);
+        span(
+            &mut self.events.slipping,
+            &mut self.last.slipping,
+            off,
+            FLAG_SLIPPING,
+        )?;
+        span(
+            &mut self.events.wall_contact,
+            &mut self.last.wall_contact,
+            off,
+            FLAG_WALL_CONTACT,
+        )?;
+        let why = if session.solver_completed {
+            "the solver stopped"
+        } else if session.is_finished() {
+            "the time limit"
+        } else {
+            "stopped before its end"
+        };
+        self.events.done.push(at, at, 0, why.as_bytes())?;
+        let summary = serde_json::to_vec(&session.summary())?;
+        self.events.summary.push(at, at, 0, &summary)?;
+        self.flush()
+    }
+
+    /// Run `write` unless a write failed before; keep its failure.
+    fn record(&mut self, write: impl FnOnce(&mut Self) -> Result<(), TapeError>) {
+        if self.failed.is_none()
+            && let Err(e) = write(self)
+        {
+            self.failed = Some(e);
+        }
+    }
+}
+
+impl SessionObserver for RunRecorder {
+    fn solver_tick(&mut self, tick: &SolverTick<'_>) {
+        self.record(|r| r.tick(tick));
+    }
+
+    fn physics_step(&mut self, step: &PhysicsStep<'_>) {
+        self.record(|r| r.step(step));
+    }
+}
+
+/// Open a span at `at` when `on` turns true; push it, with `flags`, when `on` turns false.
+fn span(
+    track: &mut EventsWriter,
+    open: &mut Option<Tick>,
+    (on, at): (bool, Tick),
+    flags: u32,
+) -> Result<(), TapeError> {
+    match (on, *open) {
+        (true, None) => *open = Some(at),
+        (false, Some(start)) => {
+            track.push(start, at, flags, &[])?;
+            *open = None;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// `cell` as the contract's [`Cell`], encoded.
+fn cell_bytes((col, row): (u32, u32)) -> Result<Vec<u8>, TapeError> {
+    let (Ok(c), Ok(r)) = (u8::try_from(col), u8::try_from(row)) else {
+        return Err(TapeError::Cell((col, row)));
+    };
+    Ok(Cell { col: c, row: r }.to_ww_bytes_owned()?)
+}
+
+/// Ticks of the `sim` clock from one sample to the next of a series every `steps` physics steps at `physics_hz`.
+fn period(physics_hz: u64, steps: u64) -> Result<Ratio64, TapeError> {
+    TICKS_PER_S
+        .checked_mul(steps)
+        .and_then(|ns| Ratio64::new(ns, physics_hz))
+        .ok_or(TapeError::Period { physics_hz, steps })
+}
+
+/// The `sim` clock: nanoseconds from the run's start, the same clock in every run.
+fn sim_clock() -> Result<Clock, TapeError> {
+    let root = ww_tape::api_root_id(API_ROOT);
+    let key = ww_tape::clock_key(root, &[Segment::Name("sim")], 0);
+    let rate = Rate::new(Magnitude::pow10(9));
+    Ok(Clock::with_tick_resolution(
+        ClockKey(key.get()),
+        ClockOrigin::RunStart,
+        rate,
+        "sim".to_owned(),
+    )?)
+}
+
+/// The run's record: the producer and the solver contract's `Config` of the run.
+fn run_record(session: &SimulationSession) -> Result<RunRecordOwned, TapeError> {
+    let config = mm_core::contract::config(
+        &session.maze,
+        &session.robot,
+        &session.cad,
+        &session.settings,
+    )?;
+    Ok(RunRecordOwned {
+        producer: ProducerOwned {
+            id: PRODUCER.to_owned(),
+            version: tracks::workspace_version("mm-tape"),
+            git_sha: String::new(),
+        },
+        settings: Some(TypedItemOwned {
+            ty: tracks::contract_type("Config"),
+            value: config.to_ww_bytes_owned()?,
+        }),
+        inputs: Vec::new(),
+        covers: None,
+        application: None,
+        aliases: Vec::new(),
+    })
+}
+
+#[cfg(test)]
+mod tests;

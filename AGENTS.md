@@ -21,6 +21,7 @@ gripandgo is a micromouse simulator: rigid-body cornering physics at 1 kHz, a 3D
 | `crates/mm-solver-host/` | `mm-solver-host` | Loads a C or C++ solver library and serves it; the `solver-host` subcommand of both binaries |
 | `crates/mm-launch/` | `mm-launch` | Builds a solver from source, starts its process, connects over a local socket |
 | `crates/mm-cli/` | `mm-cli` | `mmsim`: headless runs, renders, sweeps, maze and project tools |
+| `crates/mm-tape/` | `mm-tape` | Records a session at full rate as an eventfull run on ww_tape: `TapeProject`, `RunRecorder` |
 | `crates/mm-gui/` | `mm-gui` | `mmsim-gui`: the eframe app |
 | `examples/rust_template/` | `rust-sdk-template` | Starter for a Rust solver binary; `examples/c_template`, `cpp_template` for C and C++ |
 
@@ -43,10 +44,14 @@ just install    # deploy-profile build of mmsim and mmsim-gui, put on PATH
 - Units last in names of plain numbers (C fields, Rust `f32` without a unit type): `front_um`, `speed_mps`. Values with an exact_units or ww_si type carry no suffix: the type names the unit.
 - Commits: `type(scope): change`, imperative, 60 characters at most, a `Tested:` line in the body.
 
+## Private dependencies
+
+`mm-tape` takes eventfull (`eventfull_core`, `eventfull_store`, `eventfull_time`) from its private repository over ssh. `.cargo/config.toml` makes cargo fetch git through the command line, so the machine's ssh key is used; CI loads a deploy key from the `EVENTFULL_DEPLOY_KEY` secret.
+
 ## Native dependencies
 
 `spl`'s `no-sys-crates` allow list names the C build steps that stay, each with its reason:
 
-- `cc`, `pkg-config`: eframe's windowing and wgpu stack (winit, x11 and wayland bindings) on Linux.
+- `cc`, `pkg-config`: eframe's windowing and wgpu stack (winit, x11 and wayland bindings) on Linux. `cc` is also a build dependency of `blake3` in `mm-tape`, which takes it with the `pure` feature and compiles no C.
 - `objc-sys`: eframe on macOS, never built on Linux.
 - `wasm-bindgen-shared`: eframe's web target, never built natively.

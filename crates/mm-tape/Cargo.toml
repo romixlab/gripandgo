@@ -1,0 +1,28 @@
+[package]
+name = "mm-tape"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+description = "Records simulation runs at full rate as eventfull runs on ww_tape: series, state, span and instant tracks"
+
+[dependencies]
+mm-core.workspace = true
+mm_api = { workspace = true, features = ["std"] }
+# the contract types' shrink_wrap encoding and the version type of their references
+ww_api = { workspace = true, features = ["std"] }
+eventfull_core = { workspace = true, features = ["std"] }
+eventfull_store.workspace = true
+eventfull_time = { workspace = true, features = ["std"] }
+ww_tape = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+# a solver of the tests' own, served in process
+micromouse-sdk.workspace = true
+
+[lints]
+workspace = true

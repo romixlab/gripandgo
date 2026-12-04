@@ -229,6 +229,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake3"
+version = "1.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6"
+dependencies = [
+ "arrayvec",
+ "cc",
+ "cfg-if",
+ "constant_time_eq",
+ "cpufeatures",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -485,6 +498,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973"
 dependencies = [
  "crossbeam-utils",
+]
+
+[[package]]
+name = "constant_time_eq"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7"
+dependencies = [
+ "rustversion",
 ]
 
 [[package]]
@@ -1046,6 +1068,47 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1a05365e3b1c6d1650318537c7460c6923f1abdd272ad6842baa2b509957a06"
 dependencies = [
  "num-traits",
+]
+
+[[package]]
+name = "eventfull_core"
+version = "0.57.1"
+source = "git+ssh://git@github.com/vhrdtech/eventfull.git#9e983830758a06de64776dd3fe8a33f8c49a13c5"
+dependencies = [
+ "eventfull_time",
+ "exact_units",
+ "shrink_wrap",
+ "ww_api",
+ "ww_tape",
+ "ww_version",
+]
+
+[[package]]
+name = "eventfull_store"
+version = "0.57.1"
+source = "git+ssh://git@github.com/vhrdtech/eventfull.git#9e983830758a06de64776dd3fe8a33f8c49a13c5"
+dependencies = [
+ "blake3",
+ "eventfull_core",
+ "eventfull_time",
+ "exact_units",
+ "sha2",
+ "shrink_wrap",
+ "ww_tape",
+ "ww_tape_codecs",
+ "ww_tape_fs",
+ "ww_tape_mux",
+ "ww_tape_summary",
+ "yoke",
+]
+
+[[package]]
+name = "eventfull_time"
+version = "0.57.1"
+source = "git+ssh://git@github.com/vhrdtech/eventfull.git#9e983830758a06de64776dd3fe8a33f8c49a13c5"
+dependencies = [
+ "exact_units",
+ "shrink_wrap",
 ]
 
 [[package]]
@@ -1832,6 +1895,21 @@ dependencies = [
  "micromouse-sdk",
  "mm_api",
  "shrink_wrap_c",
+]
+
+[[package]]
+name = "mm-tape"
+version = "0.1.0"
+dependencies = [
+ "eventfull_core",
+ "eventfull_store",
+ "eventfull_time",
+ "micromouse-sdk",
+ "mm-core",
+ "mm_api",
+ "serde_json",
+ "ww_api",
+ "ww_tape",
 ]
 
 [[package]]
@@ -3123,6 +3201,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "synstructure"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "901704edd0dfe137f1987838ee4f259e4e063c31371bdb423f7ae38ec6f77f02"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -4571,6 +4660,63 @@ dependencies = [
 ]
 
 [[package]]
+name = "ww_tape"
+version = "0.19.1"
+source = "git+https://github.com/vhrdtech/ww_tape#961205c268727bde93ba4138c9f4d0cefa1370ee"
+dependencies = [
+ "blake3",
+ "exact_units",
+ "lz4_flex",
+ "shrink_wrap",
+ "ww_tape_codecs",
+ "ww_version",
+]
+
+[[package]]
+name = "ww_tape_codecs"
+version = "0.19.1"
+source = "git+https://github.com/vhrdtech/ww_tape#961205c268727bde93ba4138c9f4d0cefa1370ee"
+dependencies = [
+ "crc",
+ "lz4_flex",
+]
+
+[[package]]
+name = "ww_tape_fs"
+version = "0.19.1"
+source = "git+https://github.com/vhrdtech/ww_tape#961205c268727bde93ba4138c9f4d0cefa1370ee"
+dependencies = [
+ "libc",
+ "rustix 1.1.6",
+ "shrink_wrap",
+ "windows-sys 0.61.2",
+ "ww_tape",
+ "ww_tape_codecs",
+ "ww_tape_mux",
+]
+
+[[package]]
+name = "ww_tape_mux"
+version = "0.19.1"
+source = "git+https://github.com/vhrdtech/ww_tape#961205c268727bde93ba4138c9f4d0cefa1370ee"
+dependencies = [
+ "exact_units",
+ "shrink_wrap",
+ "ww_tape",
+ "ww_tape_summary",
+]
+
+[[package]]
+name = "ww_tape_summary"
+version = "0.19.1"
+source = "git+https://github.com/vhrdtech/ww_tape#961205c268727bde93ba4138c9f4d0cefa1370ee"
+dependencies = [
+ "exact_units",
+ "ww_tape",
+ "ww_tape_codecs",
+]
+
+[[package]]
 name = "ww_trace_context"
 version = "0.1.0"
 source = "git+https://github.com/vhrdtech/wire_weaver#0a8a550c6ee920eff02b7e062eb5e1bcd9a97207"
@@ -4653,6 +4799,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
+name = "yoke"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "417ef3fcf6c300b7dbd25c85531a746931c02ad536f3cf4786ed1e88223340b3"
+dependencies = [
+ "stable_deref_trait",
+ "yoke-derive",
+ "zerofrom",
+]
+
+[[package]]
+name = "yoke-derive"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec8ebde2db3681e8c9980cc27822030e68752690ddfa9473e739aeb4dbde6d71"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+ "synstructure",
+]
+
+[[package]]
 name = "zerocopy"
 version = "0.8.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4670,6 +4839,27 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "zerofrom"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ec05a11813ea801ff6d75110ad09cd0824ddba17dfe17128ea0d5f68e6c5272"
+dependencies = [
+ "zerofrom-derive",
+]
+
+[[package]]
+name = "zerofrom-derive"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f75b4683f6c7f45248d4d64056a24298c6281e0993356d7d1b4a1a962ef10d4a"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+ "synstructure",
 ]
 
 [[package]]

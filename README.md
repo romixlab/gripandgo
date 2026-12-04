@@ -48,6 +48,7 @@ simulation/
 │   ├── mm-core/                # CAD, maze, raycast sensors, cornering physics, solver client & 2D renderer
 │   ├── mm-launch/              # Builds a solver and starts its process
 │   ├── mm-solver-host/         # Runs a C or C++ solver library in its own process
+│   ├── mm-tape/                # Records runs at full rate as eventfull projects (`--record`)
 │   ├── mm-cli/                 # `mmsim` command-line tool
 │   └── mm-gui/                 # `mmsim-gui` Linux desktop application (eframe/egui)
 ├── examples/                   # Minimal solver templates (not solvers)
@@ -76,6 +77,8 @@ cargo build --release
 ```
 
 Binaries are placed in `target/release/mmsim-gui` and `target/release/mmsim`.
+
+Building needs read access to the eventfull repository (`github.com/vhrdtech/eventfull`), which is private. Cargo fetches it over ssh with your ssh key: `.cargo/config.toml` sets `git-fetch-with-cli`, so `git` and your ssh agent do the fetch.
 
 ### 2. Launch the Desktop GUI
 

@@ -6,6 +6,7 @@ members = [
   "crates/mm-core",
   "crates/mm-solver-host",
   "crates/mm-launch",
+  "crates/mm-tape",
   "crates/mm-cli",
   "crates/mm-gui",
   "examples/rust_template",
@@ -54,6 +55,13 @@ shrink_wrap_c = { git = "https://github.com/vhrdtech/wire_weaver", default-featu
 tokio = { version = "1", default-features = false }
 mm_api = { path = "crates/mm_api" }
 mm-core = { path = "crates/mm-core" }
+# eventfull's writer side, a private repo by ssh, pinned by Cargo.lock (`cargo update -p eventfull_store` moves it):
+# runs, tracks and the project file on ww_tape
+eventfull_core = { git = "ssh://git@github.com/vhrdtech/eventfull.git", default-features = false }
+eventfull_store = { git = "ssh://git@github.com/vhrdtech/eventfull.git", default-features = false }
+eventfull_time = { git = "ssh://git@github.com/vhrdtech/eventfull.git", default-features = false }
+# ww_tape's track definitions, as eventfull_store takes them
+ww_tape = { git = "https://github.com/vhrdtech/ww_tape", default-features = false }
 
 [workspace.lints.rust]
 # Unsafe code only where a crate says why: mm-core, micromouse-sdk and rust-sdk-template cross the C ABI of solver plugins
