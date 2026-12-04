@@ -5,6 +5,7 @@ mod canvas;
 mod panels;
 mod picker;
 mod presets;
+mod recording;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -12,6 +13,8 @@ mod tests;
 use app::MicromouseGuiApp;
 use eframe::egui;
 use mm_solver_host::Invocation;
+use recording::{Recording, RecordingError};
+use std::path::Path;
 
 /// Why the app ended with an error.
 #[derive(Debug)]
@@ -20,6 +23,10 @@ enum MainError {
     Gui(eframe::Error),
     /// The solver host subcommand failed.
     Host(mm_solver_host::HostError),
+    /// The tape the runs are recorded to could not be made.
+    Record(RecordingError),
+    /// An option without the value it takes.
+    Usage(&'static str),
 }
 
 impl std::fmt::Display for MainError {
@@ -27,6 +34,8 @@ impl std::fmt::Display for MainError {
         match self {
             Self::Gui(e) => write!(f, "{e}"),
             Self::Host(e) => write!(f, "{e}"),
+            Self::Record(_) => f.write_str("cannot record the runs"),
+            Self::Usage(option) => write!(f, "{option} takes a value"),
         }
     }
 }
@@ -36,6 +45,8 @@ impl std::error::Error for MainError {
         match self {
             Self::Gui(e) => Some(e),
             Self::Host(e) => std::error::Error::source(e),
+            Self::Record(e) => Some(e),
+            Self::Usage(_) => None,
         }
     }
 }
@@ -52,9 +63,17 @@ fn main() -> Result<(), MainError> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("mmsim-gui — Micromouse Physics & Maze-Solving Desktop Simulator");
-        println!("Usage: mmsim-gui [--maze <file>] [--algo <file>] [--cad <file>] [--paused]");
+        println!(
+            "Usage: mmsim-gui [--maze <file>] [--algo <file>] [--cad <file>] [--record <file.wwt>] [--paused]"
+        );
+        println!();
+        println!(
+            "Every run is recorded to an eventfull project: a temporary one removed at exit, or the new"
+        );
+        println!("project at --record's path, kept.");
         return Ok(());
     }
+    let recording = recording_of(&args)?;
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -67,7 +86,16 @@ fn main() -> Result<(), MainError> {
     eframe::run_native(
         "Micromouse Physics Simulator",
         options,
-        Box::new(move |cc| Ok(Box::new(MicromouseGuiApp::new(cc, &args)))),
+        Box::new(move |cc| Ok(Box::new(MicromouseGuiApp::new(cc, &args, recording)))),
     )
     .map_err(MainError::Gui)
+}
+
+/// The tape to record the runs to: a new project at `--record`'s path, else a temporary one.
+fn recording_of(args: &[String]) -> Result<Recording, MainError> {
+    let Some(at) = args.iter().position(|a| a == "--record") else {
+        return Recording::temporary().map_err(MainError::Record);
+    };
+    let path = args.get(at + 1).ok_or(MainError::Usage("--record"))?;
+    Recording::at(Path::new(path)).map_err(MainError::Record)
 }

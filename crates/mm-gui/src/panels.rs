@@ -8,7 +8,7 @@ use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
 use mm_core::quantity::of_number;
 use mm_core::render2d::{RenderOptions, render_run_png};
-use mm_core::sim::{FrameSnapshot, SimulationSession, TrailColorMode};
+use mm_core::sim::{FrameSnapshot, TrailColorMode};
 use std::path::Path;
 
 /// The playback speeds the bar offers, with their labels.
@@ -92,7 +92,7 @@ impl MicromouseGuiApp {
                 .position(|f| f.time_s >= target_t);
         } else if !self.session.is_finished() {
             let sim_dt = (raw_dt * self.playback_speed).min(0.25);
-            self.advance(|session| session.advance_by(sim_dt));
+            self.advance(sim_dt);
         } else {
             self.playing = false;
         }
@@ -580,7 +580,7 @@ impl MicromouseGuiApp {
                 }
                 _ => {
                     self.scrub_frame = None;
-                    self.advance(SimulationSession::step_one_sensor_tick);
+                    self.advance(self.session.settings.sensor_period_s());
                 }
             }
         }

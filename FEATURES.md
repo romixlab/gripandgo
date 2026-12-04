@@ -104,9 +104,13 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - `mmsim-gui` builds and starts the selected solver when a run starts.
   - Bug: the build (gcc, g++ or cargo) and the process start run on the UI thread, so the window freezes until they
     finish (`crates/mm-gui/src/main.rs` `start_session`).
-- 📋 **GUI-3 eventfull-timeline**
+- 🚧 **GUI-3 eventfull-timeline**
   - eventfull's timeline beside the maze view, its cursor and selection linked to the trail.
-  - Open: needs GUI-2 and SIM-5; the spatial view itself is planned in eventfull.
+  - The app records every run it plays, each restart a run of its own, into one live eventfull project through
+    `mm-tape`: a temporary folder removed at exit, or the new project `mmsim-gui --record PATH` names, kept.
+  - Where: `crates/mm-gui/src/recording.rs`, `app.rs` (`advance`, `rebuild_simulation`).
+  - Tested: `every_run_the_app_plays_is_a_run_of_its_tape`, `a_temporary_project_goes_with_its_folder_when_it_closes`.
+  - Open: the timeline panel.
 
 ## CLI (`CLI`)
 

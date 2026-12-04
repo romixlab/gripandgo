@@ -13,6 +13,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `micromouse_units.h` converts between floats and the contract's fixed-point integers in C and C++.
 - `mmsim run --record` and `mmsim sweep --record` record runs at full rate as eventfull projects (SIM-5).
 - A recorded run shows on its project's timeline from its start, over the runs before it (SIM-5).
+- `mmsim-gui` records every run it plays to an eventfull project, kept with `--record PATH` (GUI-3).
 
 ### Changed
 

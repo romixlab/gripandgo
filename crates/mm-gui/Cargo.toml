@@ -20,6 +20,12 @@ png.workspace = true
 mm-core.workspace = true
 mm-launch.workspace = true
 mm-solver-host.workspace = true
+# every run the app plays, recorded as an eventfull run
+mm-tape.workspace = true
+
+[dev-dependencies]
+# reads a recorded project back
+eventfull_store.workspace = true
 
 [lints]
 workspace = true

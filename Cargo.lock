@@ -1869,9 +1869,11 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui",
+ "eventfull_store",
  "mm-core",
  "mm-launch",
  "mm-solver-host",
+ "mm-tape",
  "png 0.17.16",
 ]
 

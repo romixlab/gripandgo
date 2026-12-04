@@ -1,5 +1,6 @@
 use crate::app::MicromouseGuiApp;
 use crate::panels::configure_dark_theme;
+use crate::recording::Recording;
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use mm_core::physics::RobotProfile;
 use std::path::PathBuf;
@@ -80,7 +81,9 @@ fn verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls() {
     configure_dark_theme(&ctx);
     // A root without presets: the built-in demo runs in this process. A solver preset would start this
     // test binary as its solver host, which it cannot be.
-    let mut app = MicromouseGuiApp::new_in(PathBuf::from(env!("CARGO_MANIFEST_DIR")), &[]);
+    let recording = Recording::temporary().unwrap();
+    let mut app =
+        MicromouseGuiApp::new_in(PathBuf::from(env!("CARGO_MANIFEST_DIR")), &[], recording);
     assert_eq!(
         app.banner_message, None,
         "the built-in demo starts without an error"
@@ -136,4 +139,31 @@ fn verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls() {
             }
         }
     }
+}
+
+#[test]
+fn every_run_the_app_plays_is_a_run_of_its_tape() {
+    let dir = std::env::temp_dir().join(format!("mm_gui_app_tape_{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("runs.wwt");
+    let recording = Recording::at(&path).unwrap();
+    let mut app =
+        MicromouseGuiApp::new_in(PathBuf::from(env!("CARGO_MANIFEST_DIR")), &[], recording);
+    app.advance(0.5);
+    app.rebuild_simulation(false);
+    app.advance(0.25);
+    assert_eq!(app.banner_message, None, "the tape takes both runs");
+    drop(app);
+
+    let options = eventfull_store::StoreOptions::deterministic();
+    let follow = eventfull_store::Follow::OnRefresh;
+    let store = eventfull_store::Store::open_read(&path, options, follow).unwrap();
+    assert_eq!(
+        store.snapshot().unwrap().closed.len(),
+        2,
+        "the restart is a run of its own"
+    );
+    drop(store);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

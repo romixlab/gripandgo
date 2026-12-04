@@ -3,6 +3,7 @@
 use crate::panels::configure_dark_theme;
 use crate::picker::FilePickerModal;
 use crate::presets::{discover_algos, discover_mazes, discover_robots};
+use crate::recording::Recording;
 use crate::session::{error_chain, start_session};
 use eframe::egui::{self, Key, Vec2};
 use mm_core::cad::{CadModel, CadUnits};
@@ -10,7 +11,7 @@ use mm_core::find_simulation_root;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
 use mm_core::sim::{FrameSnapshot, SimSettings, SimulationSession, TrailColorMode};
-use mm_core::solver::SolverError;
+use mm_tape::TapeError;
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -56,20 +57,23 @@ pub(crate) struct MicromouseGuiApp {
     pub(crate) banner_message: Option<(String, bool)>,
     pub(crate) picker: Option<FilePickerModal>,
     pub(crate) auto_screenshot: Option<(f32, PathBuf, bool)>,
+
+    /// The tape every run is recorded to.
+    pub(crate) recording: Recording,
 }
 
 impl MicromouseGuiApp {
-    pub(crate) fn new(cc: &eframe::CreationContext<'_>, args: &[String]) -> Self {
+    pub(crate) fn new(
+        cc: &eframe::CreationContext<'_>,
+        args: &[String],
+        recording: Recording,
+    ) -> Self {
         configure_dark_theme(&cc.egui_ctx);
-        Self::new_with_args(args)
+        Self::new_in(find_simulation_root(), args, recording)
     }
 
-    fn new_with_args(args: &[String]) -> Self {
-        Self::new_in(find_simulation_root(), args)
-    }
-
-    /// The app with the mazes, robots and solvers found under `root_dir`.
-    pub(crate) fn new_in(root_dir: PathBuf, args: &[String]) -> Self {
+    /// The app with the mazes, robots and solvers found under `root_dir`, recording its runs to `recording`.
+    pub(crate) fn new_in(root_dir: PathBuf, args: &[String], mut recording: Recording) -> Self {
         let sdk_dir = root_dir.join("sdk");
 
         let maze_presets = discover_mazes(&root_dir);
@@ -160,6 +164,7 @@ impl MicromouseGuiApp {
             (&maze, &robot, &cad),
             &settings,
         );
+        let tape_err = recording.begin(&session).err().map(|e| tape_stopped(&e));
 
         Self {
             root_dir,
@@ -185,9 +190,10 @@ impl MicromouseGuiApp {
             show_sensors: true,
             zoom: 1.0,
             pan_px: Vec2::ZERO,
-            banner_message: init_err.map(|e| (e, true)),
+            banner_message: tape_err.or(init_err).map(|e| (e, true)),
             picker: None,
             auto_screenshot,
+            recording,
         }
     }
 
@@ -208,22 +214,41 @@ impl MicromouseGuiApp {
             (&self.maze, &self.robot, &self.cad),
             &settings,
         );
+        let ended = self.recording.finish(&self.session);
         self.session = session;
         if let Some(e) = err {
             self.banner_message = Some((e, true));
         }
+        let begun = self.recording.begin(&self.session);
+        self.report_tape(ended.and(begun));
         self.scrub_frame = None;
         self.playing = auto_play;
     }
 
-    /// Runs the session on; a solver that fails stops playback and shows why.
-    pub(crate) fn advance(
-        &mut self,
-        step: impl FnOnce(&mut SimulationSession) -> Result<(), SolverError>,
-    ) {
-        if let Err(e) = step(&mut self.session) {
-            self.playing = false;
-            self.banner_message = Some((format!("Solver stopped: {}", error_chain(&e)), true));
+    /// Runs the session on by `duration_s`, recorded; a solver that fails stops playback and shows why. The run's
+    /// tape ends with the session, and holds every step taken so far.
+    pub(crate) fn advance(&mut self, duration_s: f32) {
+        let stepped = match self.recording.observer() {
+            Some(recorder) => self.session.advance_observed(duration_s, recorder),
+            None => self.session.advance_by(duration_s),
+        };
+        let taped = match stepped {
+            Err(e) => {
+                let why = error_chain(&e);
+                self.playing = false;
+                self.banner_message = Some((format!("Solver stopped: {why}"), true));
+                self.recording.abort(&why)
+            }
+            Ok(()) if self.session.is_finished() => self.recording.finish(&self.session),
+            Ok(()) => self.recording.flush(&self.session),
+        };
+        self.report_tape(taped);
+    }
+
+    /// Shows why the tape stopped recording, when it did.
+    fn report_tape(&mut self, taped: Result<(), TapeError>) {
+        if let Err(e) = taped {
+            self.banner_message = Some((tape_stopped(&e), true));
         }
     }
 
@@ -271,4 +296,20 @@ impl eframe::App for MicromouseGuiApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.render_ui(ui);
     }
+
+    #[expect(
+        clippy::print_stderr,
+        reason = "the window is gone at exit, so stderr is the only place to report a tape that did not close"
+    )]
+    fn on_exit(&mut self) {
+        self.recording.finish(&self.session).ok();
+        if let Err(e) = self.recording.close() {
+            eprintln!("The tape did not close: {}", error_chain(&e));
+        }
+    }
+}
+
+/// The banner of a tape that stopped recording for `e`.
+fn tape_stopped(e: &TapeError) -> String {
+    format!("Recording stopped: {}", error_chain(e))
 }
