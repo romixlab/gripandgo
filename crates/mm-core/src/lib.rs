@@ -72,6 +72,33 @@ mod tests {
     }
 
     #[test]
+    fn test_maze_file_with_inconsistent_grid_is_rejected() {
+        let dir = std::env::temp_dir().join(format!("mm_core_maze_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut short_cells = Maze::empty_enclosed(4, 4);
+        short_cells.cells.truncate(3);
+        let mut start_outside = Maze::empty_enclosed(4, 4);
+        start_outside.start = (9, 0);
+        let mut zero_width = Maze::empty_enclosed(4, 4);
+        zero_width.width = 0;
+
+        for (name, maze) in [
+            ("short_cells", short_cells),
+            ("start_outside", start_outside),
+            ("zero_width", zero_width),
+        ] {
+            let path = dir.join(format!("{name}.json"));
+            std::fs::write(&path, serde_json::to_string(&maze).unwrap()).unwrap();
+            assert!(
+                Maze::load_from_path(&path).is_err(),
+                "{name} must be rejected on load"
+            );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn test_maze_ascii_roundtrip_and_solvability() {
         let m = Maze::generate_solvable(16, 16, 42);
         let path = m.shortest_path().expect("generated maze must be solvable");

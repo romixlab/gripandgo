@@ -11,6 +11,9 @@ pub const WALL_EAST: u8 = 1 << 1;
 pub const WALL_SOUTH: u8 = 1 << 2;
 pub const WALL_WEST: u8 = 1 << 3;
 
+/// Largest maze side, in cells, that a maze file may have.
+pub const MAZE_SIDE_CELLS_MAX: u32 = 256;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CardinalDir {
     North,
@@ -372,7 +375,38 @@ impl Maze {
         if maze.name.is_empty() {
             maze.name = default_name;
         }
+        maze.validate()
+            .map_err(|e| format!("Invalid maze '{}': {e}", path.display()))?;
         Ok(maze)
+    }
+
+    /// Check what a maze from outside must hold before it is used: a size within
+    /// `1..=MAZE_SIDE_CELLS_MAX` per side, one wall byte per cell, and start and goals inside.
+    pub fn validate(&self) -> Result<(), String> {
+        let side_ok = |side: u32| (1..=MAZE_SIDE_CELLS_MAX).contains(&side);
+        if !side_ok(self.width) || !side_ok(self.height) {
+            return Err(format!(
+                "size {}x{} is outside 1..={MAZE_SIDE_CELLS_MAX} cells per side",
+                self.width, self.height
+            ));
+        }
+        let cells_expected = (self.width * self.height) as usize;
+        if self.cells.len() != cells_expected {
+            return Err(format!(
+                "{} cells for a {}x{} maze, expected {cells_expected}",
+                self.cells.len(),
+                self.width,
+                self.height
+            ));
+        }
+        let inside = |(col, row): (u32, u32)| col < self.width && row < self.height;
+        if !inside(self.start) {
+            return Err(format!("start {:?} lies outside the maze", self.start));
+        }
+        if let Some(goal) = self.goals.iter().find(|&&g| !inside(g)) {
+            return Err(format!("goal {goal:?} lies outside the maze"));
+        }
+        Ok(())
     }
 
     pub fn save_to_path(&self, path: &Path) -> Result<(), String> {
@@ -478,7 +512,14 @@ impl Maze {
                 "ASCII maze top border length {top_len} is not 4*W + 1"
             ));
         }
-        let (width, height) = (((top_len - 1) / 4) as u32, height as u32);
+        let width = (top_len - 1) / 4;
+        let side_max = MAZE_SIDE_CELLS_MAX as usize;
+        if width > side_max || height > side_max {
+            return Err(format!(
+                "ASCII maze is {width}x{height} cells, more than {MAZE_SIDE_CELLS_MAX} per side"
+            ));
+        }
+        let (width, height) = (width as u32, height as u32);
 
         let mut maze = Self {
             name: header.name,

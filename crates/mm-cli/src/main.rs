@@ -746,6 +746,9 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             let txt = fs::read_to_string(&replay).map_err(|e| e.to_string())?;
             let rec: ReplayRecording =
                 serde_json::from_str(&txt).map_err(|e| format!("Invalid replay JSON: {e}"))?;
+            rec.maze
+                .validate()
+                .map_err(|e| format!("Invalid maze in replay: {e}"))?;
             print_summary(&rec.summary, &rec.cad);
 
             let up_to = at_time.map(|t| {
