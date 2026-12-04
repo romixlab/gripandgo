@@ -16,6 +16,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mmsim-gui` records every run it plays to an eventfull project, kept with `--record PATH` (GUI-3).
 - `mmsim-gui` shows the run on an eventfull timeline under the maze view, linked to the trail (GUI-3).
 - The timeline draws phase, status and drive mode as coloured bands, and wall and contact flags as digital rows (GUI-3).
+- Each timeline lane sets its value digits from its menu; values round instead of printing every float digit (GUI-3).
 - `examples/reference_rust`: a flood-fill reference solver that searches, returns and makes a fast run (SDK-5).
 
 ### Changed
