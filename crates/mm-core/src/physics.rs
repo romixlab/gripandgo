@@ -5,7 +5,7 @@ use crate::cad::{CadModel, CadUnits};
 use crate::maze::{Maze, ObstacleRect, saturating_i32};
 use crate::quantity::{
     Acceleration, Angle, Degrees, Distance, Force, Length, Mass, MaybeNan, PathLength, Position,
-    Ratio, Speed, Time, Width, YawAccel, YawRate, of_number,
+    Ratio, Speed, Time, Width, YawRate, of_number,
 };
 use exact_units::Fixed;
 use serde::{Deserialize, Serialize};
@@ -315,20 +315,32 @@ pub fn step_vehicle_physics(
     let f_static_max = mu_s.get() * normal_force_n;
     let f_kinetic_max = mu_k.get() * normal_force_n;
 
-    // 3. Longitudinal force demand (bounded by both commanded acceleration and motor force capability)
+    // 3. What the speed and yaw rate servos ask of the two wheels, within the command's acceleration and the motors
     let tau_v = 0.018f32; // Closed-loop velocity servo time constant (18 ms)
-    let desired_dvx_dt = ((vx_cmd - body.vx) / tau_v).clamp(-cmd_accel_cap, cmd_accel_cap);
+    let tau_omega = 0.025f32;
+    let half_track = 0.5 * track;
+    // The command's acceleration caps each wheel's rim acceleration, `ax ± alpha * track / 2`.
+    let rim_cap = (-cmd_accel_cap, cmd_accel_cap);
+    let (desired_dvx_dt, rim_turn) = share_wheels(
+        (vx_cmd - body.vx) / tau_v,
+        (omega_cmd - body.omega) / tau_omega * half_track,
+        rim_cap,
+        rim_cap,
+    );
+    let alpha_dem = rim_turn / half_track;
     let f_roll = profile.rolling_resistance.get() * normal_force_n * body.vx.signum();
-    let fx_unclamped = mass * (desired_dvx_dt - body.vy * body.omega)
+    let fx_dem = mass * (desired_dvx_dt - body.vy * body.omega)
         + if body.vx.abs() > 0.01 { f_roll } else { 0.0 };
-    // Braking can use both motor back-EMF and friction; forward drive is bounded by motor torque
-    let motor_cap = profile.motor_force_max.get().max(0.25);
-    let is_braking = fx_unclamped * body.vx < 0.0;
-    let fx_req = if is_braking {
-        fx_unclamped.clamp(-motor_cap * 1.8, motor_cap * 1.8)
-    } else {
-        fx_unclamped.clamp(-motor_cap, motor_cap)
-    };
+    // Each wheel's motor gives half the motor force; pushing the wheels apart by `d` each makes a couple `d * track`.
+    let wheel_force_max = 0.5 * profile.motor_force_max.get().max(0.25);
+    let (wheel_common, wheel_turn) = share_wheels(
+        0.5 * fx_dem,
+        izz * alpha_dem / track,
+        wheel_force_bounds(wheel_force_max, body.vx - half_track * body.omega),
+        wheel_force_bounds(wheel_force_max, body.vx + half_track * body.omega),
+    );
+    let fx_req = 2.0 * wheel_common;
+    let tz_req = wheel_turn * track;
 
     // 4. Lateral cornering force & yaw torque demand
     // Rigid body lateral equation: m * (dvy/dt + vx * omega) = Fy
@@ -336,15 +348,7 @@ pub fn step_vehicle_physics(
     // plus lateral cornering stiffness restoration -k_lat * vy.
     let tau_lat = 0.014f32;
     let fy_req = mass * (body.vx * body.omega - body.vy / tau_lat);
-
-    let tau_omega = 0.025f32;
-    // The command's acceleration caps each wheel's rim acceleration: wheels at ±accel turn the body at 2 accel / track.
-    let max_ang_accel = motor_yaw_accel_max(of_number(motor_cap), wheel_track, izz)
-        .get()
-        .min(2.0 * cmd_accel_cap / track);
-    let alpha_req = ((omega_cmd - body.omega) / tau_omega).clamp(-max_ang_accel, max_ang_accel);
-    let tz_req = izz * alpha_req;
-    let f_yaw_equiv = tz_req.abs() / (0.5 * track);
+    let f_yaw_equiv = tz_req.abs() / half_track;
 
     // 5. Combined Traction Circle (Longitudinal + Lateral + Differential Yaw Shear)
     let f_total_req = (fx_req * fx_req + fy_req * fy_req + 0.20 * f_yaw_equiv * f_yaw_equiv).sqrt();
@@ -430,16 +434,40 @@ pub fn step_vehicle_physics(
     state.prev_in_contact = hit_any;
 }
 
-/// The fastest the motors change the yaw rate of a body with yaw inertia `izz_kgm2`.
+/// The force one wheel's motor gives, as the lowest and highest, at a rim speed of `rim_mps`.
 ///
-/// `motor_force` is the drive of both wheels, half at each. Pushing the wheels in opposite directions makes a
-/// couple of `motor_force * track / 2`; the yaw acceleration is that torque over the inertia.
-pub(crate) fn motor_yaw_accel_max(
-    motor_force: Force,
-    track: Length<Width>,
-    izz_kgm2: f32,
-) -> YawAccel {
-    of_number(0.5 * motor_force.get() * track.get() / izz_kgm2.max(1e-6))
+/// A motor drives with up to `force_max`. A wheel braked against its own rolling brakes with back-EMF and friction
+/// together, up to 1.8 times that.
+fn wheel_force_bounds(force_max: f32, rim_mps: f32) -> (f32, f32) {
+    const BRAKING_SHARE: f32 = 1.8;
+    if rim_mps > 0.0 {
+        (-BRAKING_SHARE * force_max, force_max)
+    } else if rim_mps < 0.0 {
+        (-force_max, BRAKING_SHARE * force_max)
+    } else {
+        (-force_max, force_max)
+    }
+}
+
+/// Shares two wheels between a common demand, the same at both, and a turning demand, added at the right wheel and
+/// taken at the left: `common - turn` and `common + turn` stay within `left` and `right`, each a lowest and highest.
+///
+/// A wheel at its limit turns first: the turning demand takes what it needs up to what the wheels give with no
+/// common demand, and the common demand gets what is left. A robot whose wheels saturate thus keeps the turn it is
+/// asked for and speeds up or slows down less, which keeps it on its line. Each bound has 0 within it.
+fn share_wheels(common: f32, turn: f32, left: (f32, f32), right: (f32, f32)) -> (f32, f32) {
+    debug_assert!(left.0 <= 0.0 && left.1 >= 0.0, "a wheel may give no force");
+    debug_assert!(
+        right.0 <= 0.0 && right.1 >= 0.0,
+        "a wheel may give no force"
+    );
+    let turn = turn.min(-left.0).min(right.1).max(-left.1).max(right.0);
+    let common = common
+        .min(left.1 + turn)
+        .min(right.1 - turn)
+        .max(left.0 + turn)
+        .max(right.0 - turn);
+    (common, turn)
 }
 
 /// Target forward speed and yaw rate that `cmd` asks for.

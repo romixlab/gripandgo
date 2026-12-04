@@ -46,7 +46,7 @@ A `Command` says what the wheels do until the next tick:
 | `Wheels` | `left`, `right`, `accel` | Drive each wheel at its own speed. |
 | `Stop` | | Brake to a stop. The run is over. |
 
-`accel` is the largest acceleration the motors may use to reach the commanded speed.
+`accel` is the largest acceleration of each wheel's rim. Speeding up and turning share it: where a wheel is at its limit, the turn gets what it asks first and the speed changes with what is left.
 
 ### Units and fixed-point numbers
 

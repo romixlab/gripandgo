@@ -100,9 +100,23 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The bundled profiles' motor bounds: classic mouse 610 rad/s², featherweight racer 1234 rad/s², heavy prototype
     272 rad/s². At an `accel` of 5 m/s² the command bound is 138 to 176 rad/s²; a fixed 18 to 58 rad/s² clamp held
     before.
-  - Where: `crates/mm-core/src/physics.rs` (`motor_yaw_accel_max`, `step_vehicle_physics`).
+  - Speeding up and turning share each wheel's bounds (SIM-9).
+  - Where: `crates/mm-core/src/physics.rs` (`step_vehicle_physics`).
   - Tested: `the_yaw_acceleration_limit_follows_motor_force_track_and_inertia`,
     `a_spin_reaches_its_yaw_rate_sooner_than_the_old_58_rad_per_s2_cap_allowed`.
+- ✅ **SIM-9 per-wheel-saturation**
+  - The physics drives two wheels. Each wheel's motor gives up to half of `max_motor_force_n`, or 1.8 times that
+    while it brakes against its own rolling. The command's `accel` caps each wheel's rim acceleration,
+    `ax ± yaw_accel * track / 2`.
+  - Speeding up and turning share each wheel. Where a wheel saturates, the turn comes first: it takes what it asks
+    up to what the wheels give, and speeding up or slowing down gets what is left. A robot at its limit thus keeps
+    its line and gains speed later.
+  - The reference solver's runs with the classic mouse change by 7 ms at most: APEC 10.28 s to the goal, a 7.10 s
+    fast run, over at 39.7 s; the maze of seed 2026 18.18 s, 11.04 s, 63.5 s. Neither hits a wall.
+  - Where: `crates/mm-core/src/physics.rs` (`share_wheels`, `wheel_force_bounds`, `step_vehicle_physics`).
+  - Tested: `a_turn_while_speeding_up_takes_its_share_of_the_motors_first`,
+    `the_commands_accel_caps_each_wheels_rim_and_the_turn_comes_first`,
+    `the_yaw_acceleration_limit_follows_motor_force_track_and_inertia`.
 
 ## Solvers (`SDK`)
 

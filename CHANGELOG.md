@@ -30,6 +30,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- Speeding up and turning share each wheel's motor and rim acceleration; a saturated wheel turns first (SIM-9).
 - Breaking: yaw acceleration is bounded by motor force, track, inertia and the command's `accel`, not 18-58 rad/s² (SIM-8).
 - Breaking: tape series carry SI base units and per-count scales: viewers show "650 mm/s", not "650000 µm/s" (SIM-5).
 - `mmsim-gui` runs on eframe and egui 0.36 with the wgpu renderer instead of glow (GUI-2).

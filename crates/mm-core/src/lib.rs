@@ -51,11 +51,9 @@ mod tests {
         CadModel, CadUnits, encode_binary_stl, encode_obj, generate_parametric_mouse_tris,
     };
     use crate::maze::Maze;
-    use crate::physics::{
-        Drive, PhysicsState, RobotProfile, motor_yaw_accel_max, step_vehicle_physics,
-    };
+    use crate::physics::{Drive, PhysicsState, RobotProfile, step_vehicle_physics};
     use crate::quantity::{
-        Acceleration, Angle, Force, Length, Mass, Position, Ratio, Speed, Time, YawRate,
+        Acceleration, Angle, Force, Mass, Position, Ratio, Speed, Time, YawRate,
     };
     use crate::sim::{SimSettings, SimulationSession};
     use crate::solver::{BUILTIN_DEMO_NAME, SolverLink};
@@ -182,17 +180,107 @@ mod tests {
         assert!(s_slick.slip_angle.get().abs() > 5.0);
     }
 
+    /// The classic mouse after one physics step of `cmd` from going straight ahead at `vx_mps`: its forward and yaw
+    /// acceleration.
+    fn one_step(profile: &RobotProfile, vx_mps: f32, cmd: &Drive) -> (f32, f32) {
+        let maze = Maze::empty_enclosed(8, 8);
+        let cad = CadModel::default_classic_chassis();
+        let start = Position::bounded(0.72);
+        let mut state = PhysicsState::new_at_pose(start, start, Angle::bounded(0.0));
+        state.vx = Fixed::of(vx_mps);
+        let dt = 0.001;
+        step_vehicle_physics(&mut state, profile, &cad, &maze, cmd, Time::bounded(dt));
+        assert!(!state.is_slipping, "the tyres keep their grip");
+        (state.ax.get(), state.omega.get() / dt)
+    }
+
+    /// The yaw acceleration a force of `force_n` at either wheel, forward at one and back at the other, gives the
+    /// classic chassis: the couple `force_n * track` over the yaw inertia.
+    fn couple_yaw_accel(profile: &RobotProfile, force_n: f32) -> f32 {
+        let cad = CadModel::default_classic_chassis();
+        force_n * profile.wheel_track(&cad).get() / cad.yaw_inertia_kgm2(profile.mass.get())
+    }
+
+    fn twist(speed_mps: f32, yaw_rate: f32, accel: f32) -> Drive {
+        Drive::Twist {
+            speed: Speed::bounded(speed_mps),
+            yaw_rate: YawRate::bounded(yaw_rate),
+            accel: Acceleration::bounded(accel),
+        }
+    }
+
     #[test]
     fn the_yaw_acceleration_limit_follows_motor_force_track_and_inertia() {
-        let yaw_accel = |force_n: f32, track_m: f32, izz_kgm2: f32| {
-            motor_yaw_accel_max(Force::bounded(force_n), Length::bounded(track_m), izz_kgm2).get()
+        // a spin from rest that asks for more than the motors give, with no cap from the command
+        let classic = RobotProfile::default();
+        let (_, yaw_accel) = one_step(&classic, 0.0, &twist(0.0, 28.0, 100.0));
+        let expected = couple_yaw_accel(&classic, 0.5 * classic.motor_force_max.get());
+        assert!(
+            (yaw_accel - expected).abs() < 0.01 * expected,
+            "{yaw_accel} rad/s², the couple of half the motor force at each wheel gives {expected} rad/s²"
+        );
+        let weak = RobotProfile {
+            motor_force_max: Force::bounded(0.5 * classic.motor_force_max.get()),
+            ..classic
         };
-        // 1.35 N across a 63.6 mm track is a couple of 0.0429 N m; over 1.133e-4 kg m² that is 378.9 rad/s².
-        let classic = yaw_accel(1.35, 0.0636, 1.133e-4);
-        assert!((classic - 378.9).abs() < 0.5, "{classic} rad/s²");
-        assert!((yaw_accel(2.7, 0.0636, 1.133e-4) - 2.0 * classic).abs() < 0.5);
-        assert!((yaw_accel(1.35, 0.1272, 1.133e-4) - 2.0 * classic).abs() < 0.5);
-        assert!((yaw_accel(1.35, 0.0636, 2.266e-4) - 0.5 * classic).abs() < 0.5);
+        let (_, weak_accel) = one_step(&weak, 0.0, &twist(0.0, 28.0, 100.0));
+        assert!((weak_accel - 0.5 * expected).abs() < 0.01 * expected);
+    }
+
+    #[test]
+    fn a_turn_while_speeding_up_takes_its_share_of_the_motors_first() {
+        // motors weaker than the grip, so that they and not the tyres limit the classic mouse
+        let classic = RobotProfile {
+            motor_force_max: Force::bounded(0.6),
+            ..RobotProfile::default()
+        };
+        let mass = classic.mass.get();
+        let wheel_n = 0.5 * classic.motor_force_max.get();
+        // flat out ahead: both wheels at their motor's force
+        let (straight_accel, _) = one_step(&classic, 0.5, &twist(3.0, 0.0, 100.0));
+        assert!(
+            (straight_accel - 2.0 * wheel_n / mass).abs() < 0.02 * straight_accel,
+            "{straight_accel} m/s²"
+        );
+        // flat out ahead while turning: the right wheel saturates; the turn gets all it asks, 4 rad/s over the yaw
+        // servo's 25 ms, and the speed what is left of the right wheel's force
+        let (accel, yaw_accel) = one_step(&classic, 0.5, &twist(3.0, 4.0, 100.0));
+        assert!(
+            (yaw_accel - 160.0).abs() < 0.5,
+            "the turn takes its share first: {yaw_accel} rad/s²"
+        );
+        let turn_n = 160.0 / couple_yaw_accel(&classic, 1.0);
+        let expected = 2.0 * (wheel_n - turn_n) / mass;
+        assert!(
+            (accel - expected).abs() < 0.02 * expected,
+            "{accel} m/s², the wheels' force less the turn's gives {expected} m/s²"
+        );
+        assert!(accel < 0.8 * straight_accel);
+    }
+
+    #[test]
+    fn the_commands_accel_caps_each_wheels_rim_and_the_turn_comes_first() {
+        let classic = RobotProfile::default();
+        let cad = CadModel::default_classic_chassis();
+        let half_track = 0.5 * classic.wheel_track(&cad).get();
+        let accel_cap = 5.0;
+        // 1 rad/s over the yaw servo's 25 ms is 40 rad/s², which moves each rim by 40 * track / 2
+        let (accel, yaw_accel) = one_step(&classic, 0.5, &twist(3.0, 1.0, accel_cap));
+        assert!((yaw_accel - 40.0).abs() < 0.2, "{yaw_accel} rad/s²");
+        // the rolling resistance's share of the force speeds the body up too
+        let roll = classic.rolling_resistance.get() * 9.80665;
+        let expected = accel_cap - 40.0 * half_track + roll;
+        assert!(
+            (accel - expected).abs() < 0.02,
+            "{accel} m/s², the right rim at the cap gives {expected} m/s²"
+        );
+        // a turn that wants more than the rims give takes it all: no speeding up, the yaw at 2 * accel / track
+        let (accel, yaw_accel) = one_step(&classic, 0.5, &twist(3.0, 10.0, accel_cap));
+        assert!(
+            (yaw_accel - accel_cap / half_track).abs() < 0.5,
+            "{yaw_accel} rad/s²"
+        );
+        assert!((accel - roll).abs() < 0.02, "{accel} m/s²");
     }
 
     #[test]
