@@ -51,10 +51,11 @@ simulation/
 │   ├── mm-tape/                # Records runs at full rate as eventfull projects (`--record`)
 │   ├── mm-cli/                 # `mmsim` command-line tool
 │   └── mm-gui/                 # `mmsim-gui` Linux desktop application (eframe/egui)
-├── examples/                   # Minimal solver templates (not solvers)
+├── examples/                   # Starter templates (they do not solve the maze) and a reference solver
 │   ├── c_template/             # C11 starter (`template.c`)
 │   ├── cpp_template/           # C++20 starter (`template.cpp`)
-│   └── rust_template/          # Rust starter crate
+│   ├── rust_template/          # Rust starter crate
+│   └── reference_rust/         # Rust reference solver: flood-fill search, return, fast run
 ├── assets/
 │   ├── models/                 # 3D CAD meshes (.stl, .obj) + robot profiles (.toml)
 │   └── mazes/                  # Classic 16x16, 12x12, and 8x8 mazes (.maze)
@@ -97,6 +98,9 @@ The GUI records every run it plays, restarts included, as a run of an eventfull 
 # Scaffold a new solver from the examples/ templates (c, cpp, or rust)
 ./target/release/mmsim algo init --lang <c|cpp|rust> ./my_solver
 
+# Watch the reference solver search the APEC maze, return and make its fast run
+./target/release/mmsim run --algo reference_rust --maze apec_classic_16x16 --render-png reference.png
+
 # Run your solver on the 16x16 APEC maze and render a 2D gradient trail PNG
 ./target/release/mmsim run \
   --maze apec_classic_16x16 \
@@ -134,7 +138,12 @@ The GUI records every run it plays, restarts included, as a run of an eventfull 
 
 ## Writing Your Own Solver (C, C++, or Rust)
 
-No maze solvers are included on purpose: micromouse contestants are expected to write their own, so this repo ships only the SDK and the minimal templates in `examples/` (scaffold one with `mmsim algo init --lang <c|cpp|rust>`). If you keep private solvers in a sibling `../algorithms/` folder next to this repo, `mmsim-gui` discovers them automatically.
+`examples/` holds two kinds of solver:
+
+- **The templates** (`c_template`, `cpp_template`, `rust_template`) are starting points, not solvers. They show the contract in each language and drive the robot down corridors, but they keep no map and do not find the goal. Scaffold a copy with `mmsim algo init --lang <c|cpp|rust> ./my_solver` and write your own maze solving in it.
+- **The reference solver** (`reference_rust`) solves the maze. It maps the walls its rangefinders see and flood-fills each cell's distance to the goal. It searches its way to the centre, drives back to the start, exploring cells on the way that may lie on a shorter path, and then makes a fast run on the shortest path it knows. Run it with `mmsim run --algo reference_rust`, or pick "Rust Reference Solver (flood fill)" in `mmsim-gui`. [examples/reference_rust/README.md](examples/reference_rust/README.md) explains how it works.
+
+Micromouse contestants are expected to write their own solvers. If you keep private solvers in a sibling `../algorithms/` folder next to this repo, `mmsim-gui` discovers them automatically.
 
 Every sensor tick (default `50 Hz`, configurable `20–200 Hz`), the simulator raycasts 5 ToF/IR rangefinders (`front_um`, `front_left_um`, `front_right_um`, `left_um`, `right_um`), updates IMU + wheel encoder odometry, and calls `mm_step`. Every number is a fixed-point integer with its unit last in its name; [docs/contract.md](docs/contract.md) explains the contract and shows a solver in each language.
 

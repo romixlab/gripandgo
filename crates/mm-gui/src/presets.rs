@@ -122,8 +122,9 @@ pub(crate) fn discover_algos(root: &Path) -> Vec<NamedEntry> {
         }
     }
 
-    // 2. Public SDK starter templates bundled with the simulator
-    let templates = [
+    // 2. The examples bundled with the simulator: the starter templates, which do not solve the maze, and the
+    //    reference solver, which does
+    let examples = [
         (
             "C11 SDK Template",
             root.join("examples/c_template/template.c"),
@@ -136,8 +137,12 @@ pub(crate) fn discover_algos(root: &Path) -> Vec<NamedEntry> {
             "Rust SDK Template",
             root.join("examples/rust_template/Cargo.toml"),
         ),
+        (
+            "Rust Reference Solver (flood fill)",
+            root.join("examples/reference_rust/Cargo.toml"),
+        ),
     ];
-    for (lbl, p) in templates {
+    for (lbl, p) in examples {
         if p.exists() {
             out.push(NamedEntry {
                 label: lbl.to_owned(),

@@ -95,7 +95,7 @@ enum Commands {
         action: CadCommands,
     },
 
-    /// List SDK templates, compile/verify, or scaffold C, C++, and Rust maze-solving algorithms
+    /// List the bundled templates and reference solver, build, or scaffold C, C++, and Rust solvers
     Algo {
         #[command(subcommand)]
         action: AlgoCommands,
@@ -119,7 +119,8 @@ struct RunArgs {
     #[arg(long, default_value_t = 42)]
     seed: u64,
 
-    /// Algorithm path (`.c`, `.cpp`, `Cargo.toml`, crate dir, `.so`, or `builtin`)
+    /// Algorithm path (`.c`, `.cpp`, `Cargo.toml`, crate dir, `.so`), an `examples/` name
+    /// (`reference_rust`), or `builtin`
     #[arg(short, long, default_value = "builtin")]
     algo: String,
 
@@ -310,7 +311,7 @@ enum CadCommands {
 
 #[derive(Subcommand)]
 enum AlgoCommands {
-    /// List bundled C, C++, and Rust SDK starter templates
+    /// List the bundled C, C++, and Rust starter templates and the reference solver
     List,
     /// Build a `.c`, `.cpp` or Rust solver, start it and check that it answers
     Build { path: PathBuf },
@@ -758,15 +759,16 @@ fn run_cad_command(action: CadCommands) -> Result<(), String> {
 fn run_algo_command(root: &Path, sdk_root: &Path, action: AlgoCommands) -> Result<(), String> {
     match action {
         AlgoCommands::List => {
-            println!(
-                "Bundled SDK Starter Templates (non-solving demos — bring your own algorithm!):"
-            );
+            println!("Bundled SDK Starter Templates (starting points that do not solve the maze):");
             println!(
                 "  - builtin                                    (Built-in Demo: corridor cruiser, no mapping)"
             );
             println!("  - examples/c_template/template.c             (C11 SDK starter template)");
             println!("  - examples/cpp_template/template.cpp         (C++20 SDK starter template)");
             println!("  - examples/rust_template/Cargo.toml          (Rust SDK starter template)");
+            println!();
+            println!("Reference solver (solves the maze: search, return, fast run):");
+            println!("  - reference_rust                             (Rust flood-fill solver)");
             println!();
             println!("Run your own solver from anywhere: mmsim run --algo /path/to/my_solver.c");
             println!(

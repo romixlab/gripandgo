@@ -2858,6 +2858,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rust-reference-solver"
+version = "0.1.0"
+dependencies = [
+ "micromouse-sdk",
+ "mm-core",
+]
+
+[[package]]
 name = "rust-sdk-template"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,464 @@
+//! Driving a route: a line through its cells, straight on and round each corner, as fast as the corners and the
+//! stops allow.
+//!
+//! The route is a list of cells. Each cell adds its piece of line: straight through it, a quarter turn where the
+//! route turns, or up to its centre where the robot stops, at the route's end or where the route turns back. A
+//! quarter turn is a clothoid: its curvature rises evenly to a peak and falls back, so the robot's yaw rate changes
+//! no faster than its motors can change it. The line is sampled every few millimetres, each sample with its heading,
+//! its curvature and the fastest the robot may pass it.
+//!
+//! Each tick, the robot finds the sample nearest to it. It turns at the rate the line's curvature asks for a little
+//! ahead, which makes up for the time it takes to react, and corrects for how far it is off the line and how far its
+//! heading is off. Its speed is the sample's limit, lowered so that it can brake in time for every slower sample
+//! ahead. Where the robot stands still and faces away from the line, it turns on the spot first.
+
+use crate::geometry::{Geometry, Pose, wrap};
+use crate::maze::Dir;
+use crate::units::{mps, mps2, seconds, speed, yaw_rate};
+use micromouse_sdk::mm_api::{Acceleration, Cell, Command, Period, SolverFault, Speed};
+use std::collections::VecDeque;
+use std::f32::consts::{PI, TAU};
+
+/// How fast and how hard the robot drives.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Driving {
+    /// The top speed, on a straight.
+    pub(crate) cruise: Speed,
+    /// The speed through a corner, lowered where a corner at this speed would not fit in one cell.
+    pub(crate) corner: Speed,
+    /// The hardest the robot speeds up or slows down.
+    pub(crate) accel: Acceleration,
+}
+
+/// Driving while searching. The robot decides where to go from a cell once it has seen the cell's side walls, which
+/// it does a little before a corner there starts; the corners are slow, so that they start late and short.
+pub(crate) const SEARCH: Driving = Driving {
+    cruise: Speed::bounded(550_000),
+    corner: Speed::bounded(400_000),
+    accel: Acceleration::bounded(3_000),
+};
+
+/// Driving the fast run on a route known to be open: fast on the straights, and corners as fast as fits in a cell.
+pub(crate) const FAST: Driving = Driving {
+    cruise: Speed::bounded(3_000_000),
+    corner: Speed::bounded(430_000),
+    accel: Acceleration::bounded(5_000),
+};
+
+/// How fast the robot's yaw rate changes in a corner, in rad/s²: the simulated motors manage about 58. A corner's
+/// yaw rate rises at this rate and falls again, so at a speed v a corner is v * sqrt(2 pi / 50) long.
+const TURN_RATE_ACCEL: f32 = 50.0;
+/// A corner starts this share of its length before the point where its two straights meet, and ends as far past it.
+/// The share comes from integrating the clothoid once.
+const TURN_REACH_SHARE: f32 = 0.595;
+/// The spacing of the line's samples, in metres.
+const SAMPLE_M: f32 = 0.005;
+/// The robot counts as standing still below this speed, in m/s.
+const STILL_MPS: f32 = 0.05;
+/// The slowest the robot creeps toward a stop it has not reached yet, in m/s.
+const CREEP_MPS: f32 = 0.06;
+/// The robot plans to brake a little more gently than it may, this share of its acceleration, to make up for the
+/// tick it takes to react.
+const BRAKING_SHARE: f32 = 0.8;
+/// How far ahead the robot takes the line's curvature, in seconds of driving: the time it takes to answer a turn.
+const PREVIEW_S: f32 = 0.04;
+/// Heading correction: yaw rate per radian off the line's heading, in 1/s.
+const HEADING_GAIN: f32 = 12.0;
+/// Line correction: the square of the rate, in 1/s, at which an offset from the line dies away; the yaw rate per
+/// metre off is this over the speed.
+const OFFSET_GAIN: f32 = 36.0;
+/// A robot standing still turns on the spot when it faces more than this away from the line, 35 degrees...
+const PIVOT_START_RAD: f32 = 0.6;
+/// ...until it faces less than this away, 2 degrees.
+const PIVOT_DONE_RAD: f32 = 0.035;
+/// Turning on the spot: yaw rate per radian left to turn, and the fastest turn, in rad/s.
+const PIVOT_GAIN: f32 = 8.0;
+const PIVOT_RATE_MAX: f32 = 7.0;
+/// The fastest the robot turns while driving, in rad/s.
+const YAW_RATE_MAX: f32 = 12.0;
+
+/// What the robot does at a tick, for its status line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Doing {
+    /// Standing at the route's end.
+    Holding,
+    /// Turning on the spot.
+    Turning,
+    /// Driving along the route.
+    Driving,
+}
+
+/// The cells the robot drives through, each a neighbour of the one before.
+#[derive(Debug, Clone)]
+pub(crate) struct Route {
+    /// From the cell the robot is in to the route's end; never empty.
+    cells: VecDeque<Cell>,
+    /// The direction the robot entered the first cell in, `None` once it stands at its centre.
+    entered: Option<Dir>,
+    /// The robot is turning on the spot to face the line.
+    pivoting: bool,
+    /// The robot stands at the route's end.
+    finished: bool,
+    /// The direction the robot faces while it stands at the route's end; square to the maze when `None`.
+    facing: Option<Dir>,
+}
+
+/// A point on the line the robot follows.
+#[derive(Debug, Clone, Copy)]
+struct Sample {
+    x_m: f32,
+    y_m: f32,
+    heading_rad: f32,
+    /// Left positive, in 1/m.
+    curvature: f32,
+    /// The fastest the robot may pass here.
+    speed_mps_max: f32,
+}
+
+impl Route {
+    /// A route that starts and ends at `cell`: the robot stands at its centre.
+    pub(crate) fn at(cell: Cell) -> Self {
+        Self::through(vec![cell]).expect("a route of one cell is not empty")
+    }
+
+    /// The route through `cells` from the centre of the first, or `None` when it has none.
+    pub(crate) fn through(cells: Vec<Cell>) -> Option<Self> {
+        (!cells.is_empty()).then(|| Self {
+            cells: cells.into(),
+            entered: None,
+            pivoting: false,
+            finished: false,
+            facing: None,
+        })
+    }
+
+    /// The route's last cell.
+    pub(crate) fn last(&self) -> Cell {
+        *self.cells.back().expect("a route is never empty")
+    }
+
+    /// The cell the robot drives to now: the next one on the route, or the last when it is in it.
+    pub(crate) fn next(&self) -> Cell {
+        self.cells.get(1).copied().unwrap_or_else(|| self.last())
+    }
+
+    /// The cells ahead of the one the robot is in.
+    pub(crate) fn cells_ahead(&self) -> usize {
+        self.cells.len() - 1
+    }
+
+    /// The direction the route enters its last cell in, if it is known: `None` when the robot stands at the end.
+    pub(crate) fn end_heading(&self) -> Option<Dir> {
+        let mut back = self.cells.iter().rev();
+        match (back.next(), back.next()) {
+            (Some(&last), Some(&before)) => Dir::between(before, last),
+            _ => self.entered,
+        }
+    }
+
+    /// Adds `cell` at the end of the route.
+    ///
+    /// # Panics
+    ///
+    /// When `cell` is no neighbour of the route's last cell: a route is driven cell by cell.
+    pub(crate) fn push(&mut self, cell: Cell) {
+        assert!(
+            Dir::between(self.last(), cell).is_some(),
+            "a route goes from a cell to its neighbour"
+        );
+        self.cells.push_back(cell);
+        self.finished = false;
+        self.facing = None;
+    }
+
+    /// Has the robot face `dir` while it stands at the route's end, to look that way.
+    pub(crate) fn face(&mut self, dir: Dir) {
+        self.facing = Some(dir);
+    }
+
+    /// Whether the robot has driven the whole route and stands at its end.
+    pub(crate) fn is_finished(&self) -> bool {
+        self.finished
+    }
+
+    /// The command that drives the robot along the route for one tick of `tick_period`, from `pose` at `speed`.
+    ///
+    /// # Errors
+    ///
+    /// [`SolverFault::BadAnswer`] when a speed or yaw rate does not fit the contract, which a broken pose can cause.
+    pub(crate) fn drive(
+        &mut self,
+        geometry: &Geometry,
+        pose: &Pose,
+        speed_now: Speed,
+        driving: &Driving,
+        tick_period: Period,
+    ) -> Result<(Command, Doing), SolverFault> {
+        let speed_mps = mps(speed_now);
+        self.advance(geometry, pose);
+        let mut line = self.line(geometry, driving);
+        let mut nearest = nearest(&line, pose);
+        if nearest + 1 >= line.len() && speed_mps.abs() < STILL_MPS {
+            // stopped at the end of the line: the robot sets out from this cell's centre now
+            self.entered = None;
+            self.finished = self.cells.len() == 1;
+            line = self.line(geometry, driving);
+            nearest = 0;
+        }
+        if self.finished {
+            // square up to the maze, or face where the solver wants to look
+            let facing = self.facing.unwrap_or_else(|| pose.nearest_dir().0);
+            let facing_away = wrap(facing.heading_rad() - pose.yaw_rad);
+            if facing_away.abs() < PIVOT_DONE_RAD {
+                return Ok((twist(0.0, 0.0, driving)?, Doing::Holding));
+            }
+            return Ok((pivot(facing_away, driving)?, Doing::Turning));
+        }
+        let Some(&here) = line.get(nearest) else {
+            return Ok((twist(0.0, 0.0, driving)?, Doing::Holding));
+        };
+
+        let facing_away = wrap(here.heading_rad - pose.yaw_rad);
+        if !self.pivoting {
+            self.pivoting = speed_mps.abs() < STILL_MPS && facing_away.abs() > PIVOT_START_RAD;
+        } else if facing_away.abs() < PIVOT_DONE_RAD {
+            self.pivoting = false;
+        }
+        if self.pivoting {
+            return Ok((pivot(facing_away, driving)?, Doing::Turning));
+        }
+
+        // the speed: the limit a tick's drive ahead, where the command takes effect
+        let reaction = (speed_mps.abs() * seconds(tick_period) / SAMPLE_M) as usize;
+        let profile = braking_profile(&line, driving);
+        let limit = profile
+            .get(nearest + reaction)
+            .or_else(|| profile.last())
+            .copied()
+            .unwrap_or(0.0);
+        let to_stop_m = (line.len() - 1 - nearest) as f32 * SAMPLE_M;
+        let speed_target = if limit < CREEP_MPS && to_stop_m > SAMPLE_M {
+            CREEP_MPS
+        } else {
+            limit
+        };
+
+        // the yaw rate: the line's own turn a little ahead, and corrections back onto the line
+        let preview = (speed_mps.abs() * PREVIEW_S / SAMPLE_M) as usize;
+        let curvature = line.get(nearest + preview).map_or(0.0, |s| s.curvature);
+        let off_left_m = offset_left(pose, &here);
+        let offset_gain = OFFSET_GAIN / speed_mps.abs().max(0.2);
+        let rate =
+            speed_target.mul_add(curvature, HEADING_GAIN * facing_away) - offset_gain * off_left_m;
+        let rate = rate.clamp(-YAW_RATE_MAX, YAW_RATE_MAX);
+        Ok((twist(speed_target, rate, driving)?, Doing::Driving))
+    }
+
+    /// Drops the first cell once the robot has driven into the next.
+    fn advance(&mut self, geometry: &Geometry, pose: &Pose) {
+        let Some(cell) = geometry.cell_at(pose.x_m, pose.y_m) else {
+            return;
+        };
+        if let (Some(&from), Some(&to)) = (self.cells.front(), self.cells.get(1))
+            && to == cell
+        {
+            self.cells.pop_front();
+            self.entered = Dir::between(from, to);
+        }
+    }
+
+    /// The line from the robot's cell up to where it stops next: the route's end, or the cell where it turns back.
+    fn line(&self, geometry: &Geometry, driving: &Driving) -> Vec<Sample> {
+        let mut line = Vec::new();
+        for (i, &cell) in self.cells.iter().enumerate() {
+            let into = match i.checked_sub(1).and_then(|before| self.cells.get(before)) {
+                Some(&before) => Dir::between(before, cell),
+                None => self.entered,
+            };
+            let out_of = self
+                .cells
+                .get(i + 1)
+                .and_then(|&after| Dir::between(cell, after));
+            if piece(&mut line, geometry, driving, cell, into, out_of) == Piece::Stops {
+                break;
+            }
+        }
+        line
+    }
+}
+
+/// Whether the robot drives on after a cell's piece of line or stops at its centre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Piece {
+    DrivesOn,
+    Stops,
+}
+
+/// Adds the piece of line through `cell` to `line`, entered in direction `into` (from its centre when `None`) and
+/// left in direction `out_of` (to stop at its centre when `None`).
+fn piece(
+    line: &mut Vec<Sample>,
+    geometry: &Geometry,
+    driving: &Driving,
+    cell: Cell,
+    into: Option<Dir>,
+    out_of: Option<Dir>,
+) -> Piece {
+    let centre = geometry.centre(cell);
+    let half_m = 0.5 * geometry.cell_m;
+    let cruise_mps = mps(driving.cruise);
+    match (into, out_of) {
+        // from the centre on, as at the start or after turning on the spot
+        (None, Some(out_of)) => {
+            straight(line, centre, out_of, (0.0, half_m), cruise_mps);
+            Piece::DrivesOn
+        }
+        (Some(into), Some(out_of)) if out_of == into => {
+            straight(line, centre, into, (-half_m, half_m), cruise_mps);
+            Piece::DrivesOn
+        }
+        (Some(into), Some(out_of)) if out_of != into.back() => {
+            let (length_m, corner_mps) = corner(driving, half_m);
+            let reach_m = TURN_REACH_SHARE * length_m;
+            straight(line, centre, into, (-half_m, -reach_m), cruise_mps);
+            turn(line, centre, (into, out_of), length_m, corner_mps);
+            straight(line, centre, out_of, (reach_m, half_m), cruise_mps);
+            Piece::DrivesOn
+        }
+        // up to the centre and stop: at the route's end, or to turn back; at corner speed where a corner would
+        // start, since the end of a route still searched may turn out to be one
+        (Some(into), _) => {
+            let (length_m, corner_mps) = corner(driving, half_m);
+            let reach_m = TURN_REACH_SHARE * length_m;
+            straight(line, centre, into, (-half_m, -reach_m), cruise_mps);
+            straight(line, centre, into, (-reach_m, 0.0), corner_mps);
+            line.push(Sample {
+                x_m: centre.0,
+                y_m: centre.1,
+                heading_rad: into.heading_rad(),
+                curvature: 0.0,
+                speed_mps_max: 0.0,
+            });
+            Piece::Stops
+        }
+        (None, None) => Piece::Stops,
+    }
+}
+
+/// Adds samples along `dir` through `centre`, `span` from and up to how far ahead of it.
+fn straight(
+    line: &mut Vec<Sample>,
+    centre: (f32, f32),
+    dir: Dir,
+    (from_m, to_m): (f32, f32),
+    speed_mps_max: f32,
+) {
+    let (ux, uy) = dir.unit();
+    let count = ((to_m - from_m) / SAMPLE_M).round() as usize;
+    line.extend((0..count).map(|i| {
+        let along_m = (i as f32).mul_add(SAMPLE_M, from_m);
+        Sample {
+            x_m: ux.mul_add(along_m, centre.0),
+            y_m: uy.mul_add(along_m, centre.1),
+            heading_rad: dir.heading_rad(),
+            curvature: 0.0,
+            speed_mps_max,
+        }
+    }));
+}
+
+/// A corner's length and speed: the corner's speed is `driving.corner`, or less where a corner at that speed would
+/// reach farther than `reach_max_m` from where its straights meet.
+fn corner(driving: &Driving, reach_max_m: f32) -> (f32, f32) {
+    // the yaw rate rises for half the corner and falls for the other half: at speed v the corner is
+    // v * sqrt(2 pi / TURN_RATE_ACCEL) long
+    let length_per_mps = (TAU / TURN_RATE_ACCEL).sqrt();
+    let corner_mps = mps(driving.corner).min(reach_max_m / TURN_REACH_SHARE / length_per_mps);
+    (corner_mps * length_per_mps, corner_mps)
+}
+
+/// Adds samples on the quarter turn of `length_m` from `into` to `out_of` in the cell at `centre`.
+///
+/// The curvature rises evenly from none to its peak halfway and falls back to none, so the yaw rate changes at a
+/// steady rate at a steady speed: a clothoid turn, which the robot can follow where it cannot jump onto an arc. The
+/// turn starts and ends [`TURN_REACH_SHARE`] of its length from the cell's centre.
+fn turn(
+    line: &mut Vec<Sample>,
+    centre: (f32, f32),
+    (into, out_of): (Dir, Dir),
+    length_m: f32,
+    speed_mps_max: f32,
+) {
+    let (ux, uy) = into.unit();
+    let (wx, wy) = out_of.unit();
+    let left: f32 = if out_of == into.left() { 1.0 } else { -1.0 };
+    let count = (length_m / SAMPLE_M).round().max(2.0) as usize;
+    let step_m = length_m / count as f32;
+    let peak = PI / length_m;
+    let reach_m = TURN_REACH_SHARE * length_m;
+    // ahead along `into` and over toward `out_of`, from where the turn starts
+    let (mut ahead_m, mut over_m, mut turned) = (0.0f32, 0.0f32, 0.0f32);
+    for i in 0..count {
+        let s_m = (i as f32 + 0.5) * step_m;
+        let curvature = peak * (1.0 - (2.0 * s_m / length_m - 1.0).abs());
+        line.push(Sample {
+            x_m: ux.mul_add(ahead_m - reach_m, wx.mul_add(over_m, centre.0)),
+            y_m: uy.mul_add(ahead_m - reach_m, wy.mul_add(over_m, centre.1)),
+            heading_rad: wrap(left.mul_add(turned, into.heading_rad())),
+            curvature: left * curvature,
+            speed_mps_max,
+        });
+        let mid = curvature.mul_add(0.5 * step_m, turned);
+        ahead_m = mid.cos().mul_add(step_m, ahead_m);
+        over_m = mid.sin().mul_add(step_m, over_m);
+        turned = curvature.mul_add(step_m, turned);
+    }
+}
+
+/// The index of the sample of `line` nearest to the robot.
+fn nearest(line: &[Sample], pose: &Pose) -> usize {
+    let distance_m = |s: &Sample| (s.x_m - pose.x_m).hypot(s.y_m - pose.y_m);
+    line.iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| distance_m(a).total_cmp(&distance_m(b)))
+        .map_or(0, |(i, _)| i)
+}
+
+/// How far the robot is to the left of the line at `sample`.
+fn offset_left(pose: &Pose, sample: &Sample) -> f32 {
+    let (dx, dy) = (pose.x_m - sample.x_m, pose.y_m - sample.y_m);
+    let (sin, cos) = sample.heading_rad.sin_cos();
+    dy.mul_add(cos, -dx * sin)
+}
+
+/// The fastest the robot may be at each sample: its own limit, lowered so the robot can brake in time for every
+/// slower sample after it.
+fn braking_profile(line: &[Sample], driving: &Driving) -> Vec<f32> {
+    let braking_mps2 = BRAKING_SHARE * mps2(driving.accel);
+    let mut profile: Vec<f32> = line.iter().map(|s| s.speed_mps_max).collect();
+    let mut after_mps = 0.0f32;
+    for limit in profile.iter_mut().rev() {
+        after_mps = limit.min(
+            after_mps
+                .mul_add(after_mps, 2.0 * braking_mps2 * SAMPLE_M)
+                .sqrt(),
+        );
+        *limit = after_mps;
+    }
+    profile
+}
+
+/// Turning on the spot toward a heading `facing_away` radians to the left.
+fn pivot(facing_away: f32, driving: &Driving) -> Result<Command, SolverFault> {
+    let rate = (PIVOT_GAIN * facing_away).clamp(-PIVOT_RATE_MAX, PIVOT_RATE_MAX);
+    twist(0.0, rate, driving)
+}
+
+/// A twist command: `speed_mps` ahead while turning at `rate`, rad/s left.
+fn twist(speed_mps: f32, rate: f32, driving: &Driving) -> Result<Command, SolverFault> {
+    Ok(Command::Twist {
+        speed: speed(speed_mps)?,
+        yaw_rate: yaw_rate(rate)?,
+        accel: driving.accel,
+    })
+}

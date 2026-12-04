@@ -24,6 +24,7 @@ gripandgo is a micromouse simulator: rigid-body cornering physics at 1 kHz, a 3D
 | `crates/mm-tape/` | `mm-tape` | Records a session at full rate as an eventfull run on ww_tape: `TapeProject`, `RunRecorder` |
 | `crates/mm-gui/` | `mm-gui` | `mmsim-gui`: the eframe app |
 | `examples/rust_template/` | `rust-sdk-template` | Starter for a Rust solver binary; `examples/c_template`, `cpp_template` for C and C++ |
+| `examples/reference_rust/` | `rust-reference-solver` | A Rust solver that solves the maze: flood-fill search, return, fast run |
 
 ## Commands
 

@@ -1,0 +1,23 @@
+[package]
+name = "rust-reference-solver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+description = "Reference micromouse solver in Rust: flood-fill search to the goal, the way back, then a fast run"
+
+[[bin]]
+name = "rust-reference-solver"
+path = "src/main.rs"
+
+[dependencies]
+micromouse-sdk.workspace = true
+
+[dev-dependencies]
+mm-core.workspace = true
+
+[lints]
+workspace = true

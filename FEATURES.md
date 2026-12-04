@@ -90,6 +90,15 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `c_status_helper_cuts_at_a_character_boundary` in `crates/mm-solver-host/src/tests.rs`.
 - ✅ **SDK-4 staged-plugin-copies**
   - No staged copies: each load starts a fresh solver process, which removes its socket when it ends.
+- ✅ **SDK-5 reference-solver**
+  - A Rust reference solver that solves the maze, beside the templates, which do not. It maps walls from the
+    rangefinders and flood-fills distances to the goal. It searches to the goal, returns to the start through
+    unseen cells where that looks as short, then makes a fast run on the shortest known path: clothoid corners, a
+    braking profile, up to 3 m/s on straights.
+  - `mmsim run --algo reference_rust`; `mmsim algo list` and the `mmsim-gui` solver list name it.
+  - Where: `examples/reference_rust/`, `crates/mm-gui/src/presets.rs`, `crates/mm-cli/src/main.rs`.
+  - Tested: `it_solves_the_apec_classic_maze`, `it_solves_a_random_maze` (search reaches the goal, the fast run
+    is faster than the first arrival); all four bundled mazes with all three robots and 15 generated mazes by hand.
 
 ## Desktop app (`GUI`)
 
