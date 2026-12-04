@@ -103,15 +103,6 @@ pub(crate) enum Wall {
     Closed,
 }
 
-/// How a flood fill treats a wall the solver has not seen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Unseen {
-    /// As open: the hopeful distance, which leads the robot into the unknown.
-    Open,
-    /// As closed: the distance over walls seen to be open only, a path the robot can surely drive.
-    Closed,
-}
-
 /// The distance of a cell no path reaches.
 pub(crate) const UNREACHABLE: u16 = u16::MAX;
 
@@ -146,6 +137,11 @@ impl WallMap {
             map.set(Cell { col, row }, Dir::East, Wall::Closed);
         }
         map
+    }
+
+    /// The maze's width and height, in cells.
+    pub(crate) const fn size(&self) -> (u8, u8) {
+        (self.width, self.height)
     }
 
     /// Whether `cell` lies in the maze.
@@ -208,8 +204,9 @@ impl WallMap {
     }
 
     /// Cells counted from the nearest of `targets` to every cell, the flood fill: a breadth-first search out from
-    /// the targets through every wall that is not closed, unseen walls taken as `unseen` says.
-    pub(crate) fn flood(&self, targets: &[Cell], unseen: Unseen) -> Distances {
+    /// the targets through every wall not seen to be closed. It is the hopeful distance, which leads the robot into
+    /// the unknown.
+    pub(crate) fn flood(&self, targets: &[Cell]) -> Distances {
         let mut distances = Distances {
             width: self.width,
             cells: vec![UNREACHABLE; self.walls.len()],
@@ -223,13 +220,8 @@ impl WallMap {
         while let Some(cell) = queue.pop_front() {
             let next = distances.get(cell).saturating_add(1);
             for dir in Dir::ALL {
-                let passable = match self.wall(cell, dir) {
-                    Wall::Open => true,
-                    Wall::Unknown => unseen == Unseen::Open,
-                    Wall::Closed => false,
-                };
                 if let Some(neighbour) = self.neighbour(cell, dir)
-                    && passable
+                    && self.wall(cell, dir) != Wall::Closed
                     && distances.get(neighbour) == UNREACHABLE
                     && distances.set(neighbour, next)
                 {
@@ -258,29 +250,6 @@ impl WallMap {
             .filter_map(|dir| self.neighbour(cell, dir))
             .filter(|&n| distances.get(n) != UNREACHABLE)
             .min_by_key(|&n| distances.get(n))
-    }
-
-    /// The shortest path from `start` to the nearest of `goals` over walls seen to be open, both ends included, with
-    /// as few turns as the choice among equally short paths allows when it is made cell by cell.
-    pub(crate) fn known_path(
-        &self,
-        start: Cell,
-        heading: Dir,
-        goals: &[Cell],
-    ) -> Option<Vec<Cell>> {
-        let distances = self.flood(goals, Unseen::Closed);
-        if distances.get(start) == UNREACHABLE {
-            return None;
-        }
-        let mut path = vec![start];
-        let (mut cell, mut heading) = (start, heading);
-        while distances.get(cell) > 0 {
-            let next = self.next_cell(cell, heading, &distances)?;
-            heading = Dir::between(cell, next)?;
-            path.push(next);
-            cell = next;
-        }
-        Some(path)
     }
 }
 
@@ -336,16 +305,21 @@ mod tests {
 
     #[test]
     fn the_flood_counts_cells_around_a_wall() {
-        // a 3 by 1 corridor with the goal at its east end and a wall seen before it
-        let mut map = WallMap::new(3, 1);
-        map.set(cell(0, 0), Dir::East, Wall::Open);
-        let hopeful = map.flood(&[cell(2, 0)], Unseen::Open);
-        assert_eq!(hopeful.get(cell(0, 0)), 2);
-        let known = map.flood(&[cell(2, 0)], Unseen::Closed);
-        assert_eq!(known.get(cell(0, 0)), UNREACHABLE);
-        map.set(cell(1, 0), Dir::East, Wall::Open);
-        let path = map.known_path(cell(0, 0), Dir::East, &[cell(2, 0)]);
-        assert_eq!(path, Some(vec![cell(0, 0), cell(1, 0), cell(2, 0)]));
+        // a 3 by 2 maze with the goal at the south-east corner and a wall seen east of the start
+        let mut map = WallMap::new(3, 2);
+        assert_eq!(
+            map.flood(&[cell(2, 0)]).get(cell(0, 0)),
+            2,
+            "unseen walls are open"
+        );
+        map.set(cell(0, 0), Dir::East, Wall::Closed);
+        assert_eq!(
+            map.flood(&[cell(2, 0)]).get(cell(0, 0)),
+            4,
+            "round the wall"
+        );
+        map.set(cell(0, 0), Dir::North, Wall::Closed);
+        assert_eq!(map.flood(&[cell(2, 0)]).get(cell(0, 0)), UNREACHABLE);
     }
 
     #[test]
@@ -360,7 +334,7 @@ mod tests {
         ] {
             map.set(c, d, Wall::Open);
         }
-        let distances = map.flood(&[cell(1, 1)], Unseen::Closed);
+        let distances = map.flood(&[cell(1, 1)]);
         assert_eq!(
             map.next_cell(cell(0, 0), Dir::North, &distances),
             Some(cell(0, 1))

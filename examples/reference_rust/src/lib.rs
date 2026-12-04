@@ -8,7 +8,8 @@
 //! 1. Search: from the start to the goal, the flood fill taking unseen walls as open.
 //! 2. Return: from the goal back to the start the same way. Where a way through cells not yet seen looks as short as
 //!    the known one, the robot takes it, and so explores cells that may lie on a shorter path at little cost.
-//! 3. Fast run: the shortest path over walls seen to be open, driven fast: a straight of many cells is one long run.
+//! 3. Fast run: the quickest line over walls seen to be open, driven fast (`plan.rs`). It runs diagonally through
+//!    zig-zags and turns wide where the walls leave room.
 //!
 //! The robot commits only to a cell whose walls it has all seen, so it never drives into a wall it has yet to find.
 //! `sense.rs` reads the walls from the rangefinders, and `drive.rs` drives the route. `main.rs` serves the solver to
@@ -18,12 +19,13 @@
 mod drive;
 mod geometry;
 mod maze;
+mod plan;
 mod sense;
 mod units;
 
 use drive::{Doing, Driving, FAST, Route, SEARCH};
 use geometry::{Geometry, Pose};
-use maze::{Dir, Unseen, Wall, WallMap};
+use maze::{Dir, Wall, WallMap};
 use micromouse_sdk::MicromouseSolver;
 use micromouse_sdk::mm_api::{
     Cell, Command, ConfigOwned, Period, Phase, ReplyOwned, SensorFrame, SolverFault,
@@ -62,6 +64,8 @@ struct Run {
     driving: Driving,
     /// The cell the robot was in at the last tick.
     cell: Cell,
+    /// The fast run's plan: how many moves it has and how long it should take, in seconds.
+    fast_run: Option<(usize, f32)>,
 }
 
 impl MicromouseSolver for Solver {
@@ -90,6 +94,7 @@ impl MicromouseSolver for Solver {
             route: Route::at(config.start),
             driving: SEARCH.within_grip(&geometry),
             cell: config.start,
+            fast_run: None,
         });
         Ok(())
     }
@@ -187,7 +192,7 @@ impl Run {
                 .route
                 .end_heading()
                 .unwrap_or_else(|| pose.nearest_dir().0);
-            let distances = self.map.flood(targets, Unseen::Open);
+            let distances = self.map.flood(targets);
             let Some(next) = self.map.next_cell(end, heading, &distances) else {
                 return;
             };
@@ -195,14 +200,20 @@ impl Run {
         }
     }
 
-    /// Sets out on the fast run from the start: the shortest path to the goal over walls seen to be open.
+    /// Sets out on the fast run from the start: the quickest line to the goal over walls seen to be open.
     fn plan_fast_run(&mut self, pose: &Pose) -> Result<(), SolverFault> {
-        let path = self
-            .map
-            .known_path(self.start, pose.nearest_dir().0, &self.goals)
-            .ok_or(SolverFault::Unsupported)?;
-        self.route = Route::through(path).ok_or(SolverFault::Unsupported)?;
-        self.driving = FAST.within_grip(&self.geometry);
+        let driving = FAST.within_grip(&self.geometry);
+        let plan = plan::fast_run(
+            &self.map,
+            &self.geometry,
+            plan::Limits::of(&driving, &self.geometry),
+            (self.start, pose.yaw_rad),
+            &self.goals,
+        )
+        .ok_or(SolverFault::Unsupported)?;
+        self.fast_run = Some((plan.moves.len(), plan.estimate_s));
+        self.route = Route::planned(&self.geometry, plan.line).ok_or(SolverFault::Unsupported)?;
+        self.driving = driving;
         self.phase = Phase::SpeedRun;
         Ok(())
     }
@@ -219,7 +230,12 @@ impl Run {
             Doing::Turning => "turning",
             Doing::Driving => "driving",
         };
-        let cells = self.map.flood(targets, Unseen::Open).get(self.cell);
-        format!("{phase}: {doing}, {cells} cells to go")
+        let cells = self.map.flood(targets).get(self.cell);
+        match self.fast_run {
+            Some((moves, estimate_s)) if self.phase == Phase::SpeedRun => {
+                format!("{phase}, {moves} moves in {estimate_s:.1} s: {doing}, {cells} cells to go")
+            }
+            _ => format!("{phase}: {doing}, {cells} cells to go"),
+        }
     }
 }

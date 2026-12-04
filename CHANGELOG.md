@@ -27,6 +27,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Each recorded run names its types' wire versions; a reader refuses another line or a newer revision (SIM-5).
 - An evolution test checks the stored types against their `api_snapshots/`; a change needs its wire bump (SIM-5).
 - `mmsim run --csv-hz N` thins the CSV export to N rows a second, at the nearest physics steps (CLI-2).
+- The reference solver's fast run takes diagonals and wide turns, chosen by time over the known maze (SDK-5).
 
 ### Changed
 

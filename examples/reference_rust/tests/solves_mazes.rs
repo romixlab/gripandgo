@@ -1,5 +1,5 @@
 //! The reference solver in the simulator, headless: it reaches the goal, drives back to the start, and its fast run
-//! reaches the goal sooner than the search did.
+//! reaches the goal sooner than the search did, all without touching a wall.
 
 use micromouse_sdk::mm_api::Phase;
 use mm_core::cad::CadModel;
@@ -96,6 +96,7 @@ fn solves(maze: Maze) {
         fast_run_s < first_arrival_s,
         "{report}: the fast run is no faster"
     );
+    assert_eq!(summary.collision_count, 0, "{report}: the robot hit a wall");
 }
 
 #[test]
