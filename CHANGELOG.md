@@ -15,7 +15,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
-- Maze files and replays whose grid does not add up (size, cell count, start or goals outside the maze) are rejected on load instead of crashing later; a side may be at most 256 cells.
+- Maze files and replays with an inconsistent grid are rejected on load instead of crashing.
 
 ## [0.1.0] - 2026-12-03
 
