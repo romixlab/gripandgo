@@ -1,6 +1,10 @@
 //! `mmsim`: headless micromouse simulation runs, renders, sweeps, and maze and project tools.
+#![expect(
+    clippy::print_stdout,
+    reason = "mmsim is a command-line tool: every command handler reports its result on stdout"
+)]
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use micromouse_sdk::MicromouseSolver;
 use mm_core::cad::{
     encode_binary_stl, encode_obj, generate_parametric_mouse_tris, CadModel, CadUnits,
@@ -11,8 +15,10 @@ use mm_core::physics::RobotProfile;
 use mm_core::plugin::{compile_if_needed, BuiltinDemoSolver, DynamicPluginSolver};
 use mm_core::render2d::{render_run_png, render_run_svg, RenderOptions};
 use mm_core::sim::{ReplayRecording, RunSummary, SimSettings, SimulationSession, TrailColorMode};
+use std::fmt::{self, Write as _};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 #[derive(Parser)]
 #[command(
@@ -69,124 +75,10 @@ impl From<CliWallDir> for CardinalDir {
 #[derive(Subcommand)]
 enum Commands {
     /// Run a Micromouse simulation headless with optional 2D PNG/SVG trail rendering and telemetry export
-    Run {
-        /// Path or preset name for `.maze` / `.toml` / `.json` maze (omit to use default 16x16 classic maze)
-        #[arg(short, long)]
-        maze: Option<String>,
-
-        /// Generate an on-the-fly solvable maze of size `WxH` (e.g. `16x16` or `8x8`) instead of loading a file
-        #[arg(long)]
-        gen_maze: Option<String>,
-
-        /// Seed used with `--gen-maze`
-        #[arg(long, default_value_t = 42)]
-        seed: u64,
-
-        /// Algorithm path (`.c`, `.cpp`, `Cargo.toml`, crate dir, `.so`, or `builtin`)
-        #[arg(short, long, default_value = "builtin")]
-        algo: String,
-
-        /// Robot `.toml` profile path or preset name
-        #[arg(short, long)]
-        robot: Option<String>,
-
-        /// Override 3D CAD model file (`.stl` or `.obj`)
-        #[arg(long)]
-        cad: Option<PathBuf>,
-
-        /// Override robot weight in grams (e.g. `95.0`)
-        #[arg(long)]
-        mass_g: Option<f32>,
-
-        /// Override static tire friction coefficient (e.g. `0.85`)
-        #[arg(long)]
-        mu_static: Option<f32>,
-
-        /// Override kinetic (sliding) tire friction coefficient (e.g. `0.60`)
-        #[arg(long)]
-        mu_kinetic: Option<f32>,
-
-        /// Optional vacuum fan downforce in Newtons
-        #[arg(long)]
-        downforce_n: Option<f32>,
-
-        /// Sensor & algorithm polling frequency in Hz
-        #[arg(long, default_value_t = 50.0)]
-        sensor_hz: f32,
-
-        /// Maximum simulated duration in seconds
-        #[arg(long, default_value_t = 120.0)]
-        max_time: f32,
-
-        /// Stop immediately upon first reaching the goal cell (skip return & fast run)
-        #[arg(long)]
-        stop_on_first_goal: bool,
-
-        /// Color gradient mode for rendered trail
-        #[arg(long, value_enum, default_value_t = CliTrailMode::Progress)]
-        trail_mode: CliTrailMode,
-
-        /// Render 2D maze + gradient trail + 3D CAD chassis to a PNG image
-        #[arg(long)]
-        render_png: Option<PathBuf>,
-
-        /// Render 2D maze + gradient trail + 3D CAD chassis to an SVG vector file
-        #[arg(long)]
-        render_svg: Option<PathBuf>,
-
-        /// Image resolution in pixels for `--render-png` / `--render-svg`
-        #[arg(long, default_value_t = 1080)]
-        image_size: u32,
-
-        /// Export step-by-step physics & trajectory telemetry to CSV
-        #[arg(long)]
-        export_csv: Option<PathBuf>,
-
-        /// Export full replay recording JSON (can be opened or rendered later)
-        #[arg(long)]
-        export_replay: Option<PathBuf>,
-
-        /// Emit machine-readable JSON summary to stdout
-        #[arg(long)]
-        json: bool,
-    },
+    Run(RunArgs),
 
     /// Run a batch parameter sweep across weights and traction coefficients to benchmark cornering
-    Sweep {
-        #[arg(short, long)]
-        maze: Option<String>,
-
-        #[arg(short, long, default_value = "builtin")]
-        algo: String,
-
-        #[arg(long)]
-        cad: Option<PathBuf>,
-
-        /// Comma-separated robot masses in grams (e.g. `55,95,150`)
-        #[arg(long, default_value = "58,95,165")]
-        masses_g: String,
-
-        /// Comma-separated static friction coefficients (e.g. `0.45,0.75,1.10`)
-        #[arg(long, default_value = "0.50,0.85,1.15")]
-        mu_statics: String,
-
-        /// Ratio `mu_kinetic / mu_static` for swept friction points
-        #[arg(long, default_value_t = 0.70)]
-        kinetic_ratio: f32,
-
-        #[arg(long, default_value_t = 50.0)]
-        sensor_hz: f32,
-
-        #[arg(long, default_value_t = 90.0)]
-        max_time: f32,
-
-        #[arg(long)]
-        stop_on_first_goal: bool,
-
-        /// Optional CSV path to save sweep benchmark results
-        #[arg(long)]
-        export_csv: Option<PathBuf>,
-    },
+    Sweep(SweepArgs),
 
     /// Create, inspect, validate, and edit Micromouse mazes
     Maze {
@@ -207,23 +99,146 @@ enum Commands {
     },
 
     /// Inspect a saved `.json` replay recording and render any timestamp to PNG/SVG
-    Replay {
-        /// Path to replay `.json`
-        replay: PathBuf,
+    Replay(ReplayArgs),
+}
 
-        /// Optional timestamp in seconds to render up to (defaults to end of run)
-        #[arg(long)]
-        at_time: Option<f32>,
+#[derive(Args)]
+struct RunArgs {
+    /// Path or preset name for `.maze` / `.toml` / `.json` maze (omit to use default 16x16 classic maze)
+    #[arg(short, long)]
+    maze: Option<String>,
 
-        #[arg(long, value_enum, default_value_t = CliTrailMode::Progress)]
-        trail_mode: CliTrailMode,
+    /// Generate an on-the-fly solvable maze of size `WxH` (e.g. `16x16` or `8x8`) instead of loading a file
+    #[arg(long)]
+    gen_maze: Option<String>,
 
-        #[arg(long)]
-        render_png: Option<PathBuf>,
+    /// Seed used with `--gen-maze`
+    #[arg(long, default_value_t = 42)]
+    seed: u64,
 
-        #[arg(long)]
-        render_svg: Option<PathBuf>,
-    },
+    /// Algorithm path (`.c`, `.cpp`, `Cargo.toml`, crate dir, `.so`, or `builtin`)
+    #[arg(short, long, default_value = "builtin")]
+    algo: String,
+
+    /// Robot `.toml` profile path or preset name
+    #[arg(short, long)]
+    robot: Option<String>,
+
+    /// Override 3D CAD model file (`.stl` or `.obj`)
+    #[arg(long)]
+    cad: Option<PathBuf>,
+
+    /// Override robot weight in grams (e.g. `95.0`)
+    #[arg(long)]
+    mass_g: Option<f32>,
+
+    /// Override static tire friction coefficient (e.g. `0.85`)
+    #[arg(long)]
+    mu_static: Option<f32>,
+
+    /// Override kinetic (sliding) tire friction coefficient (e.g. `0.60`)
+    #[arg(long)]
+    mu_kinetic: Option<f32>,
+
+    /// Optional vacuum fan downforce in Newtons
+    #[arg(long)]
+    downforce_n: Option<f32>,
+
+    /// Sensor & algorithm polling frequency in Hz
+    #[arg(long, default_value_t = 50.0)]
+    sensor_hz: f32,
+
+    /// Maximum simulated duration in seconds
+    #[arg(long, default_value_t = 120.0)]
+    max_time: f32,
+
+    /// Stop immediately upon first reaching the goal cell (skip return & fast run)
+    #[arg(long)]
+    stop_on_first_goal: bool,
+
+    /// Color gradient mode for rendered trail
+    #[arg(long, value_enum, default_value_t = CliTrailMode::Progress)]
+    trail_mode: CliTrailMode,
+
+    /// Render 2D maze + gradient trail + 3D CAD chassis to a PNG image
+    #[arg(long)]
+    render_png: Option<PathBuf>,
+
+    /// Render 2D maze + gradient trail + 3D CAD chassis to an SVG vector file
+    #[arg(long)]
+    render_svg: Option<PathBuf>,
+
+    /// Image resolution in pixels for `--render-png` / `--render-svg`
+    #[arg(long, default_value_t = 1080)]
+    image_size: u32,
+
+    /// Export step-by-step physics & trajectory telemetry to CSV
+    #[arg(long)]
+    export_csv: Option<PathBuf>,
+
+    /// Export full replay recording JSON (can be opened or rendered later)
+    #[arg(long)]
+    export_replay: Option<PathBuf>,
+
+    /// Emit machine-readable JSON summary to stdout
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+struct SweepArgs {
+    #[arg(short, long)]
+    maze: Option<String>,
+
+    #[arg(short, long, default_value = "builtin")]
+    algo: String,
+
+    #[arg(long)]
+    cad: Option<PathBuf>,
+
+    /// Comma-separated robot masses in grams (e.g. `55,95,150`)
+    #[arg(long, default_value = "58,95,165")]
+    masses_g: String,
+
+    /// Comma-separated static friction coefficients (e.g. `0.45,0.75,1.10`)
+    #[arg(long, default_value = "0.50,0.85,1.15")]
+    mu_statics: String,
+
+    /// Ratio `mu_kinetic / mu_static` for swept friction points
+    #[arg(long, default_value_t = 0.70)]
+    kinetic_ratio: f32,
+
+    #[arg(long, default_value_t = 50.0)]
+    sensor_hz: f32,
+
+    #[arg(long, default_value_t = 90.0)]
+    max_time: f32,
+
+    #[arg(long)]
+    stop_on_first_goal: bool,
+
+    /// Optional CSV path to save sweep benchmark results
+    #[arg(long)]
+    export_csv: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct ReplayArgs {
+    /// Path to replay `.json`
+    replay: PathBuf,
+
+    /// Optional timestamp in seconds to render up to (defaults to end of run)
+    #[arg(long)]
+    at_time: Option<f32>,
+
+    #[arg(long, value_enum, default_value_t = CliTrailMode::Progress)]
+    trail_mode: CliTrailMode,
+
+    #[arg(long)]
+    render_png: Option<PathBuf>,
+
+    #[arg(long)]
+    render_svg: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -296,11 +311,18 @@ enum AlgoCommands {
     },
 }
 
-fn main() {
+#[expect(
+    clippy::print_stderr,
+    reason = "main reports a failed command to the user on stderr"
+)]
+fn main() -> ExitCode {
     let cli = Cli::parse();
-    if let Err(err) = run_cli(cli) {
-        eprintln!("Error: {err}");
-        std::process::exit(1);
+    match run_cli(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -309,473 +331,493 @@ fn run_cli(cli: Cli) -> Result<(), String> {
     let sdk_root = root.join("sdk");
 
     match cli.command {
-        Commands::Run {
-            maze,
-            gen_maze,
-            seed,
-            algo,
-            robot,
-            cad,
-            mass_g,
-            mu_static,
-            mu_kinetic,
-            downforce_n,
-            sensor_hz,
-            max_time,
-            stop_on_first_goal,
-            trail_mode,
-            render_png,
-            render_svg,
-            image_size,
-            export_csv,
-            export_replay,
-            json,
-        } => {
-            let maze_obj = if let Some(spec) = gen_maze {
-                let (w, h) = parse_dims(&spec)?;
-                Maze::generate_solvable(w, h, seed)
-            } else {
-                resolve_maze(&root, maze.as_deref())?
+        Commands::Run(args) => run_simulation(&root, &sdk_root, args),
+        Commands::Sweep(args) => run_sweep(&root, &sdk_root, args),
+        Commands::Maze { action } => run_maze_command(&root, action),
+        Commands::Cad { action } => run_cad_command(action),
+        Commands::Algo { action } => run_algo_command(&root, &sdk_root, action),
+        Commands::Replay(args) => run_replay(args),
+    }
+}
+
+fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), String> {
+    let RunArgs {
+        maze,
+        gen_maze,
+        seed,
+        algo,
+        robot,
+        cad,
+        mass_g,
+        mu_static,
+        mu_kinetic,
+        downforce_n,
+        sensor_hz,
+        max_time,
+        stop_on_first_goal,
+        trail_mode,
+        render_png,
+        render_svg,
+        image_size,
+        export_csv,
+        export_replay,
+        json,
+    } = args;
+    let maze_obj = if let Some(spec) = gen_maze {
+        let (w, h) = parse_dims(&spec)?;
+        Maze::generate_solvable(w, h, seed)
+    } else {
+        resolve_maze(root, maze.as_deref())?
+    };
+
+    let (mut profile, mut cad_model) = resolve_robot(root, robot.as_deref())?;
+    if let Some(cad_path) = cad {
+        cad_model = CadModel::load_from_path(&cad_path, profile.cad_units)?;
+        profile.cad_file = Some(cad_path.to_string_lossy().into_owned());
+    }
+    apply_robot_overrides(&mut profile, mass_g, mu_static, mu_kinetic, downforce_n);
+
+    let (algo_name, solver) = resolve_solver(root, sdk_root, &algo)?;
+    let settings = SimSettings {
+        physics_hz: 1000.0,
+        sensor_hz,
+        max_time_s: max_time,
+        trail_record_hz: 60.0,
+    };
+
+    let mut session =
+        SimulationSession::new(maze_obj, profile, cad_model, settings, algo_name, solver);
+    let summary = session.run_to_completion(stop_on_first_goal);
+
+    let render_opts = RenderOptions {
+        width_px: image_size,
+        height_px: image_size,
+        trail_mode: trail_mode.into(),
+        show_sensors: false,
+        up_to_frame: None,
+    };
+
+    if let Some(ref png_path) = render_png {
+        create_parent_dir(png_path)?;
+        render_run_png(
+            png_path,
+            &session.maze,
+            &session.cad,
+            &session.frames,
+            &render_opts,
+        )?;
+    }
+    if let Some(ref svg_path) = render_svg {
+        create_parent_dir(svg_path)?;
+        render_run_svg(
+            svg_path,
+            &session.maze,
+            &session.cad,
+            &session.frames,
+            &render_opts,
+        )?;
+    }
+    if let Some(ref csv_path) = export_csv {
+        write_telemetry_csv(csv_path, &session)?;
+    }
+    if let Some(ref rep_path) = export_replay {
+        let rep = session.to_replay();
+        let txt = serde_json::to_string_pretty(&rep).map_err(|e| e.to_string())?;
+        fs::write(rep_path, txt).map_err(|e| e.to_string())?;
+    }
+
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?
+        );
+    } else {
+        print_summary(&summary, &session.cad);
+        if let Some(p) = render_png {
+            println!("  Saved PNG   : {}", p.display());
+        }
+        if let Some(p) = render_svg {
+            println!("  Saved SVG   : {}", p.display());
+        }
+        if let Some(p) = export_csv {
+            println!("  Saved CSV   : {}", p.display());
+        }
+        if let Some(p) = export_replay {
+            println!("  Saved Replay: {}", p.display());
+        }
+    }
+    Ok(())
+}
+
+fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String> {
+    let SweepArgs {
+        maze,
+        algo,
+        cad,
+        masses_g,
+        mu_statics,
+        kinetic_ratio,
+        sensor_hz,
+        max_time,
+        stop_on_first_goal,
+        export_csv,
+    } = args;
+    let maze_obj = resolve_maze(root, maze.as_deref())?;
+    let cad_model = if let Some(cp) = cad {
+        CadModel::load_from_path(&cp, CadUnits::Auto)?
+    } else {
+        resolve_robot(root, None)?.1
+    };
+
+    let masses: Vec<f32> = masses_g
+        .split(',')
+        .filter_map(|s| s.trim().parse::<f32>().ok())
+        .collect();
+    let mus: Vec<f32> = mu_statics
+        .split(',')
+        .filter_map(|s| s.trim().parse::<f32>().ok())
+        .collect();
+
+    if masses.is_empty() || mus.is_empty() {
+        return Err("Provide at least one mass and one mu_static value".into());
+    }
+
+    println!(
+        "=== Physics & Cornering Sweep on '{}' (Algo: {}) ===",
+        maze_obj.name, algo
+    );
+    println!(
+        "{:>8} | {:>6} | {:>6} | {:>7} | {:>9} | {:>9} | {:>8} | {:>7} | {:>5}",
+        "Mass(g)", "mu_s", "mu_k", "Solved", "Goal(s)", "Total(s)", "Peak(G)", "Slip(%)", "Hits"
+    );
+    println!("{}", "-".repeat(86));
+
+    let mut csv_rows = String::from(
+        "mass_g,mu_static,mu_kinetic,goal_reached,first_goal_time_s,total_time_s,peak_speed_mps,peak_lateral_g,slip_percent,collisions\n",
+    );
+
+    for &mg in &masses {
+        for &ms in &mus {
+            let mk = (ms * kinetic_ratio).clamp(0.04, ms * 0.95);
+            let profile = RobotProfile {
+                name: format!("{mg:.0}g_mu{ms:.2}"),
+                mass_kg: (mg / 1000.0).max(0.010),
+                mu_static: ms,
+                mu_kinetic: mk,
+                ..RobotProfile::default()
             };
-
-            let (mut profile, mut cad_model) = resolve_robot(&root, robot.as_deref())?;
-            if let Some(cad_path) = cad {
-                cad_model = CadModel::load_from_path(&cad_path, profile.cad_units)?;
-                profile.cad_file = Some(cad_path.to_string_lossy().into_owned());
-            }
-            if let Some(mg) = mass_g {
-                profile.mass_kg = (mg / 1000.0).max(0.010);
-            }
-            if let Some(ms) = mu_static {
-                profile.mu_static = ms.max(0.05);
-                if mu_kinetic.is_none() {
-                    profile.mu_kinetic = profile.mu_kinetic.min(profile.mu_static * 0.90);
-                }
-            }
-            if let Some(mk) = mu_kinetic {
-                profile.mu_kinetic = mk.max(0.03);
-            }
-            if let Some(df) = downforce_n {
-                profile.downforce_n = df.max(0.0);
-            }
-
-            let (algo_name, solver) = resolve_solver(&root, &sdk_root, &algo)?;
+            let (algo_name, solver) = resolve_solver(root, sdk_root, &algo)?;
             let settings = SimSettings {
                 physics_hz: 1000.0,
                 sensor_hz,
                 max_time_s: max_time,
-                trail_record_hz: 60.0,
+                trail_record_hz: 30.0,
             };
-
-            let mut session =
-                SimulationSession::new(maze_obj, profile, cad_model, settings, algo_name, solver);
-            let summary = session.run_to_completion(stop_on_first_goal);
-
-            let render_opts = RenderOptions {
-                width_px: image_size,
-                height_px: image_size,
-                trail_mode: trail_mode.into(),
-                show_sensors: false,
-                up_to_frame: None,
-            };
-
-            if let Some(ref png_path) = render_png {
-                if let Some(p) = png_path.parent() {
-                    let _ = fs::create_dir_all(p);
-                }
-                render_run_png(
-                    png_path,
-                    &session.maze,
-                    &session.cad,
-                    &session.frames,
-                    &render_opts,
-                )?;
-            }
-            if let Some(ref svg_path) = render_svg {
-                if let Some(p) = svg_path.parent() {
-                    let _ = fs::create_dir_all(p);
-                }
-                render_run_svg(
-                    svg_path,
-                    &session.maze,
-                    &session.cad,
-                    &session.frames,
-                    &render_opts,
-                )?;
-            }
-            if let Some(ref csv_path) = export_csv {
-                write_telemetry_csv(csv_path, &session)?;
-            }
-            if let Some(ref rep_path) = export_replay {
-                let rep = session.to_replay();
-                let txt = serde_json::to_string_pretty(&rep).map_err(|e| e.to_string())?;
-                fs::write(rep_path, txt).map_err(|e| e.to_string())?;
-            }
-
-            if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?
-                );
-            } else {
-                print_summary(&summary, &session.cad);
-                if let Some(p) = render_png {
-                    println!("  Saved PNG   : {}", p.display());
-                }
-                if let Some(p) = render_svg {
-                    println!("  Saved SVG   : {}", p.display());
-                }
-                if let Some(p) = export_csv {
-                    println!("  Saved CSV   : {}", p.display());
-                }
-                if let Some(p) = export_replay {
-                    println!("  Saved Replay: {}", p.display());
-                }
-            }
-        }
-
-        Commands::Sweep {
-            maze,
-            algo,
-            cad,
-            masses_g,
-            mu_statics,
-            kinetic_ratio,
-            sensor_hz,
-            max_time,
-            stop_on_first_goal,
-            export_csv,
-        } => {
-            let maze_obj = resolve_maze(&root, maze.as_deref())?;
-            let cad_model = if let Some(cp) = cad {
-                CadModel::load_from_path(&cp, CadUnits::Auto)?
-            } else {
-                resolve_robot(&root, None)?.1
-            };
-
-            let masses: Vec<f32> = masses_g
-                .split(',')
-                .filter_map(|s| s.trim().parse::<f32>().ok())
-                .collect();
-            let mus: Vec<f32> = mu_statics
-                .split(',')
-                .filter_map(|s| s.trim().parse::<f32>().ok())
-                .collect();
-
-            if masses.is_empty() || mus.is_empty() {
-                return Err("Provide at least one mass and one mu_static value".into());
-            }
-
+            let mut sim = SimulationSession::new(
+                maze_obj.clone(),
+                profile,
+                cad_model.clone(),
+                settings,
+                algo_name,
+                solver,
+            );
+            let sum = sim.run_to_completion(stop_on_first_goal);
+            let goal_str = sum
+                .first_goal_time_s
+                .map(|t| format!("{t:.2}"))
+                .unwrap_or_else(|| "   --".into());
             println!(
-                "=== Physics & Cornering Sweep on '{}' (Algo: {}) ===",
-                maze_obj.name, algo
+                "{:>8.1} | {:>6.2} | {:>6.2} | {:>7} | {:>9} | {:>9.2} | {:>8.2} | {:>6.1}% | {:>5}",
+                mg,
+                ms,
+                mk,
+                if sum.goal_reached { "YES" } else { "NO" },
+                goal_str,
+                sum.total_sim_time_s,
+                sum.peak_lateral_g,
+                sum.slip_fraction * 100.0,
+                sum.collision_count
             );
-            println!(
-                "{:>8} | {:>6} | {:>6} | {:>7} | {:>9} | {:>9} | {:>8} | {:>7} | {:>5}",
-                "Mass(g)",
-                "mu_s",
-                "mu_k",
-                "Solved",
-                "Goal(s)",
-                "Total(s)",
-                "Peak(G)",
-                "Slip(%)",
-                "Hits"
-            );
-            println!("{}", "-".repeat(86));
-
-            let mut csv_rows = String::from(
-                "mass_g,mu_static,mu_kinetic,goal_reached,first_goal_time_s,total_time_s,peak_speed_mps,peak_lateral_g,slip_percent,collisions\n",
-            );
-
-            for &mg in &masses {
-                for &ms in &mus {
-                    let mk = (ms * kinetic_ratio).clamp(0.04, ms * 0.95);
-                    let profile = RobotProfile {
-                        name: format!("{mg:.0}g_mu{ms:.2}"),
-                        mass_kg: (mg / 1000.0).max(0.010),
-                        mu_static: ms,
-                        mu_kinetic: mk,
-                        ..RobotProfile::default()
-                    };
-                    let (algo_name, solver) = resolve_solver(&root, &sdk_root, &algo)?;
-                    let settings = SimSettings {
-                        physics_hz: 1000.0,
-                        sensor_hz,
-                        max_time_s: max_time,
-                        trail_record_hz: 30.0,
-                    };
-                    let mut sim = SimulationSession::new(
-                        maze_obj.clone(),
-                        profile,
-                        cad_model.clone(),
-                        settings,
-                        algo_name,
-                        solver,
-                    );
-                    let sum = sim.run_to_completion(stop_on_first_goal);
-                    let goal_str = sum
-                        .first_goal_time_s
-                        .map(|t| format!("{t:.2}"))
-                        .unwrap_or_else(|| "   --".into());
-                    println!(
-                        "{:>8.1} | {:>6.2} | {:>6.2} | {:>7} | {:>9} | {:>9.2} | {:>8.2} | {:>6.1}% | {:>5}",
-                        mg,
-                        ms,
-                        mk,
-                        if sum.goal_reached { "YES" } else { "NO" },
-                        goal_str,
-                        sum.total_sim_time_s,
-                        sum.peak_lateral_g,
-                        sum.slip_fraction * 100.0,
-                        sum.collision_count
-                    );
-                    csv_rows.push_str(&format!(
-                        "{:.1},{:.3},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.2},{}\n",
-                        mg,
-                        ms,
-                        mk,
-                        sum.goal_reached,
-                        sum.first_goal_time_s.unwrap_or(-1.0),
-                        sum.total_sim_time_s,
-                        sum.peak_speed_mps,
-                        sum.peak_lateral_g,
-                        sum.slip_fraction * 100.0,
-                        sum.collision_count
-                    ));
-                }
-            }
-
-            if let Some(csv_path) = export_csv {
-                fs::write(&csv_path, csv_rows).map_err(|e| e.to_string())?;
-                println!("\nSaved sweep report to {}", csv_path.display());
-            }
-        }
-
-        Commands::Maze { action } => match action {
-            MazeCommands::List => {
-                let dir = root.join("assets").join("mazes");
-                println!("Bundled Mazes in {}:", dir.display());
-                if let Ok(entries) = fs::read_dir(&dir) {
-                    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-                    paths.sort();
-                    for p in paths {
-                        if let Ok(m) = Maze::load_from_path(&p) {
-                            let sp = m
-                                .shortest_path()
-                                .map(|v| format!("{} cells", v.len() - 1))
-                                .unwrap_or_else(|| "UNSOLVABLE".into());
-                            println!(
-                                "  - {:<28} ({:>2}x{:<2}, shortest path: {})",
-                                p.file_name().unwrap().to_string_lossy(),
-                                m.width,
-                                m.height,
-                                sp
-                            );
-                        }
-                    }
-                }
-            }
-            MazeCommands::Show { maze } => {
-                let m = resolve_maze(&root, Some(&maze))?;
-                println!("{}", m.to_ascii());
-                match m.shortest_path() {
-                    Some(path) => println!(
-                        "Maze '{}': {}x{}, Start {:?}, Goals {:?}, Shortest Path = {} steps (SOLVABLE)",
-                        m.name,
-                        m.width,
-                        m.height,
-                        m.start,
-                        m.goals,
-                        path.len().saturating_sub(1)
-                    ),
-                    None => println!("Maze '{}': UNSOLVABLE (no path from Start to Goal)", m.name),
-                }
-            }
-            MazeCommands::Generate {
-                width,
-                height,
-                seed,
-                name,
-                output,
-            } => {
-                let mut m = Maze::generate_solvable(width, height, seed);
-                if let Some(n) = name {
-                    m.name = n;
-                }
-                if let Some(parent) = output.parent() {
-                    if !parent.as_os_str().is_empty() {
-                        let _ = fs::create_dir_all(parent);
-                    }
-                }
-                m.save_to_path(&output)?;
-                let steps = m.shortest_path().map(|p| p.len() - 1).unwrap_or(0);
-                println!(
-                    "Generated {}x{} maze '{}' (shortest path = {} cells) -> {}",
-                    m.width,
-                    m.height,
-                    m.name,
-                    steps,
-                    output.display()
-                );
-            }
-            MazeCommands::SetWall {
-                maze,
-                col,
-                row,
-                dir,
-                present,
-            } => {
-                let mut m = Maze::load_from_path(&maze)?;
-                m.set_wall(col, row, dir.into(), present);
-                m.save_to_path(&maze)?;
-                println!(
-                    "Updated wall ({}, {}) {:?} = {} in {}",
-                    col,
-                    row,
-                    dir as u8,
-                    present,
-                    maze.display()
-                );
-            }
-        },
-
-        Commands::Cad { action } => match action {
-            CadCommands::Info { cad, mass_g } => {
-                let model = CadModel::load_from_path(&cad, CadUnits::Auto)?;
-                let mass_kg = (mass_g / 1000.0).max(0.001);
-                let izz = model.yaw_inertia_kgm2(mass_kg);
-                println!("=== 3D CAD Chassis Analysis: {} ===", model.source_name);
-                println!("  Triangles        : {}", model.triangle_count);
-                println!(
-                    "  Bounding Box     : {:.1} mm (L) x {:.1} mm (W) x {:.1} mm (H)",
-                    model.length_m * 1000.0,
-                    model.width_m * 1000.0,
-                    model.height_m * 1000.0
-                );
-                println!("  Mesh Volume      : {:.2} cm^3", model.volume_m3 * 1e6);
-                println!(
-                    "  CoM Offset       : ({:+.2}, {:+.2}, {:+.2}) mm",
-                    model.com_offset_m[0] * 1000.0,
-                    model.com_offset_m[1] * 1000.0,
-                    model.com_offset_m[2] * 1000.0
-                );
-                println!("  Yaw Inertia I_zz : {izz:.3e} kg*m^2 (at {mass_g:.1} g)");
-                println!(
-                    "  2D Hull Vertices : {} convex polygon vertices",
-                    model.footprint_hull.len()
-                );
-            }
-            CadCommands::Generate {
-                length_mm,
-                width_mm,
-                height_mm,
-                tapered,
-                output,
-            } => {
-                let tris = generate_parametric_mouse_tris(length_mm, width_mm, height_mm, tapered);
-                if let Some(p) = output.parent() {
-                    if !p.as_os_str().is_empty() {
-                        let _ = fs::create_dir_all(p);
-                    }
-                }
-                let ext = output
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("stl")
-                    .to_ascii_lowercase();
-                if ext == "obj" {
-                    let obj = encode_obj("Micromouse 3D CAD Chassis", &tris);
-                    fs::write(&output, obj).map_err(|e| e.to_string())?;
-                } else {
-                    let stl = encode_binary_stl("Micromouse 3D CAD Chassis", &tris);
-                    fs::write(&output, stl).map_err(|e| e.to_string())?;
-                }
-                println!(
-                    "Generated 3D CAD model ({:.0}x{:.0}x{:.0} mm, {} tris) -> {}",
-                    length_mm,
-                    width_mm,
-                    height_mm,
-                    tris.len(),
-                    output.display()
-                );
-            }
-        },
-
-        Commands::Algo { action } => {
-            match action {
-                AlgoCommands::List => {
-                    println!("Bundled SDK Starter Templates (non-solving demos — bring your own algorithm!):");
-                    println!("  - builtin                                    (Built-in Demo: corridor cruiser, no mapping)");
-                    println!(
-                        "  - examples/c_template/template.c             (C11 SDK starter template)"
-                    );
-                    println!("  - examples/cpp_template/template.cpp         (C++20 SDK starter template)");
-                    println!("  - examples/rust_template/Cargo.toml          (Rust SDK starter template)");
-                    println!();
-                    println!(
-                        "Run your own solver from anywhere: mmsim run --algo /path/to/my_solver.c"
-                    );
-                    println!("Scaffold a new one:                 mmsim algo init --lang <c|cpp|rust> ./my_solver");
-                }
-                AlgoCommands::Build { path } => {
-                    let resolved = if path.exists() {
-                        path
-                    } else {
-                        root.join(&path)
-                    };
-                    let so = compile_if_needed(&resolved, &sdk_root)?;
-                    let plugin = DynamicPluginSolver::load_any(&so, &sdk_root)?;
-                    println!("Successfully built & verified C-ABI solver plugin!");
-                    println!("  Algorithm Name : {}", plugin.display_name());
-                    println!("  Shared Library : {}", plugin.so_path().display());
-                }
-                AlgoCommands::Init { lang, target_dir } => {
-                    scaffold_algorithm(&root, lang, &target_dir)?;
-                }
-            }
-        }
-
-        Commands::Replay {
-            replay,
-            at_time,
-            trail_mode,
-            render_png,
-            render_svg,
-        } => {
-            let txt = fs::read_to_string(&replay).map_err(|e| e.to_string())?;
-            let rec: ReplayRecording =
-                serde_json::from_str(&txt).map_err(|e| format!("Invalid replay JSON: {e}"))?;
-            rec.maze
-                .validate()
-                .map_err(|e| format!("Invalid maze in replay: {e}"))?;
-            print_summary(&rec.summary, &rec.cad);
-
-            let up_to = at_time.map(|t| {
-                rec.frames
-                    .iter()
-                    .position(|f| f.time_s >= t)
-                    .unwrap_or_else(|| rec.frames.len().saturating_sub(1))
-            });
-            let opts = RenderOptions {
-                width_px: 1080,
-                height_px: 1080,
-                trail_mode: trail_mode.into(),
-                show_sensors: at_time.is_some(),
-                up_to_frame: up_to,
-            };
-            if let Some(p) = render_png {
-                render_run_png(&p, &rec.maze, &rec.cad, &rec.frames, &opts)?;
-                println!("Rendered replay PNG -> {}", p.display());
-            }
-            if let Some(p) = render_svg {
-                render_run_svg(&p, &rec.maze, &rec.cad, &rec.frames, &opts)?;
-                println!("Rendered replay SVG -> {}", p.display());
-            }
+            writeln!(
+                csv_rows,
+                "{:.1},{:.3},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.2},{}",
+                mg,
+                ms,
+                mk,
+                sum.goal_reached,
+                sum.first_goal_time_s.unwrap_or(-1.0),
+                sum.total_sim_time_s,
+                sum.peak_speed_mps,
+                sum.peak_lateral_g,
+                sum.slip_fraction * 100.0,
+                sum.collision_count
+            )
+            .map_err(|e| format!("Failed to format the sweep CSV: {e}"))?;
         }
     }
 
+    if let Some(csv_path) = export_csv {
+        fs::write(&csv_path, csv_rows).map_err(|e| e.to_string())?;
+        println!("\nSaved sweep report to {}", csv_path.display());
+    }
     Ok(())
+}
+
+fn run_maze_command(root: &Path, action: MazeCommands) -> Result<(), String> {
+    match action {
+        MazeCommands::List => {
+            let dir = root.join("assets").join("mazes");
+            println!("Bundled Mazes in {}:", dir.display());
+            if let Ok(entries) = fs::read_dir(&dir) {
+                let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+                paths.sort();
+                for p in paths {
+                    if let Ok(m) = Maze::load_from_path(&p) {
+                        let sp = m
+                            .shortest_path()
+                            .map(|v| format!("{} cells", v.len() - 1))
+                            .unwrap_or_else(|| "UNSOLVABLE".into());
+                        println!(
+                            "  - {:<28} ({:>2}x{:<2}, shortest path: {})",
+                            p.file_name()
+                                .expect("read_dir yields entries with a file name")
+                                .to_string_lossy(),
+                            m.width,
+                            m.height,
+                            sp
+                        );
+                    }
+                }
+            }
+        }
+        MazeCommands::Show { maze } => {
+            let m = resolve_maze(root, Some(&maze))?;
+            println!("{}", m.to_ascii());
+            match m.shortest_path() {
+                Some(path) => println!(
+                    "Maze '{}': {}x{}, Start {:?}, Goals {:?}, Shortest Path = {} steps (SOLVABLE)",
+                    m.name,
+                    m.width,
+                    m.height,
+                    m.start,
+                    m.goals,
+                    path.len().saturating_sub(1)
+                ),
+                None => println!("Maze '{}': UNSOLVABLE (no path from Start to Goal)", m.name),
+            }
+        }
+        MazeCommands::Generate {
+            width,
+            height,
+            seed,
+            name,
+            output,
+        } => {
+            let mut m = Maze::generate_solvable(width, height, seed);
+            if let Some(n) = name {
+                m.name = n;
+            }
+            create_parent_dir(&output)?;
+            m.save_to_path(&output)?;
+            let steps = m.shortest_path().map(|p| p.len() - 1).unwrap_or(0);
+            println!(
+                "Generated {}x{} maze '{}' (shortest path = {} cells) -> {}",
+                m.width,
+                m.height,
+                m.name,
+                steps,
+                output.display()
+            );
+        }
+        MazeCommands::SetWall {
+            maze,
+            col,
+            row,
+            dir,
+            present,
+        } => {
+            let mut m = Maze::load_from_path(&maze)?;
+            m.set_wall(col, row, dir.into(), present);
+            m.save_to_path(&maze)?;
+            println!(
+                "Updated wall ({}, {}) {:?} = {} in {}",
+                col,
+                row,
+                dir as u8,
+                present,
+                maze.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn run_cad_command(action: CadCommands) -> Result<(), String> {
+    match action {
+        CadCommands::Info { cad, mass_g } => {
+            let model = CadModel::load_from_path(&cad, CadUnits::Auto)?;
+            let mass_kg = (mass_g / 1000.0).max(0.001);
+            let izz = model.yaw_inertia_kgm2(mass_kg);
+            println!("=== 3D CAD Chassis Analysis: {} ===", model.source_name);
+            println!("  Triangles        : {}", model.triangle_count);
+            println!(
+                "  Bounding Box     : {:.1} mm (L) x {:.1} mm (W) x {:.1} mm (H)",
+                model.length_m * 1000.0,
+                model.width_m * 1000.0,
+                model.height_m * 1000.0
+            );
+            println!("  Mesh Volume      : {:.2} cm^3", model.volume_m3 * 1e6);
+            println!(
+                "  CoM Offset       : ({:+.2}, {:+.2}, {:+.2}) mm",
+                model.com_offset_m[0] * 1000.0,
+                model.com_offset_m[1] * 1000.0,
+                model.com_offset_m[2] * 1000.0
+            );
+            println!("  Yaw Inertia I_zz : {izz:.3e} kg*m^2 (at {mass_g:.1} g)");
+            println!(
+                "  2D Hull Vertices : {} convex polygon vertices",
+                model.footprint_hull.len()
+            );
+        }
+        CadCommands::Generate {
+            length_mm,
+            width_mm,
+            height_mm,
+            tapered,
+            output,
+        } => {
+            let tris = generate_parametric_mouse_tris(length_mm, width_mm, height_mm, tapered);
+            create_parent_dir(&output)?;
+            let ext = output
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("stl")
+                .to_ascii_lowercase();
+            if ext == "obj" {
+                let obj = encode_obj("Micromouse 3D CAD Chassis", &tris);
+                fs::write(&output, obj).map_err(|e| e.to_string())?;
+            } else {
+                let stl = encode_binary_stl("Micromouse 3D CAD Chassis", &tris);
+                fs::write(&output, stl).map_err(|e| e.to_string())?;
+            }
+            println!(
+                "Generated 3D CAD model ({:.0}x{:.0}x{:.0} mm, {} tris) -> {}",
+                length_mm,
+                width_mm,
+                height_mm,
+                tris.len(),
+                output.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn run_algo_command(root: &Path, sdk_root: &Path, action: AlgoCommands) -> Result<(), String> {
+    match action {
+        AlgoCommands::List => {
+            println!(
+                "Bundled SDK Starter Templates (non-solving demos — bring your own algorithm!):"
+            );
+            println!("  - builtin                                    (Built-in Demo: corridor cruiser, no mapping)");
+            println!("  - examples/c_template/template.c             (C11 SDK starter template)");
+            println!("  - examples/cpp_template/template.cpp         (C++20 SDK starter template)");
+            println!("  - examples/rust_template/Cargo.toml          (Rust SDK starter template)");
+            println!();
+            println!("Run your own solver from anywhere: mmsim run --algo /path/to/my_solver.c");
+            println!("Scaffold a new one:                 mmsim algo init --lang <c|cpp|rust> ./my_solver");
+        }
+        AlgoCommands::Build { path } => {
+            let resolved = if path.exists() {
+                path
+            } else {
+                root.join(&path)
+            };
+            let so = compile_if_needed(&resolved, sdk_root)?;
+            let plugin = DynamicPluginSolver::load_any(&so, sdk_root)?;
+            println!("Successfully built & verified C-ABI solver plugin!");
+            println!("  Algorithm Name : {}", plugin.display_name());
+            println!("  Shared Library : {}", plugin.so_path().display());
+        }
+        AlgoCommands::Init { lang, target_dir } => {
+            scaffold_algorithm(root, lang, &target_dir)?;
+        }
+    }
+    Ok(())
+}
+
+fn run_replay(args: ReplayArgs) -> Result<(), String> {
+    let ReplayArgs {
+        replay,
+        at_time,
+        trail_mode,
+        render_png,
+        render_svg,
+    } = args;
+    let txt = fs::read_to_string(&replay).map_err(|e| e.to_string())?;
+    let rec: ReplayRecording =
+        serde_json::from_str(&txt).map_err(|e| format!("Invalid replay JSON: {e}"))?;
+    rec.maze
+        .validate()
+        .map_err(|e| format!("Invalid maze in replay: {e}"))?;
+    print_summary(&rec.summary, &rec.cad);
+
+    let up_to = at_time.map(|t| {
+        rec.frames
+            .iter()
+            .position(|f| f.time_s >= t)
+            .unwrap_or_else(|| rec.frames.len().saturating_sub(1))
+    });
+    let opts = RenderOptions {
+        width_px: 1080,
+        height_px: 1080,
+        trail_mode: trail_mode.into(),
+        show_sensors: at_time.is_some(),
+        up_to_frame: up_to,
+    };
+    if let Some(p) = render_png {
+        render_run_png(&p, &rec.maze, &rec.cad, &rec.frames, &opts)?;
+        println!("Rendered replay PNG -> {}", p.display());
+    }
+    if let Some(p) = render_svg {
+        render_run_svg(&p, &rec.maze, &rec.cad, &rec.frames, &opts)?;
+        println!("Rendered replay SVG -> {}", p.display());
+    }
+    Ok(())
+}
+
+/// Apply the robot overrides given on the command line to `profile`.
+fn apply_robot_overrides(
+    profile: &mut RobotProfile,
+    mass_g: Option<f32>,
+    mu_static: Option<f32>,
+    mu_kinetic: Option<f32>,
+    downforce_n: Option<f32>,
+) {
+    if let Some(mg) = mass_g {
+        profile.mass_kg = (mg / 1000.0).max(0.010);
+    }
+    if let Some(ms) = mu_static {
+        profile.mu_static = ms.max(0.05);
+        if mu_kinetic.is_none() {
+            profile.mu_kinetic = profile.mu_kinetic.min(profile.mu_static * 0.90);
+        }
+    }
+    if let Some(mk) = mu_kinetic {
+        profile.mu_kinetic = mk.max(0.03);
+    }
+    if let Some(df) = downforce_n {
+        profile.downforce_n = df.max(0.0);
+    }
+}
+
+/// Create the directory that will hold `path`, if it names one.
+fn create_parent_dir(path: &Path) -> Result<(), String> {
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create directory '{}': {e}", parent.display())),
+        _ => Ok(()),
+    }
 }
 
 fn parse_dims(spec: &str) -> Result<(u32, u32), String> {
@@ -881,13 +923,19 @@ fn resolve_solver(
 }
 
 fn write_telemetry_csv(path: &Path, session: &SimulationSession) -> Result<(), String> {
+    let out = telemetry_csv(session).map_err(|e| format!("Failed to format the CSV: {e}"))?;
+    fs::write(path, out).map_err(|e| format!("Failed to write CSV '{}': {}", path.display(), e))
+}
+
+fn telemetry_csv(session: &SimulationSession) -> Result<String, fmt::Error> {
     let mut out = String::with_capacity(session.frames.len() * 80);
     out.push_str(
         "time_s,x_m,y_m,yaw_deg,speed_mps,vx_mps,vy_mps,omega_dps,lateral_g,traction_util,slip_angle_deg,is_slipping,collisions,status\n",
     );
     for f in &session.frames {
-        out.push_str(&format!(
-            "{:.4},{:.5},{:.5},{:.2},{:.4},{:.4},{:.4},{:.2},{:.4},{:.4},{:.2},{},{},\"{}\"\n",
+        writeln!(
+            out,
+            "{:.4},{:.5},{:.5},{:.2},{:.4},{:.4},{:.4},{:.2},{:.4},{:.4},{:.2},{},{},\"{}\"",
             f.time_s,
             f.x_m,
             f.y_m,
@@ -902,9 +950,9 @@ fn write_telemetry_csv(path: &Path, session: &SimulationSession) -> Result<(), S
             f.is_slipping as u8,
             f.collision_count,
             f.status_text.replace('"', "'")
-        ));
+        )?;
     }
-    fs::write(path, out).map_err(|e| format!("Failed to write CSV '{}': {}", path.display(), e))
+    Ok(out)
 }
 
 fn print_summary(s: &RunSummary, cad: &CadModel) {
