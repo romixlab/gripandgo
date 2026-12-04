@@ -59,7 +59,7 @@ fn phase_names(phase: Phase) -> (&'static str, &'static str, u8) {
 }
 
 impl Decoder for PhaseDecoder {
-    fn labels(&self, payload: &[u8], _flags: u32, out: &mut Texts) {
+    fn labels(&self, payload: &[u8], _flags: u32, _digits: u8, out: &mut Texts) {
         if let Ok(phase) = Phase::from_ww_bytes(payload) {
             let (long, short, _) = phase_names(phase);
             out.list_str(long);
@@ -71,7 +71,7 @@ impl Decoder for PhaseDecoder {
         Phase::from_ww_bytes(payload).ok().map(|p| phase_names(p).2)
     }
 
-    fn tooltip(&self, payload: &[u8], _flags: u32, out: &mut Tooltip) {
+    fn tooltip(&self, payload: &[u8], _flags: u32, _digits: u8, out: &mut Tooltip) {
         if let Ok(phase) = Phase::from_ww_bytes(payload) {
             out.line("phase", format_args!("{}", phase_names(phase).0));
         }
@@ -82,14 +82,14 @@ impl Decoder for PhaseDecoder {
 struct CellDecoder;
 
 impl Decoder for CellDecoder {
-    fn labels(&self, payload: &[u8], _flags: u32, out: &mut Texts) {
+    fn labels(&self, payload: &[u8], _flags: u32, _digits: u8, out: &mut Texts) {
         if let Ok(cell) = Cell::from_ww_bytes(payload) {
             out.list_fmt(format_args!("({}, {})", cell.col, cell.row));
             out.list_fmt(format_args!("{},{}", cell.col, cell.row));
         }
     }
 
-    fn tooltip(&self, payload: &[u8], _flags: u32, out: &mut Tooltip) {
+    fn tooltip(&self, payload: &[u8], _flags: u32, _digits: u8, out: &mut Tooltip) {
         if let Ok(cell) = Cell::from_ww_bytes(payload) {
             out.line("column", format_args!("{}", cell.col));
             out.line("row", format_args!("{}", cell.row));

@@ -17,6 +17,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mmsim-gui` shows the run on an eventfull timeline under the maze view, linked to the trail (GUI-3).
 - The timeline draws phase, status and drive mode as coloured bands, and wall and contact flags as digital rows (GUI-3).
 - Each timeline lane sets its value digits from its menu; values round instead of printing every float digit (GUI-3).
+- Between samples a timeline lane shows the held sample, not both neighbours, so live values stop jittering (GUI-3).
 - `examples/reference_rust`: a flood-fill reference solver that searches, returns and makes a fast run (SDK-5).
 
 ### Changed
@@ -43,6 +44,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mmsim-gui --algo PATH` starts with that solver instead of the built-in demo (GUI-4).
 - A new sensor rate in `mmsim-gui` restarts the run at that rate instead of stopping the recording (GUI-6).
 - A fresh build no longer fails in eventfull_view's build script with "no checkout of exact_units".
+- Resizing a timeline lane at the end of its group no longer moves the group to the top (GUI-3).
 - `mmsim-gui` builds and starts a solver in the background; the window no longer freezes meanwhile (GUI-5).
 
 ## [0.1.0] - 2026-12-03
