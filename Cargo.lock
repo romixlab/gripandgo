@@ -1475,14 +1475,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mm-api"
-version = "0.1.0"
-dependencies = [
- "ww_api",
- "ww_si",
-]
-
-[[package]]
 name = "mm-cli"
 version = "0.1.0"
 dependencies = [
@@ -1513,6 +1505,14 @@ dependencies = [
  "micromouse-sdk",
  "mm-core",
  "png 0.17.16",
+]
+
+[[package]]
+name = "mm_api"
+version = "0.1.0"
+dependencies = [
+ "ww_api",
+ "ww_si",
 ]
 
 [[package]]

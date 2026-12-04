@@ -2,7 +2,7 @@
 resolver = "2"
 members = [
   "sdk/rust",
-  "crates/mm-api",
+  "crates/mm_api",
   "crates/mm-core",
   "crates/mm-cli",
   "crates/mm-gui",

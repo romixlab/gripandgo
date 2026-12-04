@@ -18,7 +18,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - 🚧 **SIM-4 wire-weaver-contract**
   - The solver contract as a wire_weaver API with `ww_si` fixed-point quantities: the solver serves `init`, `step` and its
     state, the simulator calls them each sensor tick.
-  - Where: `crates/mm-api/src/lib.rs`.
+  - Where: `crates/mm_api/src/lib.rs`.
   - Open: the solver server in the SDK, the simulator's client, in-process and local socket transports, C and C++
     solvers through a solver host.
 - 📋 **SIM-5 tape-recording**
