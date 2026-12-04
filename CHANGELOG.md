@@ -10,6 +10,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- `mmsim-gui` runs on eframe and egui 0.36 with the wgpu renderer instead of glow (GUI-2).
 - `export_solver!` exports `mm_init` and `mm_step` as `unsafe extern "C"` functions, with their pointer contracts documented.
 
 ## [0.1.0] - 2026-12-03

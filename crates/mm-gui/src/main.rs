@@ -303,13 +303,14 @@ impl MicromouseGuiApp {
 }
 
 impl eframe::App for MicromouseGuiApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.render_ui(ctx);
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.render_ui(ui);
     }
 }
 
 impl MicromouseGuiApp {
-    fn render_ui(&mut self, ctx: &egui::Context) {
+    fn render_ui(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         // Save screenshot if requested via `--screenshot-after-sec`
         if let Some((trigger_sec, ref out_path, ref mut requested)) = self.auto_screenshot {
             let out_clone = out_path.clone();
@@ -378,8 +379,8 @@ impl MicromouseGuiApp {
         }
 
         // Left Control Panel — clean, well-organized, zero clutter
-        egui::SidePanel::left("controls_sidebar")
-            .exact_width(292.0)
+        egui::Panel::left("controls_sidebar")
+            .exact_size(292.0)
             .resizable(false)
             .frame(
                 egui::Frame::NONE
@@ -387,7 +388,7 @@ impl MicromouseGuiApp {
                     .inner_margin(egui::Margin::same(14))
                     .stroke(Stroke::new(1.0, Color32::from_rgb(38, 52, 79))),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.label_header("Micromouse Sim");
                 ui.add_space(2.0);
                 ui.label(
@@ -844,15 +845,15 @@ impl MicromouseGuiApp {
             });
 
         // Bottom Playback & Timeline Bar
-        egui::TopBottomPanel::bottom("playback_bar")
-            .exact_height(54.0)
+        egui::Panel::bottom("playback_bar")
+            .exact_size(54.0)
             .frame(
                 egui::Frame::NONE
                     .fill(Color32::from_rgb(18, 26, 43))
                     .inner_margin(egui::Margin::symmetric(16, 10))
                     .stroke(Stroke::new(1.0, Color32::from_rgb(38, 52, 79))),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     let play_label = if self.playing {
                         "⏸  Pause"
@@ -961,7 +962,7 @@ impl MicromouseGuiApp {
         // Main 2D Rendered Maze View
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(Color32::from_rgb(11, 18, 32)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 self.draw_maze_canvas(ui);
             });
 
@@ -1886,15 +1887,17 @@ mod tests {
         for _ in 0..2 {
             let mut raw = egui::RawInput::default();
             raw.screen_rect = Some(screen_rect);
-            let full_out = ctx.run(raw, |ctx| {
-                app.render_ui(ctx);
+            let mut full_out = ctx.run_ui(raw, |ui| {
+                app.render_ui(ui);
             });
-            for (tid, delta) in full_out.textures_delta.set {
-                if let egui::ImageData::Color(cimg) = delta.image {
-                    let w = cimg.size[0];
-                    let h = cimg.size[1];
-                    let px: Vec<[u8; 4]> = cimg.pixels.iter().map(|c| c.to_array()).collect();
-                    atlas_rgba.insert(tid, (w, h, px));
+            for (tid, deltas) in std::mem::take(&mut full_out.textures_delta.set) {
+                for delta in deltas {
+                    if let egui::ImageData::Color(cimg) = delta.image {
+                        let w = cimg.size[0];
+                        let h = cimg.size[1];
+                        let px: Vec<[u8; 4]> = cimg.pixels.iter().map(|c| c.to_array()).collect();
+                        atlas_rgba.insert(tid, (w, h, px));
+                    }
                 }
             }
             final_primitives = ctx.tessellate(full_out.shapes, 1.0);
@@ -1977,8 +1980,8 @@ mod tests {
                     }
                     let mut raw = egui::RawInput::default();
                     raw.screen_rect = Some(screen_rect);
-                    let out = ctx.run(raw, |ctx| {
-                        app.render_ui(ctx);
+                    let out = ctx.run_ui(raw, |ui| {
+                        app.render_ui(ui);
                     });
                     let prims = ctx.tessellate(out.shapes, 1.0);
                     for prim in prims {

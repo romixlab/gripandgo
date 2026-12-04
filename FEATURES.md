@@ -36,8 +36,10 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - ✅ **GUI-1 playback**
   - Play, pause, step, speed presets, timeline scrubbing, gradient trail, wall editor.
   - Where: `crates/mm-gui/src/main.rs`.
-- 📋 **GUI-2 egui-036**
-  - eframe and egui 0.36, the version eventfull's timeline needs.
+- ✅ **GUI-2 egui-036**
+  - eframe and egui 0.36 on wgpu, the version eventfull's timeline needs.
+  - Where: `crates/mm-gui/src/main.rs` (`App::ui`, `Panel`).
+  - Tested: `verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls`; a `--screenshot-after-sec` run.
 - 📋 **GUI-3 eventfull-timeline**
   - eventfull's timeline beside the maze view, its cursor and selection linked to the trail.
   - Open: needs GUI-2 and SIM-5; the spatial view itself is planned in eventfull.

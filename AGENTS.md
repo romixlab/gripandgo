@@ -44,6 +44,6 @@ just install    # deploy-profile build of mmsim and mmsim-gui, put on PATH
 
 `spl`'s `no-sys-crates` allow list names the C build steps that stay, each with its reason:
 
-- `cc`, `pkg-config`: eframe's windowing stack (winit, glutin, x11 and wayland bindings) on Linux.
+- `cc`, `pkg-config`: eframe's windowing and wgpu stack (winit, x11 and wayland bindings) on Linux.
 - `objc-sys`: eframe on macOS, never built on Linux.
 - `wasm-bindgen-shared`: eframe's web target, never built natively.
