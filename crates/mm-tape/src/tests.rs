@@ -436,3 +436,22 @@ fn a_run_shows_from_its_start_over_the_runs_before_it_while_it_is_written() {
     drop(held);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_live_project_takes_one_setup_again_as_a_run_of_its_own() {
+    let dir = scratch("live");
+    let deterministic = TapeProject::create(&dir.join("same.wwt")).unwrap();
+    record(&deterministic, session(0.095, 2.0));
+    assert!(
+        deterministic.begin(&session(0.095, 2.0)).is_err(),
+        "the same setup names the same run"
+    );
+    deterministic.close().unwrap();
+
+    let live = TapeProject::create_live(&dir.join("live.wwt")).unwrap();
+    let (a, _, _) = record(&live, session(0.095, 2.0));
+    let (b, _, _) = record(&live, session(0.095, 2.0));
+    assert_ne!(a, b, "each run of a live project has an id of its own");
+    live.close().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

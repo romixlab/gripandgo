@@ -40,11 +40,14 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     contract's integers. Phase, status and drive mode are state tracks, slipping and wall contact flagged spans.
     Cell, goal and run end are instants; maze, robot and summary are JSON.
   - A run the solver ends with an error is kept, closed as aborted. The same run writes the same bytes.
+  - A live project (`TapeProject::create_live`) gives each run an id of its own, so an app records one setup again
+    and again.
   - A 140 s run of the C template is 5.3 MiB. Recording costs no wall time: the phase read rides in the step's round trip.
   - Where: `crates/mm-tape/`, `crates/mm-core/src/observe.rs`, `crates/mm-cli/src/main.rs` (`run_session`).
   - Tested: `a_recorded_run_reads_back_with_every_track_at_its_exact_period`,
     `two_recordings_of_one_run_are_the_same_bytes`, `the_runs_of_a_sweep_line_up_by_track_id`.
-    `a_run_shows_from_its_start_over_the_runs_before_it_while_it_is_written`.
+    `a_run_shows_from_its_start_over_the_runs_before_it_while_it_is_written`,
+    `a_live_project_takes_one_setup_again_as_a_run_of_its_own`.
     Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,
     and a recorded 140 s C template run and 4-point sweep, read back.
   - Open: replacing the 60 Hz `FrameSnapshot` list and the JSON replay. The tape then needs the sensor rays and the

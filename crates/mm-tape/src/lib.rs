@@ -61,22 +61,41 @@ const PRODUCER: &str = "mmsim";
 #[derive(Debug)]
 pub struct TapeProject {
     store: Arc<Store>,
+    /// Each run gets an id of its own and the wall time, instead of the same bytes for the same run.
+    live: bool,
 }
 
 impl TapeProject {
-    /// A new project file at `path`, with its stream folder beside it; refused when `path` is there already.
+    /// A new project file at `path`, with its stream folder beside it; refused when `path` is there already. The
+    /// same run writes the same bytes, so a run's setup names it: a second run of one setup is refused.
     pub fn create(path: &Path) -> Result<Self, TapeError> {
+        Self::open_new(path, false)
+    }
+
+    /// [`create`](Self::create) for an app that records one setup again and again: each run gets an id of its own
+    /// and the wall time, so its bytes differ from run to run.
+    pub fn create_live(path: &Path) -> Result<Self, TapeError> {
+        Self::open_new(path, true)
+    }
+
+    fn open_new(path: &Path, live: bool) -> Result<Self, TapeError> {
         if path.exists() {
             return Err(TapeError::Exists(path.to_owned()));
         }
         Ok(Self {
             store: Arc::new(Store::open(path, StoreOptions::deterministic())?),
+            live,
         })
     }
 
     /// Start recording the run of `session`, which has not stepped yet; it shows over every run before it.
     pub fn begin(&self, session: &SimulationSession) -> Result<RunRecorder, TapeError> {
-        RunRecorder::begin(&self.store, session)
+        let options = if self.live {
+            RunOptions::live()
+        } else {
+            RunOptions::deterministic()
+        };
+        RunRecorder::begin(&self.store, session, options)
     }
 
     /// The store the project is open in, to read its runs; a timeline keeps a handle to it.
@@ -258,7 +277,11 @@ pub struct RunRecorder {
 }
 
 impl RunRecorder {
-    fn begin(store: &Store, session: &SimulationSession) -> Result<Self, TapeError> {
+    fn begin(
+        store: &Store,
+        session: &SimulationSession,
+        options: RunOptions,
+    ) -> Result<Self, TapeError> {
         if session.physics_steps() != 0 {
             return Err(TapeError::Started(session.physics_steps()));
         }
@@ -266,7 +289,7 @@ impl RunRecorder {
         let step_period = period(physics_hz, 1)?;
         let tick_period = period(physics_hz, sensor_every)?;
 
-        let mut writer = store.begin_run(&run_record(session)?, RunOptions::deterministic())?;
+        let mut writer = store.begin_run(&run_record(session)?, options)?;
         let clock = writer.add_clock(&sim_clock()?)?;
         let mut run = Tracks {
             writer: &mut writer,
