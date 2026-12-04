@@ -15,6 +15,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - A recorded run shows on its project's timeline from its start, over the runs before it (SIM-5).
 - `mmsim-gui` records every run it plays to an eventfull project, kept with `--record PATH` (GUI-3).
 - `mmsim-gui` shows the run on an eventfull timeline under the maze view, linked to the trail (GUI-3).
+- The timeline draws phase, status and drive mode as coloured bands, and wall and contact flags as digital rows (GUI-3).
 
 ### Changed
 
@@ -39,6 +40,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Loading a solver no longer leaves library copies in the temp directory (SDK-4).
 - `mmsim-gui --algo PATH` starts with that solver instead of the built-in demo (GUI-4).
 - A new sensor rate in `mmsim-gui` restarts the run at that rate instead of stopping the recording (GUI-6).
+- A fresh build no longer fails in eventfull_view's build script with "no checkout of exact_units".
 - `mmsim-gui` builds and starts a solver in the background; the window no longer freezes meanwhile (GUI-5).
 
 ## [0.1.0] - 2026-12-03

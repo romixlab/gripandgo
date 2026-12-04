@@ -125,8 +125,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The app records every run it plays into one live eventfull project through `mm-tape`, each restart a run of its
     own. The project is in a temporary folder removed at exit, or at the new path `mmsim-gui --record PATH` names.
   - A resizable timeline panel under the maze view shows that project. It has the physics, sensor and command
-    series with their units, the heading wrapping at ±π. It has the solver's phase and status and the drive mode.
-    It has the slipping and wall-contact spans, and the cells entered and goals reached by name.
+    series with their units, the heading wrapping at ±π. It has the solver's phase and status and the drive mode
+    as coloured bands, each state while it is in force. It has the wall and contact flags as digital rows, the
+    slipping and wall-contact spans, and the cells entered and goals reached by name.
   - Time links both ways on the `sim` clock, each frame at the tick of its physics step. The timeline's cursor
     follows the frame the maze view shows, and the newest tick stays in view while the run plays live. A cursor
     put on the timeline pauses the run and scrubs the maze view to the frame there. The time under the timeline's
