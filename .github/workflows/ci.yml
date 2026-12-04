@@ -1,0 +1,40 @@
+name: CI
+
+# The checks run before landing: `just lint` (rustfmt, Clippy with -D warnings, spl check) and `just test`.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: lint and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # eframe's Linux windowing (winit with x11 and wayland) and the C compiler the plugin tests build solvers with
+      - name: Install system libraries
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev pkg-config build-essential
+      # the toolchain and components come from rust-toolchain.toml; its cache keeps target/ and ~/.cargo/bin
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      # the tool versions `spl tools needed` tests
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-nextest,cargo-deny@0.21.0,cargo-machete@0.10.1,typos@1.52.2,taplo@0.10.0
+      # spl, spirit_level's CLI, at its 0.10.2 release; kept in ~/.cargo/bin by the toolchain action's cache
+      - name: Install spl
+        run: command -v spl || cargo install --locked --git https://github.com/romixlab/spirit_level --tag v0.10.2 spirit_level_cli
+      - run: just lint
+      - run: just test

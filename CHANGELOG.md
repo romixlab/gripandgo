@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- GitHub Actions CI: `just lint` and `just test` on pushes to main and on pull requests.
 - spirit_level checks (`spl check` in `just lint`), the standard `just` recipes and the repo's rule files.
 
 ### Changed
