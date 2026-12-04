@@ -4,14 +4,16 @@ use crate::picker::FilePickerModal;
 use crate::presets::{discover_algos, discover_mazes, discover_robots};
 use crate::recording::Recording;
 use crate::session::{Settled, Setup, Started, Starter, error_chain};
+use crate::shown::ShownRun;
 use crate::timeline::TimelinePanel;
+use crate::timeline::link::Place;
 use crate::worker;
 use eframe::egui::{self, Key, Vec2};
 use mm_core::cad::{CadModel, CadUnits};
 use mm_core::find_simulation_root;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
-use mm_core::sim::{FrameSnapshot, SimSettings, SimulationSession, TrailColorMode};
+use mm_core::sim::{SimSettings, SimulationSession, TrailColorMode};
 use mm_tape::TapeError;
 use std::path::PathBuf;
 
@@ -49,7 +51,8 @@ pub(crate) struct MicromouseGuiApp {
     // Playback & timeline scrubbing state
     pub(crate) playing: bool,
     pub(crate) playback_speed: f32,
-    pub(crate) scrub_frame: Option<usize>,
+    /// Where the maze view is in the run shown.
+    pub(crate) place: Place,
 
     // View options
     pub(crate) trail_mode: TrailColorMode,
@@ -64,6 +67,8 @@ pub(crate) struct MicromouseGuiApp {
 
     /// The timeline over the tape; it holds the tape's store, so it goes before the tape closes.
     pub(crate) timeline: TimelinePanel,
+    /// The run the maze view shows, read from the tape; it holds the tape's store too.
+    pub(crate) shown: ShownRun,
     /// The tape every run is recorded to.
     pub(crate) recording: Recording,
 }
@@ -185,7 +190,7 @@ impl MicromouseGuiApp {
             starter: Starter::new(),
             playing: false,
             playback_speed: 1.0,
-            scrub_frame: None,
+            place: Place::Live,
             trail_mode: TrailColorMode::RunProgress,
             show_sensors: true,
             zoom: 1.0,
@@ -194,6 +199,7 @@ impl MicromouseGuiApp {
             picker: None,
             auto_screenshot,
             timeline: TimelinePanel::new(None),
+            shown: ShownRun::default(),
             recording,
         };
         app.rebuild_simulation(playing);
@@ -263,8 +269,9 @@ impl MicromouseGuiApp {
         }
         let begun = self.recording.begin(&self.session);
         self.report_tape(ended.and(begun));
-        self.scrub_frame = None;
+        self.place = Place::Live;
         self.playing = play;
+        self.sync_shown();
     }
 
     /// Restarts the run at `sensor_hz`, playing or paused as it was. The solver takes its step period once, when the
@@ -304,16 +311,37 @@ impl MicromouseGuiApp {
         }
     }
 
-    pub(crate) fn active_frame_index(&self) -> usize {
-        if let Some(idx) = self.scrub_frame {
-            idx.min(self.session.frames.len().saturating_sub(1))
-        } else {
-            self.session.frames.len().saturating_sub(1)
+    /// Reads the run shown on from the tape, and the robot at the place shown; a read that fails shows why.
+    pub(crate) fn sync_shown(&mut self) {
+        let read = match self.recording.store() {
+            Some(store) => self.shown.sync(store, self.recording.shown(), self.place),
+            None => Ok(()),
+        };
+        if let Err(e) = read {
+            self.banner_message =
+                Some((format!("Cannot read the tape: {}", error_chain(&e)), true));
         }
     }
 
-    pub(crate) fn active_frame(&self) -> Option<&FrameSnapshot> {
-        self.session.frames.get(self.active_frame_index())
+    /// Shows the run at `place`, the robot there read from the tape.
+    pub(crate) fn show_place(&mut self, place: Place) {
+        self.place = place;
+        if let Err(e) = self.shown.show(place) {
+            self.banner_message =
+                Some((format!("Cannot read the tape: {}", error_chain(&e)), true));
+        }
+    }
+
+    /// Moves the maze view one physics step on: along the tape, or, at its newest step, the run takes one.
+    pub(crate) fn step_once(&mut self) {
+        self.playing = false;
+        if let Some(place) = self.shown.steps().and_then(|s| s.stepped(self.place)) {
+            self.show_place(place);
+        } else {
+            self.place = Place::Live;
+            self.advance(1.0 / self.session.settings.physics_rate_hz());
+            self.sync_shown();
+        }
     }
 
     pub(crate) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -325,7 +353,7 @@ impl MicromouseGuiApp {
         }
         ctx.input(|i| {
             if i.key_pressed(Key::Space) {
-                if self.session.is_finished() && self.scrub_frame.is_none() {
+                if self.session.is_finished() && self.place == Place::Live {
                     self.rebuild_simulation(true);
                 } else {
                     self.playing = !self.playing;
@@ -354,8 +382,9 @@ impl eframe::App for MicromouseGuiApp {
         reason = "the window is gone at exit, so stderr is the only place to report a tape that did not close"
     )]
     fn on_exit(&mut self) {
-        // the timeline's worker holds the tape's store until the timeline goes
+        // the timeline's worker and the run shown hold the tape's store until they go
         self.timeline = TimelinePanel::new(None);
+        self.shown = ShownRun::default();
         self.recording.finish(&self.session).ok();
         if let Err(e) = self.recording.close() {
             eprintln!("The tape did not close: {}", error_chain(&e));
@@ -369,7 +398,6 @@ fn run_settings(sensor_hz: f32) -> SimSettings {
         physics_hz: 1000.0,
         sensor_hz,
         max_time_s: 140.0,
-        trail_record_hz: 60.0,
     }
 }
 

@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use ww_tape::{ItemsOwned, TrackDefOwned, TrackKindOwned};
 
 /// Every track a run holds, by label.
-const LABELS: [&str; 35] = [
+const LABELS: [&str; 37] = [
     "physics.position",
     "physics.heading",
     "physics.velocity",
@@ -23,6 +23,7 @@ const LABELS: [&str; 35] = [
     "physics.traction_use",
     "physics.lateral_g",
     "physics.slip_angle",
+    "physics.flags",
     "sensors.ranges",
     "sensors.imu.yaw",
     "sensors.imu.yaw_rate",
@@ -40,6 +41,7 @@ const LABELS: [&str; 35] = [
     "command.accel",
     "run.maze",
     "run.robot",
+    "run.cad",
     "run.summary",
     "run.done",
     "solver.phase",
@@ -523,4 +525,244 @@ fn the_series_tracks_listed_are_those_a_run_holds() {
     drop(run);
     project.close().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Drives straight ahead at 0.6 m/s into the wall before it, its status the tick it is at.
+struct Rams;
+
+impl micromouse_sdk::MicromouseSolver for Rams {
+    fn name(&self) -> &'static str {
+        "Rams"
+    }
+
+    fn init(&mut self, _config: &mm_api::ConfigOwned) -> Result<(), mm_api::SolverFault> {
+        Ok(())
+    }
+
+    fn step(&mut self, frame: &SensorFrame) -> Result<mm_api::ReplyOwned, mm_api::SolverFault> {
+        Ok(mm_api::ReplyOwned {
+            command: mm_api::Command::Twist {
+                speed: mm_api::Speed::bounded(600_000),
+                yaw_rate: mm_api::YawRate::bounded(0),
+                accel: mm_api::Acceleration::bounded(4_000_000),
+            },
+            status: format!("tick {}", frame.tick / 10),
+        })
+    }
+}
+
+/// The robot after each physics step as a session had it, and each status line with the step it came at.
+#[derive(Default)]
+struct Watch {
+    /// Pose, slipping, wall contact and wall hits after each step; the start first.
+    robots: Vec<(mm_core::sensor::Pose, bool, bool, u32)>,
+    statuses: Vec<(u64, String)>,
+}
+
+impl Watch {
+    fn robot(&mut self, s: &mm_core::physics::PhysicsState) {
+        let pose = mm_core::sensor::Pose {
+            x_m: s.x.raw(),
+            y_m: s.y.raw(),
+            yaw_rad: s.yaw.get(),
+        };
+        self.robots
+            .push((pose, s.is_slipping, s.wall_contact, s.collision_count));
+    }
+
+    /// The status in force at step `step`.
+    fn status_at(&self, step: u64) -> &str {
+        self.statuses
+            .iter()
+            .rev()
+            .find(|(at, _)| *at <= step)
+            .map_or("", |(_, s)| s.as_str())
+    }
+
+    /// Checks each robot `read` back against the one seen.
+    fn check(&self, read: &[RobotAt]) {
+        for r in read {
+            let at = usize::try_from(r.step).unwrap();
+            let (pose, slipping, contact, hits) = *self.robots.get(at).expect("a step seen");
+            assert_eq!(r.pose, pose, "the pose of step {}", r.step);
+            assert_eq!(
+                (r.slipping, r.wall_contact, r.wall_hits),
+                (slipping, contact, hits),
+                "the flags and wall hits of step {}",
+                r.step
+            );
+            assert_eq!(
+                r.status,
+                self.status_at(r.step),
+                "status at step {}",
+                r.step
+            );
+        }
+    }
+}
+
+/// A recorder and what the session it observes did.
+struct Seen {
+    recorder: RunRecorder,
+    watch: Watch,
+}
+
+impl Seen {
+    /// The run of `session` recorded into `project`, and watched.
+    fn begin(project: &TapeProject, session: &SimulationSession) -> Self {
+        let mut watch = Watch::default();
+        watch.robot(&session.state);
+        Self {
+            recorder: project.begin(session).unwrap(),
+            watch,
+        }
+    }
+}
+
+impl mm_core::observe::SessionObserver for Seen {
+    fn solver_tick(&mut self, tick: &SolverTick<'_>) {
+        let status = (tick.step, tick.reply.status.clone());
+        self.watch.statuses.push(status);
+        self.recorder.solver_tick(tick);
+    }
+
+    fn physics_step(&mut self, step: &PhysicsStep<'_>) {
+        self.watch.robot(step.state);
+        self.recorder.physics_step(step);
+    }
+}
+
+/// A session of `solver` on a small maze, at most `max_time_s` long.
+fn session_of(solver: SolverLink, max_time_s: f32) -> SimulationSession {
+    let settings = SimSettings {
+        max_time_s,
+        ..SimSettings::default()
+    };
+    SimulationSession::new(
+        Maze::generate_solvable(8, 8, 7),
+        RobotProfile::default(),
+        CadModel::default_classic_chassis(),
+        settings,
+        solver,
+    )
+    .unwrap()
+}
+
+/// Checks the trail of steps 10 to 29 of `run`, read in two parts, against `all` its robots.
+fn check_trail(run: &RecordedRun, all: &[RobotAt]) {
+    let mut trail = Vec::new();
+    run.trail(10..20, &mut trail).unwrap();
+    run.trail(20..30, &mut trail).unwrap();
+    assert_eq!(trail.len(), 20);
+    for (point, robot) in trail.iter().zip(all.get(10..30).expect("30 steps")) {
+        assert_eq!((point.x_m, point.y_m), (robot.pose.x_m, robot.pose.y_m));
+        assert_eq!(point.speed_mps.to_bits(), robot.speed_mps().to_bits());
+        assert_eq!(point.slipping, robot.slipping);
+    }
+}
+
+#[test]
+fn every_step_reads_back_as_the_session_had_it() {
+    let project = TapeProject::in_memory().unwrap();
+    let mut sim = session_of(SolverLink::in_process(Rams).unwrap(), 3.0);
+    let mut seen = Seen::begin(&project, &sim);
+    sim.run_observed(false, &mut seen).unwrap();
+    assert!(sim.state.collision_count > 0, "it ran into the wall");
+    let steps = sim.physics_steps();
+    let id = seen.recorder.id();
+    assert_eq!(seen.recorder.finish(&sim).unwrap(), id);
+
+    let run = RecordedRun::open(project.store(), id).unwrap();
+    assert_eq!(run.steps().unwrap(), steps + 1, "the start and every step");
+    let all = run.robots(0..steps + 1).unwrap();
+    assert_eq!(all.len() as u64, steps + 1);
+    seen.watch.check(&all);
+    let one = run.robot_at(1234).unwrap();
+    assert_eq!(
+        Some(&one),
+        all.get(1234),
+        "one step reads as that step of all"
+    );
+    assert_eq!(run.pose_at(1234).unwrap(), one.pose);
+    assert!(matches!(
+        run.robot_at(steps + 1),
+        Err(ReadError::Missing { .. })
+    ));
+
+    check_trail(&run, &all);
+    assert_eq!(run.maze().unwrap().width, 8);
+    assert_eq!(run.cad().unwrap().source_name, sim.cad.source_name);
+    let summary = run.summary().unwrap().expect("the run ended");
+    assert_eq!(summary.collision_count, sim.state.collision_count);
+    assert_eq!(run.first_goal().unwrap(), None, "it never left the start");
+    drop(run);
+    project.close().unwrap();
+}
+
+#[test]
+fn a_run_reads_back_while_it_is_written() {
+    let dir = scratch("read_live");
+    let project = TapeProject::create_live(&dir.join("runs.wwt")).unwrap();
+    let mut sim = session_of(SolverLink::in_process(Rams).unwrap(), 10.0);
+    let mut seen = Seen::begin(&project, &sim);
+    let mut run = RecordedRun::open(project.store(), seen.recorder.id()).unwrap();
+    for _ in 0..5 {
+        sim.advance_observed(0.9, &mut seen).unwrap();
+        seen.recorder.flush();
+        run.read_on().unwrap();
+        let newest = sim.physics_steps();
+        assert_eq!(run.steps().unwrap(), newest + 1, "every step flushed");
+        let robots = run.robots(newest - 50..newest + 1).unwrap();
+        seen.watch.check(&robots);
+        let last = robots.last().unwrap();
+        assert_eq!(last.status, sim.last_status, "the status in force now");
+    }
+    assert!(sim.state.collision_count > 0, "it ran into the wall");
+    let id = seen.recorder.finish(&sim).unwrap();
+    run.read_on().unwrap();
+    assert_eq!(
+        run.steps().unwrap(),
+        sim.physics_steps() + 1,
+        "closed whole"
+    );
+    assert_eq!(run.id(), id);
+    drop(run);
+    project.close().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_step_is_the_tick_the_recorder_writes_and_back() {
+    let khz = StepClock::new(1000).unwrap();
+    let ms = |n: i64| Tick(n * 1_000_000);
+    assert_eq!(khz.tick_of(1500), ms(1500));
+    assert_eq!(khz.step_at(ms(1500)), 1500);
+    assert_eq!(
+        khz.step_at(Tick(1_500_999_999)),
+        1500,
+        "the step at or before"
+    );
+    assert_eq!(khz.step_at(Tick(-3)), 0, "before the start: the start");
+    let span = |a, b| TickSpan::new(a, b).unwrap();
+    assert_eq!(khz.steps_in(span(ms(250), ms(750))), 250..751, "both ends");
+    assert_eq!(khz.steps_in(span(Tick(250_000_001), ms(260))), 251..261);
+    assert_eq!(khz.steps_in(TickSpan::instant(ms(5))), 5..6);
+    assert_eq!(khz.steps_in(span(Tick(1), Tick(2))), 1..1, "none inside");
+
+    let odd = StepClock::new(600).unwrap();
+    assert_eq!(
+        odd.tick_of(1),
+        Tick(1_666_666),
+        "floored, as the tape writes it"
+    );
+    for step in [0, 1, 2, 3, 599, 600, 601, 123_457] {
+        let t = odd.tick_of(step);
+        assert_eq!(odd.step_at(t), step, "step {step} at its own tick");
+        assert_eq!(
+            odd.step_at(Tick(t.0 - 1)),
+            step.saturating_sub(1),
+            "before it"
+        );
+    }
+    assert_eq!(StepClock::new(0), None);
 }

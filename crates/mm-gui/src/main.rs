@@ -7,6 +7,7 @@ mod picker;
 mod presets;
 mod recording;
 mod session;
+mod shown;
 #[cfg(test)]
 mod tests;
 mod theme;

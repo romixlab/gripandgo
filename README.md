@@ -28,7 +28,7 @@ A Linux-native desktop application (`mmsim-gui`) and full-featured companion CLI
   - Play, Pause (`Space`), Reset (`R`), single-tick `Step`, speed presets (`0.25x` – `10x`), and timeline scrubbing.
   - Built-in interactive **Wall Editor** in the GUI + ASCII `.maze` / `.toml` / `.json` support.
 - **Powerhouse Companion CLI (`mmsim`)**:
-  - Headless runs, high-DPI **PNG** & **SVG** trail rendering, **CSV** & **JSON replay** exports, multi-parameter **weight $\times$ traction sweeps**, maze generation/editing, CAD analysis, and one-command project scaffolding.
+  - Headless runs, high-DPI **PNG** & **SVG** trail rendering, **CSV** exports, replays of recorded runs, multi-parameter **weight $\times$ traction sweeps**, maze generation/editing, CAD analysis, and one-command project scaffolding.
 
 ---
 

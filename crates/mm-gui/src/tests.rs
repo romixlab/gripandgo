@@ -1,8 +1,12 @@
 use crate::app::MicromouseGuiApp;
 use crate::recording::Recording;
 use crate::theme;
+use crate::timeline::link::Place;
 use eframe::egui::{self, Pos2, Rect, Vec2};
+use eventfull_time::Tick;
 use mm_core::physics::RobotProfile;
+use mm_core::sim::SimulationSession;
+use mm_core::solver::SolverLink;
 use std::path::PathBuf;
 
 const SCREEN_W: f32 = 1260.0;
@@ -91,7 +95,7 @@ fn verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls() {
     app.playing = false;
 
     // Advance simulation to 9.70s (matching the user's screenshot timestamp!)
-    app.session.advance_by(9.70).unwrap();
+    app.advance(9.70);
 
     // Run two frames so egui layout stabilizes completely
     let mut final_primitives = Vec::new();
@@ -125,11 +129,13 @@ fn verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls() {
         app.robot = prof;
         app.cad = cad_m;
         app.rebuild_simulation(false);
-        app.session.advance_by(2.5).unwrap();
+        app.advance(2.5);
+        app.sync_shown();
 
         for step_yaw in 0..16 {
-            if let Some(last_f) = app.session.frames.last_mut() {
-                last_f.yaw_rad = (step_yaw as f32) * std::f32::consts::TAU / 16.0;
+            // the robot shown is read once a step: turned here, it stays turned while the run is paused
+            if let Some(robot) = app.shown.robot_mut() {
+                robot.pose.yaw_rad = (step_yaw as f32) * std::f32::consts::TAU / 16.0;
             }
             for prim in render_primitives(&ctx, &mut app) {
                 if let egui::epaint::Primitive::Mesh(mesh) = prim.primitive {
@@ -281,6 +287,8 @@ fn the_app_renders_with_its_timeline_drawn_through_wgpu() {
     app.playing = false;
     app.advance(3.0);
     assert_eq!(app.banner_message, None, "the demo runs and records");
+    app.sync_shown();
+    app.cursor_put(Tick(2_345_678_901));
     let second = |s: i64| eventfull_time::Tick(s * 1_000_000_000);
     let span = eventfull_time::TickSpan::new(second(1), second(2));
     let view = app.timeline.view_mut();
@@ -308,4 +316,106 @@ fn the_app_renders_with_its_timeline_drawn_through_wgpu() {
         "the timeline draws its lanes: {} colours",
         colours.len()
     );
+}
+
+/// The app with the built-in demo, paused, its runs on a temporary tape.
+fn demo_app() -> MicromouseGuiApp {
+    let mut app = MicromouseGuiApp::new_in(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+        &[],
+        Recording::temporary().unwrap(),
+    );
+    app.playing = false;
+    app
+}
+
+/// The tick of the end of physics step `step` at 1 kHz.
+fn tick_of(step: i64) -> Tick {
+    Tick(step * 1_000_000)
+}
+
+#[test]
+fn a_cursor_at_any_tick_shows_the_robot_of_that_tick() {
+    let mut app = demo_app();
+    app.advance(2.0);
+    app.sync_shown();
+    let put = Tick(1_234_567_891);
+    app.playing = true;
+    app.cursor_put(put);
+    assert!(!app.playing, "a cursor put pauses the run");
+    assert_eq!(app.playhead().at, put, "the cursor stays where it was put");
+    let robot = app.shown.robot().expect("a robot on the tape").clone();
+    assert_eq!(robot.step, 1234, "the step at or before the cursor");
+
+    // the same run again, in a session of its own, to that step
+    let mut again = SimulationSession::new(
+        app.session.maze.clone(),
+        app.session.robot.clone(),
+        app.session.cad.clone(),
+        app.session.settings.clone(),
+        SolverLink::builtin_demo().unwrap(),
+    )
+    .unwrap();
+    again.advance_by(1.234).unwrap();
+    assert_eq!(again.physics_steps(), 1234);
+    let pose = (
+        again.state.x.raw(),
+        again.state.y.raw(),
+        again.state.yaw.get(),
+    );
+    assert_eq!((robot.pose.x_m, robot.pose.y_m, robot.pose.yaw_rad), pose);
+    assert_eq!(robot.status, again.last_status, "the status in force then");
+
+    let later = Tick(1_789_000_000);
+    app.cursor_put(later);
+    assert_eq!(app.shown.robot().map(|r| r.step), Some(1789));
+    assert_eq!(
+        app.shown.trail(0..=1789).len(),
+        1790,
+        "the trail up to the step shown"
+    );
+}
+
+#[test]
+fn the_live_cursor_is_the_newest_tick_the_view_follows() {
+    let mut app = demo_app();
+    app.playing = true;
+    for (seconds, newest) in [(0.5, 500), (0.25, 750)] {
+        app.advance(seconds);
+        app.sync_shown();
+        let head = app.playhead();
+        assert!(head.live, "the run plays live");
+        assert_eq!(app.session.physics_steps(), newest);
+        let newest_step = i64::try_from(newest).expect("a short run");
+        assert_eq!(head.end, tick_of(newest_step), "the newest tick in view");
+        assert_eq!(head.at, head.end, "the cursor on the newest tick");
+        assert_eq!(app.shown.robot().map(|r| r.step), Some(newest));
+    }
+}
+
+#[test]
+fn a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one() {
+    let mut app = demo_app();
+    app.advance(0.5);
+    app.sync_shown();
+    app.cursor_put(Tick(250_400_000));
+    assert_eq!(app.shown.robot().map(|r| r.step), Some(250));
+    app.step_once();
+    assert_eq!(app.shown.robot().map(|r| r.step), Some(251));
+    assert_eq!(
+        app.playhead().at,
+        tick_of(251),
+        "the cursor on the step's tick"
+    );
+
+    let steps = app.shown.steps().expect("the run on the tape");
+    app.show_place(steps.scrubbed(499));
+    assert_eq!(app.place, Place::At(tick_of(499)), "a scrub to step 499");
+    app.step_once();
+    assert_eq!(app.shown.robot().map(|r| r.step), Some(500), "the newest");
+    app.step_once();
+    assert_eq!(app.place, Place::Live, "past the tape: the run steps");
+    assert_eq!(app.session.physics_steps(), 501, "one physics step");
+    assert_eq!(app.shown.robot().map(|r| r.step), Some(501));
+    assert_eq!(app.playhead().at, tick_of(501));
 }

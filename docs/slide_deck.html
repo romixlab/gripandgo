@@ -352,8 +352,8 @@ fn main() -&gt; Result&lt;(), RunError&gt; {
         <pre><code># Scaffold a starter solver from the examples/ templates
 ./target/release/mmsim algo init --lang &lt;c|cpp|rust&gt; ./my_solver
 
-# Run headless + export PNG, SVG, CSV &amp; Replay JSON
-./target/release/mmsim run   --maze apec_classic_16x16   --algo /path/to/your_solver.c   --mass-g 95 --mu-static 0.85 --sensor-hz 50   --render-png trail.png   --export-csv telemetry.csv   --export-replay replay.json</code></pre>
+# Run headless + export PNG, SVG &amp; CSV
+./target/release/mmsim run   --maze apec_classic_16x16   --algo /path/to/your_solver.c   --mass-g 95 --mu-static 0.85 --sensor-hz 50   --render-png trail.png   --export-csv telemetry.csv   --record run.wwt</code></pre>
       </div>
       <div class="card">
         <h3>Batch Weight &times; Traction Sweeps</h3>

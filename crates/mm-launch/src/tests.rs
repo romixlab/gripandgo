@@ -1,10 +1,25 @@
 use super::*;
 use mm_core::cad::CadModel;
 use mm_core::maze::Maze;
+use mm_core::observe::{PhysicsStep, SessionObserver, SolverTick};
 use mm_core::physics::RobotProfile;
 use mm_core::sim::{SimSettings, SimulationSession};
 use mm_solver_host::CSolver;
 use std::sync::{Arc, Mutex};
+
+/// Whether a status line the solver sent contains a text.
+struct StatusSeen {
+    text: &'static str,
+    seen: bool,
+}
+
+impl SessionObserver for StatusSeen {
+    fn solver_tick(&mut self, tick: &SolverTick<'_>) {
+        self.seen |= tick.reply.status.contains(self.text);
+    }
+
+    fn physics_step(&mut self, _step: &PhysicsStep<'_>) {}
+}
 
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -75,7 +90,11 @@ fn c_and_cpp_templates_run_through_the_solver_host() {
             solver,
         )
         .unwrap();
-        let summary = session.run_to_completion(false).unwrap();
+        let mut template = StatusSeen {
+            text: "Template",
+            seen: false,
+        };
+        let summary = session.run_observed(false, &mut template).unwrap();
         assert!(
             summary.sensor_ticks >= 190,
             "{name}: {} ticks",
@@ -85,12 +104,7 @@ fn c_and_cpp_templates_run_through_the_solver_host() {
             summary.total_distance_m > 0.2,
             "{name} should drive the robot"
         );
-        assert!(
-            session
-                .frames
-                .iter()
-                .any(|f| f.status_text.contains("Template"))
-        );
+        assert!(template.seen, "{name} names itself in its status");
         drop(session);
         drop(served);
     }

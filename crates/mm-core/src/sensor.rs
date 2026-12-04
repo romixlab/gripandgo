@@ -57,21 +57,22 @@ pub struct SensorSuiteOutput {
     pub rays: [SensorRay; 5],
 }
 
-/// Cast 5 rangefinder rays mounted near the outer contour of the 3D CAD chassis:
-/// index 0 front (0 deg), 1 front-left (+45 deg), 2 front-right (-45 deg),
-/// 3 left (+90 deg), 4 right (-90 deg).
+/// Where the robot stands: its centre in metres from the maze's corner and its heading from +x towards +y.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pose {
+    pub x_m: f32,
+    pub y_m: f32,
+    pub yaw_rad: f32,
+}
+
+/// Cast the 5 rangefinder rays of a robot at `pose`.
+///
+/// They are mounted near the outer contour of the 3D CAD chassis: index 0 front (0 deg), 1 front-left (+45 deg), 2 front-right (-45 deg), 3 left (+90 deg), 4 right (-90 deg).
 ///
 /// # Panics
 ///
 /// Never: a ray's distance starts at [`SENSOR_RANGE_MAX`] and only a nearer hit replaces it, which a NaN never is.
-pub fn sample_sensors(
-    tick: u64,
-    time: Time<MaybeNan>,
-    state: &PhysicsState,
-    cad: &CadModel,
-    maze: &Maze,
-    wall_contact_since_last_tick: bool,
-) -> SensorSuiteOutput {
+pub fn cast_rays(pose: Pose, cad: &CadModel, maze: &Maze) -> [SensorRay; 5] {
     let obstacles = maze.all_wall_rects();
 
     let hl = 0.42 * cad.length_m;
@@ -86,7 +87,11 @@ pub fn sample_sensors(
         ([hl * 0.18, -hw], -std::f32::consts::FRAC_PI_2),        // Right (-90 deg)
     ];
 
-    let (x, y, yaw) = (state.x.raw(), state.y.raw(), state.yaw.get());
+    let Pose {
+        x_m: x,
+        y_m: y,
+        yaw_rad: yaw,
+    } = pose;
     let (sy, cy) = yaw.sin_cos();
     let mut rays = [SensorRay {
         origin: [0.0, 0.0],
@@ -108,6 +113,26 @@ pub fn sample_sensors(
                 .expect("a ray's distance is its range or a nearer hit, never NaN"),
         };
     }
+    rays
+}
+
+/// The sensor packet of a robot in `state`: its 5 rangefinder rays ([`cast_rays`]), the walls they see, the IMU,
+/// encoders and odometry.
+pub fn sample_sensors(
+    tick: u64,
+    time: Time<MaybeNan>,
+    state: &PhysicsState,
+    cad: &CadModel,
+    maze: &Maze,
+    wall_contact_since_last_tick: bool,
+) -> SensorSuiteOutput {
+    let (x, y) = (state.x.raw(), state.y.raw());
+    let pose = Pose {
+        x_m: x,
+        y_m: y,
+        yaw_rad: state.yaw.get(),
+    };
+    let rays = cast_rays(pose, cad, maze);
 
     let (col, row) = maze.world_to_cell(x, y);
     let in_goal = maze.is_goal(col, row);

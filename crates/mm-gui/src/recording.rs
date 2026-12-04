@@ -5,7 +5,7 @@
 
 use eventfull_store::Store;
 use mm_core::sim::SimulationSession;
-use mm_tape::{RunRecorder, TapeError, TapeProject};
+use mm_tape::{RunId, RunRecorder, TapeError, TapeProject};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -53,6 +53,8 @@ pub(crate) struct Recording {
     /// None once closed.
     project: Option<TapeProject>,
     run: Option<RunRecorder>,
+    /// The run begun last, which the maze view shows; it stays after the run ends, until the next begins.
+    shown: Option<RunId>,
     /// The temporary folder holding the project, removed at the end; None for a project at a path given.
     temp_dir: Option<PathBuf>,
 }
@@ -65,6 +67,7 @@ impl Recording {
             Ok(project) => Ok(Self {
                 project: Some(project),
                 run: None,
+                shown: None,
                 temp_dir: Some(dir),
             }),
             Err(e) => {
@@ -79,17 +82,27 @@ impl Recording {
         Ok(Self {
             project: Some(TapeProject::create_live(path)?),
             run: None,
+            shown: None,
             temp_dir: None,
         })
     }
 
-    /// Record `session`, which has not stepped yet, as a new run, once the run before has ended.
+    /// Record `session`, which has not stepped yet, as a new run, once the run before has ended; its start is handed
+    /// to the store at once, for the maze view to show.
     pub(crate) fn begin(&mut self, session: &SimulationSession) -> Result<(), TapeError> {
         debug_assert!(self.run.is_none(), "the run before ends first");
-        if let Some(project) = &self.project {
-            self.run = Some(project.begin(session)?);
-        }
-        Ok(())
+        let Some(project) = &self.project else {
+            return Ok(());
+        };
+        let run = project.begin(session)?;
+        self.shown = Some(run.id());
+        self.run = Some(run);
+        self.flush(session)
+    }
+
+    /// The run begun last, which the maze view shows; none before the first.
+    pub(crate) fn shown(&self) -> Option<RunId> {
+        self.shown
     }
 
     /// The project's store, for a timeline to read; none once closed.

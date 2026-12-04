@@ -2,13 +2,17 @@
 
 use crate::app::MicromouseGuiApp;
 use crate::theme::{self, C, THEME};
-use crate::timeline::link::FrameClock;
 use eframe::egui::{
     self, Color32, FontId, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
 };
 use mm_core::cad::CadModel;
 use mm_core::maze::{CardinalDir, Maze};
-use mm_core::sim::{FrameSnapshot, TrailColorMode, trail_gradient_rgba};
+use mm_core::render2d::{RobotMark, TrailPoint, trail_places};
+use mm_core::sensor::{Pose, cast_rays};
+use mm_core::sim::{TrailColorMode, trail_gradient_rgba};
+
+/// The least distance between two trail points the canvas draws, in pixels.
+const TRAIL_STEP_PX: f32 = 3.0;
 
 impl MicromouseGuiApp {
     pub(crate) fn draw_maze_canvas(&mut self, ui: &mut egui::Ui) {
@@ -99,33 +103,48 @@ impl MicromouseGuiApp {
             }
         }
 
-        // 4. Gradient Color Trail (spatially deduplicated continuous GPU ribbon mesh)
-        if !self.edit_walls_mode {
-            let frames = &self.session.frames;
-            let active_frames = frames.get(..=self.active_frame_index()).unwrap_or(frames);
-            draw_trail(&painter, &view, maze, active_frames, self.trail_mode);
+        // 4. Gradient Color Trail (thinned to the zoom, a continuous GPU ribbon mesh), read from the tape
+        let steps = self.shown.steps();
+        if !self.edit_walls_mode
+            && let Some(steps) = steps
+        {
+            let shown = steps.step(self.place);
+            let trail = self.shown.trail(0..=shown);
+            draw_trail(&painter, &view, maze, trail, self.trail_mode);
             if let Some(span) = self.timeline.selection() {
-                let clock = FrameClock::of(&self.session.settings);
-                let stretch = active_frames.get(clock.frames_in(active_frames, span));
-                draw_selected_stretch(&painter, &view, maze, stretch.unwrap_or_default());
+                let inside = steps.clock.steps_in(span);
+                let to = inside.end.min(shown + 1);
+                if inside.start < to {
+                    let stretch = self.shown.trail(inside.start..=to - 1);
+                    draw_selected_stretch(&painter, &view, maze, stretch);
+                }
             }
         }
 
         // 5. Physical Maze Walls & Corner Posts
         draw_walls_and_posts(&painter, &view, maze);
 
-        // 6. Current 3D CAD Projected Mouse & Sensor Beams
-        if let Some(cur) = self.active_frame() {
+        // 6. Current 3D CAD Projected Mouse & Sensor Beams, at the step shown
+        if let Some(robot) = self.shown.robot() {
+            let mark = RobotMark {
+                pose: robot.pose,
+                slipping: robot.slipping,
+            };
             let show_sensors = self.show_sensors && !self.edit_walls_mode;
-            draw_mouse(&painter, &view, cur, &self.session.cad, show_sensors);
+            draw_mouse(
+                &painter,
+                &view,
+                mark,
+                &self.session.cad,
+                show_sensors.then_some(maze),
+            );
         }
 
         // The time under the pointer on the timeline, on the trail
-        let clock = FrameClock::of(&self.session.settings);
-        let frames = &self.session.frames;
         if !self.edit_walls_mode
             && let Some(t) = self.timeline.skim()
-            && let Some(at) = clock.frame_at(frames, t).and_then(|i| frames.get(i))
+            && let Some(steps) = steps
+            && let Some(at) = self.shown.pose_at(steps.clock.step_at(t).min(steps.newest))
         {
             draw_skim_marker(&painter, &view, maze, at);
         }
@@ -206,42 +225,43 @@ fn draw_cells(painter: &egui::Painter, view: &CanvasView, maze: &Maze) {
     }
 }
 
-/// Draw the gradient trail of `active_frames` as a smooth ribbon.
+/// The screen point `view` puts trail point `p` at, as `trail_places` takes it.
+fn trail_px(view: &CanvasView) -> impl Fn(f32, f32) -> [f32; 2] + '_ {
+    |x, y| {
+        let p = view.world_to_screen(x, y);
+        [p.x, p.y]
+    }
+}
+
+/// Draw `trail` as a smooth gradient ribbon, thinned to points a few pixels apart; its last point merges into the
+/// one before when they lie within a pixel.
 fn draw_trail(
     painter: &egui::Painter,
     view: &CanvasView,
     maze: &Maze,
-    active_frames: &[FrameSnapshot],
+    trail: &[TrailPoint],
     trail_mode: TrailColorMode,
 ) {
     let scale = view.scale;
-    if active_frames.len() >= 2 {
-        let denom = (active_frames.len() - 1).max(1) as f32;
+    if trail.len() >= 2 {
+        let denom = (trail.len() - 1).max(1) as f32;
         let trail_w = (maze.cell_size_m * scale * 0.13).clamp(2.6, 6.2);
 
-        // Filter out sub-pixel stationary/pivot jitter so turns & straights are silky smooth
-        let mut pts: Vec<(Pos2, Color32)> = Vec::with_capacity(active_frames.len().min(2048));
-        for (i, f) in active_frames.iter().enumerate() {
+        let places = trail_places(trail, trail_px(view), TRAIL_STEP_PX);
+        let mut pts: Vec<(Pos2, Color32)> = Vec::with_capacity(places.len());
+        for i in places {
+            let Some(f) = trail.get(i) else { continue };
             let p = view.world_to_screen(f.x_m, f.y_m);
-            let keep = match pts.last() {
-                None => true,
-                Some((prev_p, _)) => {
-                    (*prev_p - p).length_sq() >= 9.0 || i + 1 == active_frames.len()
-                }
-            };
-            if keep {
-                let rgba =
-                    trail_gradient_rgba((i as f32) / denom, f.speed_mps, f.is_slipping, trail_mode);
-                let col = Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], 235);
-                if let Some((last_p, last_c)) = pts.last_mut()
-                    && (*last_p - p).length_sq() < 1.0
-                {
-                    *last_p = p;
-                    *last_c = col;
-                    continue;
-                }
-                pts.push((p, col));
+            let rgba = trail_gradient_rgba((i as f32) / denom, f.speed_mps, f.slipping, trail_mode);
+            let col = Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], 235);
+            if let Some((last_p, last_c)) = pts.last_mut()
+                && (*last_p - p).length_sq() < 1.0
+            {
+                *last_p = p;
+                *last_c = col;
+                continue;
             }
+            pts.push((p, col));
         }
 
         if pts.len() >= 2 {
@@ -260,26 +280,22 @@ fn draw_selected_stretch(
     painter: &egui::Painter,
     view: &CanvasView,
     maze: &Maze,
-    stretch: &[FrameSnapshot],
+    stretch: &[TrailPoint],
 ) {
     let width = (maze.cell_size_m * view.scale * 0.05).clamp(1.5, 3.0);
-    let mut pts: Vec<(Pos2, Color32)> = Vec::with_capacity(stretch.len());
-    for f in stretch {
-        let p = view.world_to_screen(f.x_m, f.y_m);
-        if pts
-            .last()
-            .is_none_or(|(last, _)| (*last - p).length_sq() >= 1.0)
-        {
-            pts.push((p, theme::TIMELINE_MARK));
-        }
-    }
+    let places = trail_places(stretch, trail_px(view), 1.0);
+    let pts: Vec<(Pos2, Color32)> = places
+        .into_iter()
+        .filter_map(|i| stretch.get(i))
+        .map(|f| (view.world_to_screen(f.x_m, f.y_m), theme::TIMELINE_MARK))
+        .collect();
     if pts.len() >= 2 {
         painter.add(Shape::mesh(build_smooth_ribbon_mesh(&pts, width, 1.0)));
     }
 }
 
-/// Mark frame `at`, the one at the time under the timeline's pointer: a ring where the mouse was, a tick its heading.
-fn draw_skim_marker(painter: &egui::Painter, view: &CanvasView, maze: &Maze, at: &FrameSnapshot) {
+/// Mark pose `at`, the robot's at the time under the timeline's pointer: a ring where it was, a tick its heading.
+fn draw_skim_marker(painter: &egui::Painter, view: &CanvasView, maze: &Maze, at: Pose) {
     let centre = view.world_to_screen(at.x_m, at.y_m);
     let radius = (maze.cell_size_m * view.scale * 0.18).clamp(5.0, 14.0);
     let stroke = Stroke::new(2.0, theme::TIMELINE_MARK);
@@ -335,17 +351,18 @@ fn draw_walls_and_posts(painter: &egui::Painter, view: &CanvasView, maze: &Maze)
     }
 }
 
-/// Draw the mouse of frame `cur`: its CAD projection, slip halo, hull outline, nose and, if asked, sensor rays.
+/// Draw `robot`: its CAD projection, slip halo, hull outline, nose and, given the maze they see, its sensor rays.
 fn draw_mouse(
     painter: &egui::Painter,
     view: &CanvasView,
-    cur: &FrameSnapshot,
+    robot: RobotMark,
     cad: &CadModel,
-    show_sensors: bool,
+    sensors_in: Option<&Maze>,
 ) {
     let scale = view.scale;
-    if show_sensors {
-        for ray in &cur.rays {
+    let cur = robot.pose;
+    if let Some(maze) = sensors_in {
+        for ray in &cast_rays(cur, cad, maze) {
             let a = view.world_to_screen(ray.origin[0], ray.origin[1]);
             let b = view.world_to_screen(ray.hit[0], ray.hit[1]);
             painter.line_segment([a, b], Stroke::new(1.2, theme::RAY.gamma_multiply(0.5)));
@@ -356,13 +373,13 @@ fn draw_mouse(
     let (sy, cy) = cur.yaw_rad.sin_cos();
 
     // Subtle slip warning halo around robot when breaking tire traction!
-    if cur.is_slipping {
+    if robot.slipping {
         let center_px = view.world_to_screen(cur.x_m, cur.y_m);
         let halo_r = 0.62 * cad.length_m * scale;
         painter.circle_stroke(center_px, halo_r, Stroke::new(2.2, theme::SLIP));
     }
 
-    let base = if cur.is_slipping {
+    let base = if robot.slipping {
         theme::ROBOT_SLIPPING
     } else {
         theme::ROBOT

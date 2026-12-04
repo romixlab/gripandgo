@@ -12,13 +12,13 @@ use mm_core::find_simulation_root;
 use mm_core::maze::{CardinalDir, Maze};
 use mm_core::physics::RobotProfile;
 use mm_core::quantity::{Ratio, of_number};
-use mm_core::render2d::{RenderOptions, render_run_png, render_run_svg};
-use mm_core::sim::{ReplayRecording, RunSummary, SimSettings, SimulationSession, TrailColorMode};
+use mm_core::render2d::{RenderOptions, RobotMark, RunPicture, render_run_png, render_run_svg};
+use mm_core::sim::{RunSummary, SimSettings, SimulationSession, TrailColorMode};
 use mm_core::solver::SolverLink;
 use mm_launch::{Built, Host, build, launch, start};
 use mm_solver_host::Invocation;
-use mm_tape::TapeProject;
-use std::fmt::{self, Write as _};
+use mm_tape::{RecordedRun, RunId, TapeProject, Tick};
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -101,7 +101,7 @@ enum Commands {
         action: AlgoCommands,
     },
 
-    /// Inspect a saved `.json` replay recording and render any timestamp to PNG/SVG
+    /// Inspect a run recorded with `--record` and render it at any time to PNG/SVG
     Replay(ReplayArgs),
 }
 
@@ -176,13 +176,9 @@ struct RunArgs {
     #[arg(long, default_value_t = 1080)]
     image_size: u32,
 
-    /// Export step-by-step physics & trajectory telemetry to CSV
+    /// Export the physics telemetry of every physics step to CSV
     #[arg(long)]
     export_csv: Option<PathBuf>,
-
-    /// Export full replay recording JSON (can be opened or rendered later)
-    #[arg(long)]
-    export_replay: Option<PathBuf>,
 
     /// Record the run at full rate into a new eventfull project file (`.wwt`)
     #[arg(long, value_name = "PATH")]
@@ -236,12 +232,16 @@ struct SweepArgs {
 
 #[derive(Args)]
 struct ReplayArgs {
-    /// Path to replay `.json`
-    replay: PathBuf,
+    /// The project file (`.wwt`) `mmsim run --record` or `mmsim sweep --record` wrote
+    tape: PathBuf,
 
-    /// Optional timestamp in seconds to render up to (defaults to end of run)
+    /// The run to show, counted from 1 in the order the project recorded them; the newest when not given
     #[arg(long)]
-    at_time: Option<f32>,
+    run: Option<usize>,
+
+    /// Optional time in seconds to render up to (defaults to end of run)
+    #[arg(long)]
+    at_time: Option<f64>,
 
     #[arg(long, value_enum, default_value_t = CliTrailMode::Progress)]
     trail_mode: CliTrailMode,
@@ -382,7 +382,6 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
         render_svg,
         image_size,
         export_csv,
-        export_replay,
         record,
         json,
     } = args;
@@ -405,49 +404,41 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
         physics_hz: 1000.0,
         sensor_hz,
         max_time_s: max_time,
-        trail_record_hz: 60.0,
     };
 
     let mut session = SimulationSession::new(maze_obj, profile, cad_model, settings, solver)
         .map_err(|e| error_chain(&e))?;
-    let summary = run_recorded(&mut session, stop_on_first_goal, record.as_deref())?;
-
-    let render_opts = RenderOptions {
-        width_px: image_size,
-        height_px: image_size,
-        trail_mode: trail_mode.into(),
-        show_sensors: false,
-        up_to_frame: None,
+    // the renders and the CSV read the run from its tape: the one to keep, else one in memory
+    let reads_tape = render_png.is_some() || render_svg.is_some() || export_csv.is_some();
+    let tape = match (&record, reads_tape) {
+        (Some(path), _) => Some(create_tape(path)?),
+        (None, true) => Some(TapeProject::in_memory().map_err(|e| error_chain(&e))?),
+        (None, false) => None,
     };
+    let (summary, recorded) = run_session(&mut session, stop_on_first_goal, tape.as_ref())?;
 
-    if let Some(ref png_path) = render_png {
-        create_parent_dir(png_path)?;
-        render_run_png(
-            png_path,
-            &session.maze,
-            &session.cad,
-            &session.frames,
+    if let (Some(tape), Some(id)) = (&tape, recorded) {
+        let run = tape.read(id).map_err(|e| error_chain(&e))?;
+        let render_opts = RenderOptions {
+            width_px: image_size,
+            height_px: image_size,
+            trail_mode: trail_mode.into(),
+            show_sensors: false,
+        };
+        let renders = (render_png.as_deref(), render_svg.as_deref());
+        let newest = newest_step(&run)?;
+        render_run(
+            &run,
+            (&session.maze, &session.cad),
+            newest,
             &render_opts,
+            renders,
         )?;
+        if let Some(ref csv_path) = export_csv {
+            write_telemetry_csv(csv_path, &run)?;
+        }
     }
-    if let Some(ref svg_path) = render_svg {
-        create_parent_dir(svg_path)?;
-        render_run_svg(
-            svg_path,
-            &session.maze,
-            &session.cad,
-            &session.frames,
-            &render_opts,
-        )?;
-    }
-    if let Some(ref csv_path) = export_csv {
-        write_telemetry_csv(csv_path, &session)?;
-    }
-    if let Some(ref rep_path) = export_replay {
-        let rep = session.to_replay();
-        let txt = serde_json::to_string_pretty(&rep).map_err(|e| e.to_string())?;
-        fs::write(rep_path, txt).map_err(|e| e.to_string())?;
-    }
+    close_tape(tape)?;
 
     if json {
         println!(
@@ -460,7 +451,6 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
             ("PNG   ", render_png),
             ("SVG   ", render_svg),
             ("CSV   ", export_csv),
-            ("Replay", export_replay),
             ("Tape  ", record),
         ];
         for (what, path) in saved {
@@ -520,7 +510,6 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
                 physics_hz: 1000.0,
                 sensor_hz,
                 max_time_s: max_time,
-                trail_record_hz: 30.0,
             };
             let mut sim = SimulationSession::new(
                 maze_obj.clone(),
@@ -530,7 +519,7 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
                 solver.take().expect("each run gives the solver back"),
             )
             .map_err(|e| error_chain(&e))?;
-            let sum = run_session(&mut sim, stop_on_first_goal, tape.as_ref())?;
+            let (sum, _) = run_session(&mut sim, stop_on_first_goal, tape.as_ref())?;
             solver = Some(sim.into_solver());
             report_sweep_run(&mut csv_rows, [mg, ms, mk], &sum)?;
         }
@@ -563,40 +552,29 @@ fn create_tape(path: &Path) -> Result<TapeProject, String> {
         .map_err(|e| format!("Recording to {}: {}", path.display(), error_chain(&e)))
 }
 
-/// Run `session` to its end, recorded into a new project at `record` when given.
-fn run_recorded(
-    session: &mut SimulationSession,
-    stop_on_first_goal: bool,
-    record: Option<&Path>,
-) -> Result<RunSummary, String> {
-    let tape = record.map(create_tape).transpose()?;
-    let summary = run_session(session, stop_on_first_goal, tape.as_ref())?;
-    close_tape(tape)?;
-    Ok(summary)
-}
-
 /// Close `tape` when there is one.
 fn close_tape(tape: Option<TapeProject>) -> Result<(), String> {
     tape.map_or(Ok(()), |t| t.close().map_err(|e| error_chain(&e)))
 }
 
-/// Run `session` to its end, recorded into `tape` as a run of its own when given. A run the solver ends early is
-/// kept in the tape as aborted.
+/// Run `session` to its end, recorded into `tape` as a run of its own when given: its summary and the run's id. A
+/// run the solver ends early is kept in the tape as aborted.
 fn run_session(
     session: &mut SimulationSession,
     stop_on_first_goal: bool,
     tape: Option<&TapeProject>,
-) -> Result<RunSummary, String> {
+) -> Result<(RunSummary, Option<RunId>), String> {
     let Some(tape) = tape else {
         return session
             .run_to_completion(stop_on_first_goal)
+            .map(|summary| (summary, None))
             .map_err(|e| error_chain(&e));
     };
     let mut recorder = tape.begin(session).map_err(|e| error_chain(&e))?;
     match session.run_observed(stop_on_first_goal, &mut recorder) {
         Ok(summary) => {
-            recorder.finish(session).map_err(|e| error_chain(&e))?;
-            Ok(summary)
+            let id = recorder.finish(session).map_err(|e| error_chain(&e))?;
+            Ok((summary, Some(id)))
         }
         Err(e) => {
             let why = error_chain(&e);
@@ -799,40 +777,93 @@ fn run_algo_command(root: &Path, sdk_root: &Path, action: AlgoCommands) -> Resul
 
 fn run_replay(args: ReplayArgs) -> Result<(), String> {
     let ReplayArgs {
-        replay,
+        tape,
+        run,
         at_time,
         trail_mode,
         render_png,
         render_svg,
     } = args;
-    let txt = fs::read_to_string(&replay).map_err(|e| e.to_string())?;
-    let rec: ReplayRecording =
-        serde_json::from_str(&txt).map_err(|e| format!("Invalid replay JSON: {e}"))?;
-    rec.maze
-        .validate()
-        .map_err(|e| format!("Invalid maze in replay: {e}"))?;
-    print_summary(&rec.summary, &rec.cad);
+    let project = TapeProject::open_read(&tape)
+        .map_err(|e| format!("Reading {}: {}", tape.display(), error_chain(&e)))?;
+    let runs = project.runs();
+    let id = match run {
+        None => runs.last(),
+        Some(n) => n.checked_sub(1).and_then(|k| runs.get(k)),
+    };
+    let id = *id.ok_or_else(|| format!("{} holds {} runs", tape.display(), runs.len()))?;
+    let recorded = project.read(id).map_err(|e| error_chain(&e))?;
+    let read = |e: mm_tape::ReadError| error_chain(&e);
+    let maze = recorded.maze().map_err(read)?;
+    maze.validate()
+        .map_err(|e| format!("Invalid maze in the tape: {e}"))?;
+    let cad = recorded.cad().map_err(read)?;
+    if let Some(summary) = recorded.summary().map_err(read)? {
+        print_summary(&summary, &cad);
+    }
 
-    let up_to = at_time.map(|t| {
-        rec.frames
-            .iter()
-            .position(|f| f.time_s >= t)
-            .unwrap_or_else(|| rec.frames.len().saturating_sub(1))
+    let newest = newest_step(&recorded)?;
+    // a time past i64's nanoseconds saturates, past the run's end
+    let step = at_time.map_or(newest, |t| {
+        let at = Tick((t * 1e9).round() as i64);
+        recorded.clock().step_at(at).min(newest)
     });
     let opts = RenderOptions {
         width_px: 1080,
         height_px: 1080,
         trail_mode: trail_mode.into(),
         show_sensors: at_time.is_some(),
-        up_to_frame: up_to,
     };
-    if let Some(p) = render_png {
-        render_run_png(&p, &rec.maze, &rec.cad, &rec.frames, &opts)?;
-        println!("Rendered replay PNG -> {}", p.display());
+    let renders = (render_png.as_deref(), render_svg.as_deref());
+    render_run(&recorded, (&maze, &cad), step, &opts, renders)?;
+    for (what, path) in [("PNG", render_png), ("SVG", render_svg)] {
+        if let Some(p) = path {
+            println!("Rendered replay {what} -> {}", p.display());
+        }
     }
-    if let Some(p) = render_svg {
-        render_run_svg(&p, &rec.maze, &rec.cad, &rec.frames, &opts)?;
-        println!("Rendered replay SVG -> {}", p.display());
+    Ok(())
+}
+
+/// The newest physics step `run` holds.
+fn newest_step(run: &RecordedRun) -> Result<u64, String> {
+    let steps = run.steps().map_err(|e| error_chain(&e))?;
+    steps
+        .checked_sub(1)
+        .ok_or_else(|| "the run holds no step".to_owned())
+}
+
+/// Renders `run` in `maze` with `cad` up to step `step`, its trail and the robot there, to the PNG and the SVG
+/// `renders` name.
+fn render_run(
+    run: &RecordedRun,
+    (maze, cad): (&Maze, &CadModel),
+    step: u64,
+    opts: &RenderOptions,
+    renders: (Option<&Path>, Option<&Path>),
+) -> Result<(), String> {
+    if renders == (None, None) {
+        return Ok(());
+    }
+    let read = |e: mm_tape::ReadError| error_chain(&e);
+    let mut trail = Vec::new();
+    run.trail(0..step + 1, &mut trail).map_err(read)?;
+    let robot = run.robot_at(step).map_err(read)?;
+    let picture = RunPicture {
+        maze,
+        cad,
+        trail: &trail,
+        robot: Some(RobotMark {
+            pose: robot.pose,
+            slipping: robot.slipping,
+        }),
+    };
+    if let Some(png) = renders.0 {
+        create_parent_dir(png)?;
+        render_run_png(png, &picture, opts)?;
+    }
+    if let Some(svg) = renders.1 {
+        create_parent_dir(svg)?;
+        render_run_svg(svg, &picture, opts)?;
     }
     Ok(())
 }
@@ -1050,35 +1081,50 @@ fn error_chain(err: &dyn std::error::Error) -> String {
     text
 }
 
-fn write_telemetry_csv(path: &Path, session: &SimulationSession) -> Result<(), String> {
-    let out = telemetry_csv(session).map_err(|e| format!("Failed to format the CSV: {e}"))?;
+/// Physics steps the CSV export reads from the tape at a time.
+const CSV_STEPS_A_READ: u64 = 10_000;
+
+/// Writes the physics telemetry of every step of `run` to a CSV file at `path`.
+fn write_telemetry_csv(path: &Path, run: &RecordedRun) -> Result<(), String> {
+    let out = telemetry_csv(run)?;
     fs::write(path, out).map_err(|e| format!("Failed to write CSV '{}': {}", path.display(), e))
 }
 
-fn telemetry_csv(session: &SimulationSession) -> Result<String, fmt::Error> {
-    let mut out = String::with_capacity(session.frames.len() * 80);
+/// The CSV of the physics telemetry of every step of `run`, a row a step.
+fn telemetry_csv(run: &RecordedRun) -> Result<String, String> {
+    let steps = run.steps().map_err(|e| error_chain(&e))?;
+    let mut out = String::with_capacity(usize::try_from(steps).unwrap_or(0) * 100);
     out.push_str(
         "time_s,x_m,y_m,yaw_deg,speed_mps,vx_mps,vy_mps,omega_dps,lateral_g,traction_util,slip_angle_deg,is_slipping,collisions,status\n",
     );
-    for f in &session.frames {
-        writeln!(
-            out,
-            "{:.4},{:.5},{:.5},{:.2},{:.4},{:.4},{:.4},{:.2},{:.4},{:.4},{:.2},{},{},\"{}\"",
-            f.time_s,
-            f.x_m,
-            f.y_m,
-            f.yaw_rad.to_degrees(),
-            f.speed_mps,
-            f.vx_mps,
-            f.vy_mps,
-            f.omega_rps.to_degrees(),
-            f.lateral_g,
-            f.traction_utilization,
-            f.slip_angle_deg,
-            f.is_slipping as u8,
-            f.collision_count,
-            f.status_text.replace('"', "'")
-        )?;
+    let clock = run.clock();
+    let mut from = 0;
+    while from < steps {
+        let to = (from + CSV_STEPS_A_READ).min(steps);
+        let robots = run.robots(from..to).map_err(|e| error_chain(&e))?;
+        for r in &robots {
+            let time_s = clock.tick_of(r.step).0 as f64 / 1e9;
+            writeln!(
+                out,
+                "{:.4},{:.5},{:.5},{:.2},{:.4},{:.4},{:.4},{:.2},{:.4},{:.4},{:.2},{},{},\"{}\"",
+                time_s,
+                r.pose.x_m,
+                r.pose.y_m,
+                r.pose.yaw_rad.to_degrees(),
+                r.speed_mps(),
+                r.forward_mps,
+                r.lateral_mps,
+                r.yaw_rate_rps.to_degrees(),
+                r.lateral_g,
+                r.traction_use,
+                r.slip_angle_deg,
+                u8::from(r.slipping),
+                r.wall_hits,
+                r.status.replace('"', "'")
+            )
+            .map_err(|e| format!("Failed to format the CSV: {e}"))?;
+        }
+        from = to;
     }
     Ok(out)
 }

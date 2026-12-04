@@ -15,28 +15,30 @@
 //! | Tracks | Kind | What |
 //! |---|---|---|
 //! | `physics.*` | series at the physics rate | position, heading, velocity, yaw rate, acceleration, wheel travel, traction use, lateral g, slip angle: f32 in SI units |
+//! | `physics.flags` | series at the physics rate | the tyres slide, the chassis touches a wall |
 //! | `sensors.*` | series at the step period | the sensor frame as the solver got it: ranges, walls, IMU, odometry, cell, state flags |
 //! | `command.*` | series at the step period | the solver's command: steer, speed, yaw rate, wheel speeds, acceleration; 0 where the drive mode has none |
 //! | `solver.phase`, `solver.status`, `drive.mode` | state | the solver's phase, its status line, the command's drive mode |
 //! | `events.slipping`, `events.wall_contact` | spans | the tyres slide ([`FLAG_SLIPPING`], a warning); the chassis touches a wall ([`FLAG_WALL_CONTACT`], an error) |
 //! | `maze.cell`, `maze.goal`, `run.done` | instants | a cell entered, the first goal arrival, the end of the run |
-//! | `run.maze`, `run.robot`, `run.summary` | state, instant | the maze, the robot profile and the run summary as JSON |
+//! | `run.maze`, `run.robot`, `run.cad`, `run.summary` | state, instant | the maze, the robot profile, its CAD model and the run summary as JSON |
 //!
 //! The run's record holds the solver contract's `Config` of the run, so the runs of a sweep have ids of their own.
 //! Writes are deterministic: the same run gives the same bytes.
 
 mod error;
+mod read;
 mod tracks;
 
 use std::path::Path;
 use std::sync::Arc;
 
-use eventfull_core::{ProducerOwned, RunId, RunRecordOwned, TrackId, TypedItemOwned};
+use eventfull_core::{ProducerOwned, RunRecordOwned, TrackId, TypedItemOwned};
 use eventfull_store::{
-    Aborted, CloseAs, EventsWriter, RunOptions, SeriesChain, SeriesWriter, Store, StoreOptions,
-    StoreWriter,
+    Aborted, CloseAs, EventsWriter, Follow, MemoryBound, RunOptions, SeriesChain, SeriesWriter,
+    Store, StoreOptions, StoreWriter,
 };
-use eventfull_time::{Clock, ClockKey, ClockOrigin, ClockSpan, Rate, Tick, TickSpan};
+use eventfull_time::{Clock, ClockKey, ClockOrigin, ClockSpan, Rate};
 use mm_api::{Cell, Phase, SensorFrame};
 use mm_core::observe::{PhysicsStep, SessionObserver, SolverTick};
 use mm_core::physics::PhysicsState;
@@ -46,10 +48,18 @@ use ww_api::prelude::SerializeShrinkWrapOwned;
 use ww_tape::{Magnitude, Ratio64, Segment};
 
 pub use error::TapeError;
+/// The id of a run, as [`RecordedRun::open`] takes it.
+pub use eventfull_core::RunId;
+/// A time on the `sim` clock, and a span of it, as [`StepClock`] takes them.
+pub use eventfull_time::{Tick, TickSpan};
+pub use read::{ReadError, RecordedRun, RobotAt, StepClock};
 pub use tracks::{API_ROOT, FLAG_SLIPPING, FLAG_WALL_CONTACT, SeriesInfo, series_tracks};
 
 /// Ticks of the `sim` clock per second: nanoseconds.
 const TICKS_PER_S: u64 = 1_000_000_000;
+
+/// Bytes a project kept in memory holds at most: about 50 runs of 140 s. Past it, the oldest runs' pieces go.
+const MEMORY_PROJECT_BYTES_MAX: u64 = 256 << 20;
 
 /// Values a series buffers before it hands them to its writer.
 const BUFFER_VALUES: usize = 4096;
@@ -76,6 +86,40 @@ impl TapeProject {
     /// and the wall time, so its bytes differ from run to run.
     pub fn create_live(path: &Path) -> Result<Self, TapeError> {
         Self::open_new(path, true)
+    }
+
+    /// A project kept in memory, gone when it closes, for a run read back in this process alone; the same run writes
+    /// the same bytes, as in [`create`](Self::create).
+    pub fn in_memory() -> Result<Self, TapeError> {
+        let bound = MemoryBound {
+            bytes_max: MEMORY_PROJECT_BYTES_MAX,
+        };
+        Ok(Self {
+            store: Arc::new(Store::memory(StoreOptions::deterministic(), bound)?),
+            live: false,
+        })
+    }
+
+    /// The project file at `path`, to read its runs: nothing can be recorded into it.
+    pub fn open_read(path: &Path) -> Result<Self, TapeError> {
+        let options = StoreOptions::deterministic();
+        Ok(Self {
+            store: Arc::new(Store::open_read(path, options, Follow::OnRefresh)?),
+            live: false,
+        })
+    }
+
+    /// The project's runs, in the order they began.
+    pub fn runs(&self) -> Vec<RunId> {
+        let state = self.store.project().state();
+        let mut runs: Vec<(u64, RunId)> = state.runs.iter().map(|(id, r)| (r.began, *id)).collect();
+        runs.sort_unstable();
+        runs.into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// Run `id`, read back.
+    pub fn read(&self, id: RunId) -> Result<RecordedRun, ReadError> {
+        RecordedRun::open(&self.store, id)
     }
 
     fn open_new(path: &Path, live: bool) -> Result<Self, TapeError> {
@@ -207,6 +251,7 @@ impl Tracks<'_> {
 struct Events {
     maze: EventsWriter,
     robot: EventsWriter,
+    cad: EventsWriter,
     summary: EventsWriter,
     done: EventsWriter,
     phase: EventsWriter,
@@ -225,6 +270,7 @@ impl Events {
         Ok(Self {
             maze: run.events(&["run", "maze"], json("maze"), Shape::State)?,
             robot: run.events(&["run", "robot"], json("robot"), Shape::State)?,
+            cad: run.events(&["run", "cad"], json("cad"), Shape::State)?,
             summary: run.events(&["run", "summary"], json("summary"), Shape::Instants)?,
             done: run.events(&["run", "done"], text, Shape::Instants)?,
             phase: run.events(
@@ -262,11 +308,12 @@ struct Last {
 /// A write that fails stops the recording; [`finish`](Self::finish) says why.
 pub struct RunRecorder {
     writer: StoreWriter,
-    /// The physics rate, whole steps a second.
-    physics_hz: u64,
+    /// The ticks of the physics steps.
+    steps: StepClock,
     /// Physics steps from one solver tick to the next.
     sensor_every: u64,
     physics: SeriesSet<PhysicsState, f32>,
+    physics_flags: SeriesSet<PhysicsState, bool>,
     sensors: SeriesSet<SensorFrame, i32>,
     sensor_flags: SeriesSet<SensorFrame, bool>,
     sensor_cell: SeriesSet<SensorFrame, u8>,
@@ -285,7 +332,8 @@ impl RunRecorder {
         if session.physics_steps() != 0 {
             return Err(TapeError::Started(session.physics_steps()));
         }
-        let (physics_hz, sensor_every) = rates(session)?;
+        let (steps, sensor_every) = rates(session)?;
+        let physics_hz = steps.physics_hz();
         let step_period = period(physics_hz, 1)?;
         let tick_period = period(physics_hz, sensor_every)?;
 
@@ -298,6 +346,7 @@ impl RunRecorder {
             ids: Vec::new(),
         };
         let physics = SeriesSet::add(&mut run, tracks::PHYSICS, step_period)?;
+        let physics_flags = SeriesSet::add(&mut run, tracks::PHYSICS_FLAGS, step_period)?;
         let sensors = SeriesSet::add(&mut run, tracks::SENSORS, tick_period)?;
         let sensor_flags = SeriesSet::add(&mut run, tracks::SENSOR_FLAGS, tick_period)?;
         let sensor_cell = SeriesSet::add(&mut run, tracks::SENSOR_CELL, tick_period)?;
@@ -307,9 +356,10 @@ impl RunRecorder {
         show_from_start(store, writer.id(), &ids)?;
         let mut recorder = Self {
             writer,
-            physics_hz,
+            steps,
             sensor_every,
             physics,
+            physics_flags,
             sensors,
             sensor_flags,
             sensor_cell,
@@ -329,7 +379,10 @@ impl RunRecorder {
         self.events.maze.push(zero, zero, 0, &maze)?;
         let robot = serde_json::to_vec(&session.robot)?;
         self.events.robot.push(zero, zero, 0, &robot)?;
+        let cad = serde_json::to_vec(&session.cad)?;
+        self.events.cad.push(zero, zero, 0, &cad)?;
         self.physics.push(&session.state)?;
+        self.physics_flags.push(&session.state)?;
         let cell = session
             .maze
             .world_to_cell(session.state.x.raw(), session.state.y.raw());
@@ -338,11 +391,9 @@ impl RunRecorder {
         Ok(())
     }
 
-    /// The tick of the end of physics step `step`.
-    fn tick_of(&self, step: u64) -> Tick {
-        let ns = u128::from(step) * u128::from(TICKS_PER_S) / u128::from(self.physics_hz);
-        // i64::MAX ns is 292 years of simulated time
-        Tick(i64::try_from(ns).unwrap_or(i64::MAX))
+    /// The run's id.
+    pub fn id(&self) -> RunId {
+        self.writer.id()
     }
 
     fn tick(&mut self, t: &SolverTick<'_>) -> Result<(), TapeError> {
@@ -356,7 +407,7 @@ impl RunRecorder {
         self.sensor_flags.push(t.frame)?;
         self.sensor_cell.push(t.frame)?;
         self.command.push(&CommandFields::of(&t.reply.command))?;
-        let at = self.tick_of(t.step);
+        let at = self.steps.tick_of(t.step);
         if self.last.phase != Some(t.phase) {
             let phase = t.phase.to_ww_bytes_owned()?;
             self.events.phase.push(at, at, 0, &phase)?;
@@ -377,7 +428,8 @@ impl RunRecorder {
 
     fn step(&mut self, s: &PhysicsStep<'_>) -> Result<(), TapeError> {
         self.physics.push(s.state)?;
-        let at = self.tick_of(s.step);
+        self.physics_flags.push(s.state)?;
+        let at = self.steps.tick_of(s.step);
         if s.cell != self.last.cell {
             self.events.cell.push(at, at, 0, &cell_bytes(s.cell)?)?;
             self.last.cell = s.cell;
@@ -443,6 +495,7 @@ impl RunRecorder {
         let Self {
             mut writer,
             physics,
+            physics_flags,
             sensors,
             sensor_flags,
             sensor_cell,
@@ -450,7 +503,15 @@ impl RunRecorder {
             events,
             ..
         } = self;
-        drop((physics, sensors, sensor_flags, sensor_cell, command, events));
+        drop((
+            physics,
+            physics_flags,
+            sensors,
+            sensor_flags,
+            sensor_cell,
+            command,
+            events,
+        ));
         Ok(writer.close(how)?.id)
     }
 
@@ -468,6 +529,7 @@ impl RunRecorder {
     /// Hand every series value held back to the writers.
     fn flush_series(&mut self) -> Result<(), TapeError> {
         self.physics.flush()?;
+        self.physics_flags.flush()?;
         self.sensors.flush()?;
         self.sensor_flags.flush()?;
         self.sensor_cell.flush()?;
@@ -476,7 +538,7 @@ impl RunRecorder {
 
     /// The end of the run at the last step recorded.
     fn end(&mut self, session: &SimulationSession) -> Result<(), TapeError> {
-        let at = self.tick_of(self.last.step);
+        let at = self.steps.tick_of(self.last.step);
         let off = (false, at);
         span(
             &mut self.events.slipping,
@@ -523,16 +585,16 @@ impl SessionObserver for RunRecorder {
     }
 }
 
-/// The physics rate in whole steps a second, and the physics steps from one solver tick to the next.
-fn rates(session: &SimulationSession) -> Result<(u64, u64), TapeError> {
+/// The clock of the physics steps, at a whole number of steps a second, and the physics steps from one solver tick
+/// to the next.
+fn rates(session: &SimulationSession) -> Result<(StepClock, u64), TapeError> {
     let rate = session.settings.physics_rate_hz();
-    if rate.fract() != 0.0 {
-        return Err(TapeError::PhysicsRate(rate));
-    }
-    Ok((
-        rate as u64,
-        u64::from(session.settings.sensor_every_steps()),
-    ))
+    // the session keeps its rate at 200 Hz and up
+    let clock = (rate.fract() == 0.0)
+        .then(|| StepClock::new(rate as u64))
+        .flatten()
+        .ok_or(TapeError::PhysicsRate(rate))?;
+    Ok((clock, u64::from(session.settings.sensor_every_steps())))
 }
 
 /// Show run `run` over its tracks `ids` from tick 0 on, over every run before it: past its end too, so an older run's

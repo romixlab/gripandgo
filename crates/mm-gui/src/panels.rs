@@ -5,14 +5,15 @@ use crate::picker::{FilePickerModal, PickerPurpose};
 use crate::presets::default_algo_browse_dir;
 use crate::theme::{self, C, THEME};
 use crate::timeline::Playhead;
-use crate::timeline::link::FrameClock;
+use crate::timeline::link::Place;
 use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Sense, Stroke, Vec2};
 use eventfull_time::Tick;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
 use mm_core::quantity::of_number;
-use mm_core::render2d::{RenderOptions, render_run_png};
-use mm_core::sim::{FrameSnapshot, TrailColorMode};
+use mm_core::render2d::{RenderOptions, RobotMark, RunPicture, render_run_png};
+use mm_core::sim::TrailColorMode;
+use mm_tape::RobotAt;
 use std::path::Path;
 
 /// The playback speeds the bar offers, with their labels.
@@ -56,6 +57,7 @@ impl MicromouseGuiApp {
         }
         self.handle_shortcuts(ctx);
         self.advance_playback(ctx);
+        self.sync_shown();
 
         self.show_sidebar(ui);
         self.show_playback_bar(ui);
@@ -105,19 +107,14 @@ impl MicromouseGuiApp {
         if !self.playing || self.edit_walls_mode {
             return;
         }
-        if let Some(cur_idx) = self.scrub_frame {
-            // Replay historical frames first before resuming live physics
-            let target_t = self
-                .session
-                .frames
-                .get(cur_idx)
-                .map(|f| f.time_s + raw_dt * self.playback_speed)
-                .unwrap_or(0.0);
-            self.scrub_frame = self
-                .session
-                .frames
-                .iter()
-                .position(|f| f.time_s >= target_t);
+        if self.place != Place::Live {
+            // replay the tape up to its newest step before the run goes on
+            let seconds = f64::from(raw_dt * self.playback_speed);
+            let place = self
+                .shown
+                .steps()
+                .map_or(Place::Live, |s| s.played(self.place, seconds));
+            self.show_place(place);
         } else if !self.session.is_finished() {
             let sim_dt = (raw_dt * self.playback_speed).min(0.25);
             self.advance(sim_dt);
@@ -404,8 +401,9 @@ impl MicromouseGuiApp {
     }
 
     fn telemetry_card(&mut self, ui: &mut egui::Ui) {
-        if let Some(f) = self.active_frame().cloned() {
-            self.telemetry(ui, &f);
+        if let (Some(robot), Some(steps)) = (self.shown.robot(), self.shown.steps()) {
+            let at = steps.clock.tick_of(robot.step);
+            self.telemetry(ui, robot, at);
         }
 
         ui.add_space(8.0);
@@ -433,12 +431,12 @@ impl MicromouseGuiApp {
         }
     }
 
-    /// The status line, the metrics and the tyre grip bar of frame `f`.
-    fn telemetry(&self, ui: &mut egui::Ui, f: &FrameSnapshot) {
-        let status_color = if f.is_slipping { C.error } else { C.ink };
+    /// The status line, the metrics and the tyre grip bar of `robot`, at tick `at`.
+    fn telemetry(&self, ui: &mut egui::Ui, robot: &RobotAt, at: Tick) {
+        let status_color = if robot.slipping { C.error } else { C.ink };
 
         ui.label(
-            RichText::new(&f.status_text)
+            RichText::new(&robot.status)
                 .strong()
                 .size(12.5)
                 .color(status_color),
@@ -449,26 +447,31 @@ impl MicromouseGuiApp {
             .num_columns(2)
             .spacing([14.0, 4.0])
             .show(ui, |ui| {
-                metric_row(ui, "Run Time", &format!("{:.2} s", f.time_s));
+                metric_row(ui, "Run Time", &format!("{:.3} s", seconds(at)));
                 let goal_txt = self
-                    .session
-                    .first_goal_time_s
-                    .map(|t| format!("{t:.2} s"))
+                    .shown
+                    .first_goal()
+                    .filter(|&goal| goal <= at)
+                    .map(|goal| format!("{:.2} s", seconds(goal)))
                     .unwrap_or_else(|| "Searching...".into());
                 metric_row(ui, "First Goal", &goal_txt);
-                metric_row(ui, "Speed", &format!("{:.2} m/s", f.speed_mps));
+                metric_row(ui, "Speed", &format!("{:.2} m/s", robot.speed_mps()));
                 metric_row(
                     ui,
                     "Cornering",
-                    &format!("{:.2} G (slip {:.0}°)", f.lateral_g, f.slip_angle_deg),
+                    &format!(
+                        "{:.2} G (slip {:.0}°)",
+                        robot.lateral_g, robot.slip_angle_deg
+                    ),
                 );
-                metric_row(ui, "Wall Hits", &format!("{}", f.collision_count));
+                metric_row(ui, "Wall Hits", &format!("{}", robot.wall_hits));
             });
 
         ui.add_space(8.0);
-        grip_bar(ui, f);
+        grip_bar(ui, robot);
     }
 
+    /// Saves the run up to the step shown as a PNG, its trail and robot read from the tape.
     fn export_png(&mut self) {
         let out = self.root_dir.join("last_run_trail.png");
         let opts = RenderOptions {
@@ -476,15 +479,19 @@ impl MicromouseGuiApp {
             height_px: 1200,
             trail_mode: self.trail_mode,
             show_sensors: self.show_sensors,
-            up_to_frame: Some(self.active_frame_index()),
         };
-        match render_run_png(
-            &out,
-            &self.session.maze,
-            &self.session.cad,
-            &self.session.frames,
-            &opts,
-        ) {
+        let robot = self.shown.robot();
+        let step = robot.map_or(0, |r| r.step);
+        let picture = RunPicture {
+            maze: &self.session.maze,
+            cad: &self.session.cad,
+            trail: self.shown.trail(0..=step),
+            robot: robot.map(|r| RobotMark {
+                pose: r.pose,
+                slipping: r.slipping,
+            }),
+        };
+        match render_run_png(&out, &picture, &opts) {
             Ok(()) => {
                 self.banner_message = Some((format!("Saved {}", out.display()), false));
             }
@@ -550,23 +557,34 @@ impl MicromouseGuiApp {
             });
     }
 
-    /// The timeline over the tape, its cursor at the frame shown; a cursor the person puts there scrubs the maze view
-    /// to the frame at its time.
+    /// The timeline over the tape, its cursor at the place shown; a cursor the person puts there pauses the run and
+    /// shows the step at its tick.
     fn show_timeline(&mut self, ui: &mut egui::Ui) {
-        let clock = FrameClock::of(&self.session.settings);
-        let playhead = Playhead {
-            at: self
-                .active_frame()
-                .map_or(Tick(0), |f| clock.tick_of(f.time_s)),
-            end: clock.tick_of(self.session.sim_time_s),
-            live: self.playing && self.scrub_frame.is_none() && !self.edit_walls_mode,
-        };
+        let playhead = self.playhead();
         let Some(store) = self.recording.store() else {
             return;
         };
         if let Some(t) = self.timeline.show(ui, store, playhead) {
-            self.playing = false;
-            self.scrub_frame = clock.scrub_frame_at(&self.session.frames, t);
+            self.cursor_put(t);
+        }
+    }
+
+    /// The person put the timeline's cursor at `t`: the run pauses and the maze view shows the step there, the cursor
+    /// staying at `t`.
+    pub(crate) fn cursor_put(&mut self, t: Tick) {
+        self.playing = false;
+        self.show_place(Place::At(t));
+    }
+
+    /// Where the timeline's cursor goes: at the place shown, the run's newest step in view while it plays live.
+    pub(crate) fn playhead(&self) -> Playhead {
+        let (at, end) = self.shown.steps().map_or((Tick(0), Tick(0)), |s| {
+            (s.tick(self.place), s.clock.tick_of(s.newest))
+        });
+        Playhead {
+            at,
+            end,
+            live: self.playing && self.place == Place::Live && !self.edit_walls_mode,
         }
     }
 
@@ -584,7 +602,7 @@ impl MicromouseGuiApp {
             egui::Button::new(RichText::new(play_label).color(C.ink))
         };
         if ui.add_sized([96.0, 32.0], play).clicked() {
-            if self.session.is_finished() && self.scrub_frame.is_none() {
+            if self.session.is_finished() && self.place == Place::Live {
                 self.rebuild_simulation(true);
             } else {
                 self.playing = !self.playing;
@@ -600,49 +618,31 @@ impl MicromouseGuiApp {
 
         if ui
             .add_sized([64.0, 32.0], egui::Button::new("⏭ Step"))
-            .on_hover_text("Advance one sensor tick")
+            .on_hover_text("Advance one physics step")
             .clicked()
         {
-            self.playing = false;
-            match self.scrub_frame {
-                Some(idx) if idx + 1 < self.session.frames.len() => {
-                    self.scrub_frame = Some(idx + 1);
-                }
-                _ => {
-                    self.scrub_frame = None;
-                    self.advance(self.session.settings.sensor_period_s());
-                }
-            }
+            self.step_once();
         }
     }
 
-    /// Timeline scrubber across recorded trail frames
+    /// The scrubber across the run's physics steps on the tape.
     fn scrubber(&mut self, ui: &mut egui::Ui) {
-        let total_frames = self.session.frames.len();
-        let mut cur_idx = self.active_frame_index();
-        let cur_frame = self.session.frames.get(cur_idx);
-        let (true, Some(cur_frame), Some(last_frame)) =
-            (total_frames > 1, cur_frame, self.session.frames.last())
-        else {
+        let Some(steps) = self.shown.steps().filter(|s| s.newest > 0) else {
             return;
         };
-        let max_idx = total_frames - 1;
-        let cur_t = cur_frame.time_s;
-        let max_t = last_frame.time_s;
-        ui.spacing_mut().slider_width = (ui.available_width() - 115.0).max(80.0);
+        let mut step = steps.step(self.place);
+        ui.spacing_mut().slider_width = (ui.available_width() - 130.0).max(80.0);
         if ui
-            .add(egui::Slider::new(&mut cur_idx, 0..=max_idx).show_value(false))
+            .add(egui::Slider::new(&mut step, 0..=steps.newest).show_value(false))
             .changed()
         {
             self.playing = false;
-            self.scrub_frame = if cur_idx >= max_idx {
-                None
-            } else {
-                Some(cur_idx)
-            };
+            self.show_place(steps.scrubbed(step));
         }
+        let cur_t = seconds(steps.clock.tick_of(steps.step(self.place)));
+        let max_t = seconds(steps.clock.tick_of(steps.newest));
         ui.label(
-            RichText::new(format!("{cur_t:.1}s / {max_t:.1}s"))
+            RichText::new(format!("{cur_t:.3}s / {max_t:.3}s"))
                 .monospace()
                 .size(11.5)
                 .color(C.ink3),
@@ -672,12 +672,17 @@ fn preset_combo(
     picked
 }
 
-/// The tyre grip load of frame `f` as a bar, red while slipping.
-fn grip_bar(ui: &mut egui::Ui, f: &FrameSnapshot) {
-    let grip_frac = f.traction_utilization.clamp(0.0, 1.0);
-    let (bar_col, text_col) = if f.is_slipping {
+/// Seconds from the run's start of tick `t`.
+fn seconds(t: Tick) -> f64 {
+    t.0 as f64 / 1e9
+}
+
+/// The tyre grip load of `robot` as a bar, red while slipping.
+fn grip_bar(ui: &mut egui::Ui, robot: &RobotAt) {
+    let grip_frac = robot.traction_use.clamp(0.0, 1.0);
+    let (bar_col, text_col) = if robot.slipping {
         (C.error, C.error)
-    } else if f.traction_utilization > 0.75 {
+    } else if robot.traction_use > 0.75 {
         (C.warn, C.warn)
     } else {
         (C.ink3, C.ink2)
@@ -685,10 +690,10 @@ fn grip_bar(ui: &mut egui::Ui, f: &FrameSnapshot) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("Tire Grip Load").size(11.0).color(C.ink3));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let right_txt = if f.is_slipping {
-                format!("SLIPPING ({:.0}%)", f.traction_utilization * 100.0)
+            let right_txt = if robot.slipping {
+                format!("SLIPPING ({:.0}%)", robot.traction_use * 100.0)
             } else {
-                format!("{:.0}%", f.traction_utilization * 100.0)
+                format!("{:.0}%", robot.traction_use * 100.0)
             };
             ui.label(
                 RichText::new(right_txt)

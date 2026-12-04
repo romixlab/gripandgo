@@ -216,6 +216,7 @@ pub fn series_tracks() -> Vec<SeriesInfo> {
         })
     }
     infos(PHYSICS)
+        .chain(infos(PHYSICS_FLAGS))
         .chain(infos(SENSORS))
         .chain(infos(SENSOR_FLAGS))
         .chain(infos(SENSOR_CELL))
@@ -300,6 +301,18 @@ pub(crate) const PHYSICS: &[SeriesTable<PhysicsState, f32>] = {
         },
     ]
 };
+
+/// The physics' flags after each step, at the physics rate.
+pub(crate) const PHYSICS_FLAGS: &[SeriesTable<PhysicsState, bool>] = &[SeriesTable {
+    path: &["physics", "flags"],
+    unit: None,
+    scale: Magnitude::ONE,
+    symbol: "",
+    channels: &[
+        ("slipping", |s| s.is_slipping),
+        ("wall_contact", |s| s.wall_contact),
+    ],
+}];
 
 /// The sensor frame's quantities, as the solver got them: the contract's integers, at the step period.
 pub(crate) const SENSORS: &[SeriesTable<SensorFrame, i32>] = {
