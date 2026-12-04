@@ -37,7 +37,7 @@ just install    # deploy-profile build of mmsim and mmsim-gui, put on PATH
 ## Rules
 
 - `spirit_level.toml` sets the lints (`spl check`, run by `just lint`); it runs rustfmt and Clippy too, with the workspace lint table. `spl explain LINT` says why and how to fix a finding. Fix the cause; waive only where the code is right, with a reason.
-- Edition 2021 for now, toolchain pinned in `rust-toolchain.toml`. Dependencies come from `[workspace.dependencies]`; every crate has `[lints] workspace = true`.
+- Edition 2024, toolchain pinned in `rust-toolchain.toml`. Dependencies come from `[workspace.dependencies]`; every crate has `[lints] workspace = true`.
 - Unsafe code only in `mm-solver-host`'s `library` module: loading and calling a C solver. Every unsafe block has a `// SAFETY:` comment.
 - `mm_api`, the C header, the C++ wrapper and `mm-solver-host`'s `abi` module are one contract: change them together and bump `MM_ABI_VERSION` when the C layout changes. `MM_BLESS=1 cargo test -p mm-solver-host --test units_header` regenerates `sdk/c/micromouse_units.h`.
 - Units last in names of plain numbers (C fields, Rust `f32` without a unit type): `front_um`, `speed_mps`. Values with an exact_units or ww_si type carry no suffix: the type names the unit.

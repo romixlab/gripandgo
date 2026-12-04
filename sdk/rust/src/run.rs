@@ -91,7 +91,7 @@ async fn stdin_closed() {
 mod tests {
     use super::*;
 
-    fn args(list: &[&str]) -> impl Iterator<Item = OsString> {
+    fn args(list: &[&str]) -> impl Iterator<Item = OsString> + use<> {
         list.iter()
             .map(OsString::from)
             .collect::<Vec<_>>()
