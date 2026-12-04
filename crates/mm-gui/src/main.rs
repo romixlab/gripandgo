@@ -17,6 +17,10 @@ use mm_core::sim::{
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[expect(
+    clippy::print_stdout,
+    reason = "--help prints the usage on stdout and exits"
+)]
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
@@ -134,35 +138,37 @@ impl MicromouseGuiApp {
         let mut auto_screenshot: Option<(f32, PathBuf, bool)> = None;
 
         // Parse simple optional startup CLI flags
-        let mut i = 1;
-        while i < args.len() {
-            match args[i].as_str() {
+        let mut rest = args.iter().skip(1);
+        while let Some(arg) = rest.next() {
+            match arg.as_str() {
                 "--paused" => playing = false,
-                "--screenshot-after-sec" if i + 2 < args.len() => {
-                    if let Ok(sec) = args[i + 1].parse::<f32>() {
-                        auto_screenshot = Some((sec, PathBuf::from(&args[i + 2]), false));
+                "--screenshot-after-sec" => {
+                    if let (Some(sec), Some(path)) = (rest.next(), rest.next()) {
+                        if let Ok(sec) = sec.parse::<f32>() {
+                            auto_screenshot = Some((sec, PathBuf::from(path), false));
+                        }
                     }
-                    i += 2;
                 }
-                "--maze" if i + 1 < args.len() => {
-                    let p = PathBuf::from(&args[i + 1]);
+                "--maze" => {
+                    let Some(path) = rest.next() else { continue };
+                    let p = PathBuf::from(path);
                     if let Ok(m) = Maze::load_from_path(&p) {
                         maze = m;
                         selected_maze_idx = usize::MAX;
                     }
-                    i += 1;
                 }
-                "--cad" if i + 1 < args.len() => {
-                    let p = PathBuf::from(&args[i + 1]);
+                "--cad" => {
+                    let Some(path) = rest.next() else { continue };
+                    let p = PathBuf::from(path);
                     if let Ok(c) = CadModel::load_from_path(&p, CadUnits::Auto) {
                         cad = c;
                         robot.cad_file = Some(p.to_string_lossy().into_owned());
                         selected_robot_idx = usize::MAX;
                     }
-                    i += 1;
                 }
-                "--algo" if i + 1 < args.len() => {
-                    let p = PathBuf::from(&args[i + 1]);
+                "--algo" => {
+                    let Some(path) = rest.next() else { continue };
+                    let p = PathBuf::from(path);
                     selected_algo_idx = algo_presets.len();
                     let label = p
                         .file_name()
@@ -174,11 +180,9 @@ impl MicromouseGuiApp {
                         label,
                         path: Some(p),
                     });
-                    i += 1;
                 }
                 _ => {}
             }
-            i += 1;
         }
 
         let kinetic_grip_ratio = (robot.mu_kinetic / robot.mu_static.max(0.1)).clamp(0.50, 0.90);
@@ -317,20 +321,7 @@ impl MicromouseGuiApp {
             let got_shot = ctx.input(|i| {
                 for ev in &i.events {
                     if let egui::Event::Screenshot { image, .. } = ev {
-                        let w = image.width() as u32;
-                        let h = image.height() as u32;
-                        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-                        for px in &image.pixels {
-                            rgba.extend_from_slice(&px.to_array());
-                        }
-                        if let Ok(f) = std::fs::File::create(&out_clone) {
-                            let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w, h);
-                            enc.set_color(png::ColorType::Rgba);
-                            enc.set_depth(png::BitDepth::Eight);
-                            if let Ok(mut wr) = enc.write_header() {
-                                let _ = wr.write_image_data(&rgba);
-                            }
-                        }
+                        save_screenshot(&out_clone, image);
                         return true;
                     }
                 }
@@ -426,7 +417,9 @@ impl MicromouseGuiApp {
                             });
 
                         if let Some(idx) = picked_maze {
-                            if let Some(ref p) = self.maze_presets[idx].path {
+                            if let Some(p) =
+                                self.maze_presets.get(idx).and_then(|e| e.path.as_deref())
+                            {
                                 if let Ok(m) = Maze::load_from_path(p) {
                                     self.selected_maze_idx = idx;
                                     self.maze = m;
@@ -530,7 +523,9 @@ impl MicromouseGuiApp {
                             });
 
                         if let Some(idx) = picked_robot {
-                            if let Some(ref p) = self.robot_presets[idx].path {
+                            if let Some(p) =
+                                self.robot_presets.get(idx).and_then(|e| e.path.as_deref())
+                            {
                                 if let Ok((prof, cad_m)) = RobotProfile::load_toml(p) {
                                     self.selected_robot_idx = idx;
                                     self.kinetic_grip_ratio =
@@ -932,11 +927,14 @@ impl MicromouseGuiApp {
                     ui.add_space(12.0);
                     // Timeline scrubber across recorded trail frames
                     let total_frames = self.session.frames.len();
-                    if total_frames > 1 {
-                        let mut cur_idx = self.active_frame_index();
+                    let mut cur_idx = self.active_frame_index();
+                    let cur_frame = self.session.frames.get(cur_idx);
+                    if let (true, Some(cur_frame), Some(last_frame)) =
+                        (total_frames > 1, cur_frame, self.session.frames.last())
+                    {
                         let max_idx = total_frames - 1;
-                        let cur_t = self.session.frames[cur_idx].time_s;
-                        let max_t = self.session.frames[max_idx].time_s;
+                        let cur_t = cur_frame.time_s;
+                        let max_t = last_frame.time_s;
                         ui.spacing_mut().slider_width = (ui.available_width() - 115.0).max(80.0);
                         if ui
                             .add(egui::Slider::new(&mut cur_idx, 0..=max_idx).show_value(false))
@@ -1014,76 +1012,39 @@ impl MicromouseGuiApp {
         let origin_x = avail.center().x - 0.5 * arena_px_w + self.pan_px.x;
         let origin_y = avail.center().y + 0.5 * arena_px_h + self.pan_px.y;
 
-        let world_to_screen =
-            |xm: f32, ym: f32| -> Pos2 { Pos2::new(origin_x + xm * scale, origin_y - ym * scale) };
-        let screen_to_world =
-            |p: Pos2| -> (f32, f32) { ((p.x - origin_x) / scale, (origin_y - p.y) / scale) };
+        let view = CanvasView {
+            origin_x,
+            origin_y,
+            scale,
+        };
 
         // 1. Maze floor plate
         let floor_rect = Rect::from_two_pos(
-            world_to_screen(0.0, arena_h_m),
-            world_to_screen(arena_w_m, 0.0),
+            view.world_to_screen(0.0, arena_h_m),
+            view.world_to_screen(arena_w_m, 0.0),
         );
         painter.rect_filled(floor_rect, 4.0, Color32::from_rgb(20, 30, 48));
 
         // 2. Cell grid + Start / Goal cells
-        let cell_px = maze.cell_size_m * scale;
-        for r in 0..maze.height {
-            for c in 0..maze.width {
-                let x0 = c as f32 * maze.cell_size_m;
-                let y0 = r as f32 * maze.cell_size_m;
-                let cell_rect = Rect::from_two_pos(
-                    world_to_screen(x0, y0 + maze.cell_size_m),
-                    world_to_screen(x0 + maze.cell_size_m, y0),
-                );
-
-                if (c, r) == maze.start {
-                    painter.rect_filled(
-                        cell_rect.shrink(1.0),
-                        2.0,
-                        Color32::from_rgba_unmultiplied(16, 185, 129, 48),
-                    );
-                    painter.text(
-                        cell_rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "S",
-                        FontId::proportional((cell_px * 0.36).clamp(10.0, 22.0)),
-                        Color32::from_rgb(110, 231, 183),
-                    );
-                } else if maze.is_goal(c, r) {
-                    painter.rect_filled(
-                        cell_rect.shrink(1.0),
-                        2.0,
-                        Color32::from_rgba_unmultiplied(245, 158, 11, 55),
-                    );
-                    painter.text(
-                        cell_rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "G",
-                        FontId::proportional((cell_px * 0.34).clamp(10.0, 20.0)),
-                        Color32::from_rgb(253, 224, 71),
-                    );
-                }
-
-                painter.rect_stroke(
-                    cell_rect,
-                    0.0,
-                    Stroke::new(0.8, Color32::from_rgba_unmultiplied(51, 65, 85, 110)),
-                    StrokeKind::Inside,
-                );
-            }
-        }
+        draw_cells(&painter, &view, maze);
 
         // 3. Interactive Wall Editing (when `Edit Walls` is toggled on)
         let mut pending_toggle: Option<(u32, u32, CardinalDir)> = None;
         if self.edit_walls_mode {
             if let Some(hover_pos) = response.hover_pos() {
-                let (wx, wy) = screen_to_world(hover_pos);
-                if let Some((c, r, dir, edge_p0, edge_p1)) = nearest_editable_wall(maze, wx, wy) {
+                let (wx, wy) = view.screen_to_world(hover_pos);
+                if let Some(WallEdge {
+                    col: c,
+                    row: r,
+                    dir,
+                    p0: edge_p0,
+                    p1: edge_p1,
+                }) = nearest_editable_wall(maze, wx, wy)
+                {
                     painter.line_segment(
                         [
-                            world_to_screen(edge_p0.0, edge_p0.1),
-                            world_to_screen(edge_p1.0, edge_p1.1),
+                            view.world_to_screen(edge_p0.0, edge_p0.1),
+                            view.world_to_screen(edge_p1.0, edge_p1.1),
                         ],
                         Stroke::new(
                             (maze.wall_thickness_m * scale * 1.6).max(5.0),
@@ -1099,187 +1060,18 @@ impl MicromouseGuiApp {
 
         // 4. Gradient Color Trail (spatially deduplicated continuous GPU ribbon mesh)
         if !self.edit_walls_mode {
-            let end_idx = (self.active_frame_index() + 1).min(self.session.frames.len());
-            let active_frames = &self.session.frames[..end_idx];
-            if active_frames.len() >= 2 {
-                let denom = (active_frames.len() - 1).max(1) as f32;
-                let trail_w = (maze.cell_size_m * scale * 0.13).clamp(2.6, 6.2);
-
-                // Filter out sub-pixel stationary/pivot jitter so turns & straights are silky smooth
-                let mut pts: Vec<(Pos2, Color32)> =
-                    Vec::with_capacity(active_frames.len().min(2048));
-                for (i, f) in active_frames.iter().enumerate() {
-                    let p = world_to_screen(f.x_m, f.y_m);
-                    let keep = match pts.last() {
-                        None => true,
-                        Some((prev_p, _)) => {
-                            (*prev_p - p).length_sq() >= 9.0 || i + 1 == active_frames.len()
-                        }
-                    };
-                    if keep {
-                        let rgba = trail_gradient_rgba(
-                            (i as f32) / denom,
-                            f.speed_mps,
-                            f.is_slipping,
-                            self.trail_mode,
-                        );
-                        let col = Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], 235);
-                        if let Some((last_p, last_c)) = pts.last_mut() {
-                            if (*last_p - p).length_sq() < 1.0 {
-                                *last_p = p;
-                                *last_c = col;
-                                continue;
-                            }
-                        }
-                        pts.push((p, col));
-                    }
-                }
-
-                if pts.len() >= 2 {
-                    painter.add(Shape::mesh(build_smooth_ribbon_mesh(
-                        &pts,
-                        trail_w * 2.1,
-                        0.18,
-                    )));
-                    painter.add(Shape::mesh(build_smooth_ribbon_mesh(&pts, trail_w, 1.0)));
-                }
-            }
+            let frames = &self.session.frames;
+            let active_frames = frames.get(..=self.active_frame_index()).unwrap_or(frames);
+            draw_trail(&painter, &view, maze, active_frames, self.trail_mode);
         }
 
         // 5. Physical Maze Walls & Corner Posts
-        let wall_col = Color32::from_rgb(244, 63, 94);
-        for rect in maze.all_wall_rects() {
-            let mut r_px = Rect::from_two_pos(
-                world_to_screen(rect.min_x, rect.max_y),
-                world_to_screen(rect.max_x, rect.min_y),
-            );
-            if r_px.width() < 2.5 {
-                let cx = r_px.center().x;
-                r_px.min.x = cx - 1.25;
-                r_px.max.x = cx + 1.25;
-            }
-            if r_px.height() < 2.5 {
-                let cy = r_px.center().y;
-                r_px.min.y = cy - 1.25;
-                r_px.max.y = cy + 1.25;
-            }
-            painter.rect_filled(r_px, 0.5, wall_col);
-        }
-        let ht = 0.5 * maze.wall_thickness_m;
-        let post_col = Color32::from_rgb(253, 164, 175);
-        for pr in 0..=maze.height {
-            for pc in 0..=maze.width {
-                if maze.post_exists(pc, pr) {
-                    let px = pc as f32 * maze.cell_size_m;
-                    let py = pr as f32 * maze.cell_size_m;
-                    let mut p_rect = Rect::from_two_pos(
-                        world_to_screen(px - ht, py + ht),
-                        world_to_screen(px + ht, py - ht),
-                    );
-                    if p_rect.width() < 3.0 {
-                        let cx = p_rect.center().x;
-                        p_rect.min.x = cx - 1.5;
-                        p_rect.max.x = cx + 1.5;
-                    }
-                    if p_rect.height() < 3.0 {
-                        let cy = p_rect.center().y;
-                        p_rect.min.y = cy - 1.5;
-                        p_rect.max.y = cy + 1.5;
-                    }
-                    painter.rect_filled(p_rect, 0.5, post_col);
-                }
-            }
-        }
+        draw_walls_and_posts(&painter, &view, maze);
 
         // 6. Current 3D CAD Projected Mouse & Sensor Beams
         if let Some(cur) = self.active_frame() {
-            if self.show_sensors && !self.edit_walls_mode {
-                for ray in &cur.rays {
-                    let a = world_to_screen(ray.origin[0], ray.origin[1]);
-                    let b = world_to_screen(ray.hit[0], ray.hit[1]);
-                    painter.line_segment(
-                        [a, b],
-                        Stroke::new(1.2, Color32::from_rgba_unmultiplied(56, 189, 248, 130)),
-                    );
-                    painter.circle_filled(b, 2.4, Color32::from_rgb(56, 189, 248));
-                }
-            }
-
-            let (sy, cy) = cur.yaw_rad.sin_cos();
-
-            // Subtle slip warning halo around robot when breaking tire traction!
-            if cur.is_slipping {
-                let center_px = world_to_screen(cur.x_m, cur.y_m);
-                let halo_r = 0.62 * self.session.cad.length_m * scale;
-                painter.circle_stroke(
-                    center_px,
-                    halo_r,
-                    Stroke::new(2.2, Color32::from_rgba_unmultiplied(251, 113, 133, 210)),
-                );
-            }
-
-            let base_rgb: [f32; 3] = if cur.is_slipping {
-                [251.0, 146.0, 60.0]
-            } else {
-                [56.0, 189.0, 248.0]
-            };
-
-            // Render 3D-shaded CAD triangles via hardware `egui::Mesh` (zero epaint miter/feather
-            // spikes regardless of triangle aspect ratio or screen-space winding!)
-            let mut cad_mesh = egui::Mesh::default();
-            for tri in &self.session.cad.projected_tris {
-                let map_pt = |p: [f32; 2]| -> Pos2 {
-                    let wx = cur.x_m + p[0] * cy - p[1] * sy;
-                    let wy = cur.y_m + p[0] * sy + p[1] * cy;
-                    world_to_screen(wx, wy)
-                };
-                let p0 = map_pt(tri.pts[0]);
-                let p1 = map_pt(tri.pts[1]);
-                let p2 = map_pt(tri.pts[2]);
-                let fill = Color32::from_rgb(
-                    (base_rgb[0] * tri.shade).clamp(0.0, 255.0) as u8,
-                    (base_rgb[1] * tri.shade).clamp(0.0, 255.0) as u8,
-                    (base_rgb[2] * tri.shade).clamp(0.0, 255.0) as u8,
-                );
-                let base_v = cad_mesh.vertices.len() as u32;
-                cad_mesh.colored_vertex(p0, fill);
-                cad_mesh.colored_vertex(p1, fill);
-                cad_mesh.colored_vertex(p2, fill);
-                cad_mesh.add_triangle(base_v, base_v + 1, base_v + 2);
-            }
-            if !cad_mesh.indices.is_empty() {
-                painter.add(Shape::mesh(cad_mesh));
-            }
-
-            // Crisp hull outline + forward nose arrow
-            let hull_pts: Vec<Pos2> = self
-                .session
-                .cad
-                .footprint_hull
-                .iter()
-                .map(|p| {
-                    let wx = cur.x_m + p[0] * cy - p[1] * sy;
-                    let wy = cur.y_m + p[0] * sy + p[1] * cy;
-                    world_to_screen(wx, wy)
-                })
-                .collect();
-            if hull_pts.len() >= 3 {
-                let outline_stroke = Stroke::new(1.3, Color32::from_rgb(241, 245, 249));
-                for i in 0..hull_pts.len() {
-                    let next = (i + 1) % hull_pts.len();
-                    painter.line_segment([hull_pts[i], hull_pts[next]], outline_stroke);
-                }
-            }
-
-            let c_px = world_to_screen(cur.x_m, cur.y_m);
-            let nose_px = world_to_screen(
-                cur.x_m + 0.52 * self.session.cad.length_m * cy,
-                cur.y_m + 0.52 * self.session.cad.length_m * sy,
-            );
-            painter.line_segment(
-                [c_px, nose_px],
-                Stroke::new(2.2, Color32::from_rgb(255, 255, 255)),
-            );
+            let show_sensors = self.show_sensors && !self.edit_walls_mode;
+            draw_mouse(&painter, &view, cur, &self.session.cad, show_sensors);
         }
 
         // 7. Compact Trail Legend Pill in top-right corner of canvas
@@ -1481,6 +1273,298 @@ impl UiHeaderExt for egui::Ui {
     }
 }
 
+/// Maps maze coordinates (meters, +Y north) to screen pixels and back.
+struct CanvasView {
+    origin_x: f32,
+    origin_y: f32,
+    scale: f32,
+}
+
+impl CanvasView {
+    fn world_to_screen(&self, xm: f32, ym: f32) -> Pos2 {
+        Pos2::new(
+            self.origin_x + xm * self.scale,
+            self.origin_y - ym * self.scale,
+        )
+    }
+
+    fn screen_to_world(&self, p: Pos2) -> (f32, f32) {
+        (
+            (p.x - self.origin_x) / self.scale,
+            (self.origin_y - p.y) / self.scale,
+        )
+    }
+}
+
+/// Draw the cell grid with the start and goal cells marked.
+fn draw_cells(painter: &egui::Painter, view: &CanvasView, maze: &Maze) {
+    let scale = view.scale;
+    let cell_px = maze.cell_size_m * scale;
+    for r in 0..maze.height {
+        for c in 0..maze.width {
+            let x0 = c as f32 * maze.cell_size_m;
+            let y0 = r as f32 * maze.cell_size_m;
+            let cell_rect = Rect::from_two_pos(
+                view.world_to_screen(x0, y0 + maze.cell_size_m),
+                view.world_to_screen(x0 + maze.cell_size_m, y0),
+            );
+
+            if (c, r) == maze.start {
+                painter.rect_filled(
+                    cell_rect.shrink(1.0),
+                    2.0,
+                    Color32::from_rgba_unmultiplied(16, 185, 129, 48),
+                );
+                painter.text(
+                    cell_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "S",
+                    FontId::proportional((cell_px * 0.36).clamp(10.0, 22.0)),
+                    Color32::from_rgb(110, 231, 183),
+                );
+            } else if maze.is_goal(c, r) {
+                painter.rect_filled(
+                    cell_rect.shrink(1.0),
+                    2.0,
+                    Color32::from_rgba_unmultiplied(245, 158, 11, 55),
+                );
+                painter.text(
+                    cell_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "G",
+                    FontId::proportional((cell_px * 0.34).clamp(10.0, 20.0)),
+                    Color32::from_rgb(253, 224, 71),
+                );
+            }
+
+            painter.rect_stroke(
+                cell_rect,
+                0.0,
+                Stroke::new(0.8, Color32::from_rgba_unmultiplied(51, 65, 85, 110)),
+                StrokeKind::Inside,
+            );
+        }
+    }
+}
+
+/// Draw the gradient trail of `active_frames` as a smooth ribbon.
+fn draw_trail(
+    painter: &egui::Painter,
+    view: &CanvasView,
+    maze: &Maze,
+    active_frames: &[FrameSnapshot],
+    trail_mode: TrailColorMode,
+) {
+    let scale = view.scale;
+    if active_frames.len() >= 2 {
+        let denom = (active_frames.len() - 1).max(1) as f32;
+        let trail_w = (maze.cell_size_m * scale * 0.13).clamp(2.6, 6.2);
+
+        // Filter out sub-pixel stationary/pivot jitter so turns & straights are silky smooth
+        let mut pts: Vec<(Pos2, Color32)> = Vec::with_capacity(active_frames.len().min(2048));
+        for (i, f) in active_frames.iter().enumerate() {
+            let p = view.world_to_screen(f.x_m, f.y_m);
+            let keep = match pts.last() {
+                None => true,
+                Some((prev_p, _)) => {
+                    (*prev_p - p).length_sq() >= 9.0 || i + 1 == active_frames.len()
+                }
+            };
+            if keep {
+                let rgba =
+                    trail_gradient_rgba((i as f32) / denom, f.speed_mps, f.is_slipping, trail_mode);
+                let col = Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], 235);
+                if let Some((last_p, last_c)) = pts.last_mut() {
+                    if (*last_p - p).length_sq() < 1.0 {
+                        *last_p = p;
+                        *last_c = col;
+                        continue;
+                    }
+                }
+                pts.push((p, col));
+            }
+        }
+
+        if pts.len() >= 2 {
+            painter.add(Shape::mesh(build_smooth_ribbon_mesh(
+                &pts,
+                trail_w * 2.1,
+                0.18,
+            )));
+            painter.add(Shape::mesh(build_smooth_ribbon_mesh(&pts, trail_w, 1.0)));
+        }
+    }
+}
+
+/// Draw the maze walls and corner posts, at least a few pixels wide at any zoom.
+fn draw_walls_and_posts(painter: &egui::Painter, view: &CanvasView, maze: &Maze) {
+    let wall_col = Color32::from_rgb(244, 63, 94);
+    for rect in maze.all_wall_rects() {
+        let mut r_px = Rect::from_two_pos(
+            view.world_to_screen(rect.min_x, rect.max_y),
+            view.world_to_screen(rect.max_x, rect.min_y),
+        );
+        if r_px.width() < 2.5 {
+            let cx = r_px.center().x;
+            r_px.min.x = cx - 1.25;
+            r_px.max.x = cx + 1.25;
+        }
+        if r_px.height() < 2.5 {
+            let cy = r_px.center().y;
+            r_px.min.y = cy - 1.25;
+            r_px.max.y = cy + 1.25;
+        }
+        painter.rect_filled(r_px, 0.5, wall_col);
+    }
+    let ht = 0.5 * maze.wall_thickness_m;
+    let post_col = Color32::from_rgb(253, 164, 175);
+    for pr in 0..=maze.height {
+        for pc in 0..=maze.width {
+            if maze.post_exists(pc, pr) {
+                let px = pc as f32 * maze.cell_size_m;
+                let py = pr as f32 * maze.cell_size_m;
+                let mut p_rect = Rect::from_two_pos(
+                    view.world_to_screen(px - ht, py + ht),
+                    view.world_to_screen(px + ht, py - ht),
+                );
+                if p_rect.width() < 3.0 {
+                    let cx = p_rect.center().x;
+                    p_rect.min.x = cx - 1.5;
+                    p_rect.max.x = cx + 1.5;
+                }
+                if p_rect.height() < 3.0 {
+                    let cy = p_rect.center().y;
+                    p_rect.min.y = cy - 1.5;
+                    p_rect.max.y = cy + 1.5;
+                }
+                painter.rect_filled(p_rect, 0.5, post_col);
+            }
+        }
+    }
+}
+
+/// Draw the mouse of frame `cur`: its CAD projection, slip halo, hull outline, nose and, if asked, sensor rays.
+fn draw_mouse(
+    painter: &egui::Painter,
+    view: &CanvasView,
+    cur: &FrameSnapshot,
+    cad: &CadModel,
+    show_sensors: bool,
+) {
+    let scale = view.scale;
+    if show_sensors {
+        for ray in &cur.rays {
+            let a = view.world_to_screen(ray.origin[0], ray.origin[1]);
+            let b = view.world_to_screen(ray.hit[0], ray.hit[1]);
+            painter.line_segment(
+                [a, b],
+                Stroke::new(1.2, Color32::from_rgba_unmultiplied(56, 189, 248, 130)),
+            );
+            painter.circle_filled(b, 2.4, Color32::from_rgb(56, 189, 248));
+        }
+    }
+
+    let (sy, cy) = cur.yaw_rad.sin_cos();
+
+    // Subtle slip warning halo around robot when breaking tire traction!
+    if cur.is_slipping {
+        let center_px = view.world_to_screen(cur.x_m, cur.y_m);
+        let halo_r = 0.62 * cad.length_m * scale;
+        painter.circle_stroke(
+            center_px,
+            halo_r,
+            Stroke::new(2.2, Color32::from_rgba_unmultiplied(251, 113, 133, 210)),
+        );
+    }
+
+    let base_rgb: [f32; 3] = if cur.is_slipping {
+        [251.0, 146.0, 60.0]
+    } else {
+        [56.0, 189.0, 248.0]
+    };
+
+    // Render 3D-shaded CAD triangles via hardware `egui::Mesh` (zero epaint miter/feather
+    // spikes regardless of triangle aspect ratio or screen-space winding!)
+    let mut cad_mesh = egui::Mesh::default();
+    for tri in &cad.projected_tris {
+        let map_pt = |p: [f32; 2]| -> Pos2 {
+            let wx = cur.x_m + p[0] * cy - p[1] * sy;
+            let wy = cur.y_m + p[0] * sy + p[1] * cy;
+            view.world_to_screen(wx, wy)
+        };
+        let p0 = map_pt(tri.pts[0]);
+        let p1 = map_pt(tri.pts[1]);
+        let p2 = map_pt(tri.pts[2]);
+        let fill = Color32::from_rgb(
+            (base_rgb[0] * tri.shade).clamp(0.0, 255.0) as u8,
+            (base_rgb[1] * tri.shade).clamp(0.0, 255.0) as u8,
+            (base_rgb[2] * tri.shade).clamp(0.0, 255.0) as u8,
+        );
+        let base_v = cad_mesh.vertices.len() as u32;
+        cad_mesh.colored_vertex(p0, fill);
+        cad_mesh.colored_vertex(p1, fill);
+        cad_mesh.colored_vertex(p2, fill);
+        cad_mesh.add_triangle(base_v, base_v + 1, base_v + 2);
+    }
+    if !cad_mesh.indices.is_empty() {
+        painter.add(Shape::mesh(cad_mesh));
+    }
+
+    // Crisp hull outline + forward nose arrow
+    let hull_pts: Vec<Pos2> = cad
+        .footprint_hull
+        .iter()
+        .map(|p| {
+            let wx = cur.x_m + p[0] * cy - p[1] * sy;
+            let wy = cur.y_m + p[0] * sy + p[1] * cy;
+            view.world_to_screen(wx, wy)
+        })
+        .collect();
+    if hull_pts.len() >= 3 {
+        let outline_stroke = Stroke::new(1.3, Color32::from_rgb(241, 245, 249));
+        for (&a, &b) in hull_pts.iter().zip(hull_pts.iter().cycle().skip(1)) {
+            painter.line_segment([a, b], outline_stroke);
+        }
+    }
+
+    let c_px = view.world_to_screen(cur.x_m, cur.y_m);
+    let nose_px = view.world_to_screen(
+        cur.x_m + 0.52 * cad.length_m * cy,
+        cur.y_m + 0.52 * cad.length_m * sy,
+    );
+    painter.line_segment(
+        [c_px, nose_px],
+        Stroke::new(2.2, Color32::from_rgb(255, 255, 255)),
+    );
+}
+
+/// Save a `--screenshot-after-sec` capture as PNG; a failure goes to stderr, as the app closes next.
+#[expect(
+    clippy::print_stderr,
+    reason = "the app closes right after the capture, so stderr is the only place to report a failed save"
+)]
+fn save_screenshot(path: &Path, image: &egui::ColorImage) {
+    let w = image.width() as u32;
+    let h = image.height() as u32;
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for px in &image.pixels {
+        rgba.extend_from_slice(&px.to_array());
+    }
+    let saved = std::fs::File::create(path)
+        .map_err(|e| e.to_string())
+        .and_then(|f| {
+            let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w, h);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header()
+                .and_then(|mut wr| wr.write_image_data(&rgba))
+                .map_err(|e| e.to_string())
+        });
+    if let Err(e) = saved {
+        eprintln!("Failed to save screenshot '{}': {e}", path.display());
+    }
+}
+
 fn card_frame(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::NONE
         .fill(Color32::from_rgb(26, 37, 58))
@@ -1535,15 +1619,12 @@ fn build_smooth_ribbon_mesh(pts: &[(Pos2, Color32)], width: f32, alpha_scale: f3
         }
     };
 
-    for i in 0..n {
-        let (p, base_col) = pts[i];
-        let normal = if i == 0 {
-            seg_normal(pts[0].0, pts[1].0)
-        } else if i + 1 == n {
-            seg_normal(pts[n - 2].0, pts[n - 1].0)
-        } else {
-            let n0 = seg_normal(pts[i - 1].0, pts[i].0);
-            let n1 = seg_normal(pts[i].0, pts[i + 1].0);
+    for (i, &(p, base_col)) in pts.iter().enumerate() {
+        let prev = i.checked_sub(1).and_then(|j| pts.get(j)).map(|q| q.0);
+        let next = pts.get(i + 1).map(|q| q.0);
+        let normal = if let (Some(pv), Some(nx)) = (prev, next) {
+            let n0 = seg_normal(pv, p);
+            let n1 = seg_normal(p, nx);
             let sum = n0 + n1;
             let sum_len = sum.length();
             if sum_len > 0.35 {
@@ -1554,6 +1635,13 @@ fn build_smooth_ribbon_mesh(pts: &[(Pos2, Color32)], width: f32, alpha_scale: f3
             } else {
                 // 180-deg reversal: fall back cleanly to incoming segment normal
                 n0
+            }
+        } else {
+            // An end point: the normal of its only segment.
+            match (prev, next) {
+                (Some(pv), _) => seg_normal(pv, p),
+                (_, Some(nx)) => seg_normal(p, nx),
+                (None, None) => Vec2::new(0.0, 1.0),
             }
         };
 
@@ -1632,11 +1720,16 @@ fn draw_trail_legend(painter: &egui::Painter, rect: Rect, mode: TrailColorMode) 
     }
 }
 
-fn nearest_editable_wall(
-    maze: &Maze,
-    wx: f32,
-    wy: f32,
-) -> Option<(u32, u32, CardinalDir, (f32, f32), (f32, f32))> {
+/// A wall slot the editor can toggle: its cell, side, and end points in meters.
+struct WallEdge {
+    col: u32,
+    row: u32,
+    dir: CardinalDir,
+    p0: (f32, f32),
+    p1: (f32, f32),
+}
+
+fn nearest_editable_wall(maze: &Maze, wx: f32, wy: f32) -> Option<WallEdge> {
     let cs = maze.cell_size_m;
     if wx < 0.0 || wy < 0.0 || wx > maze.width as f32 * cs || wy > maze.height as f32 * cs {
         return None;
@@ -1652,9 +1745,7 @@ fn nearest_editable_wall(
         (CardinalDir::East, (cs - lx).abs()),
         (CardinalDir::West, lx.abs()),
     ];
-    let (dir, dist) = candidates
-        .into_iter()
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())?;
+    let (dir, dist) = candidates.into_iter().min_by(|a, b| a.1.total_cmp(&b.1))?;
 
     if dist > cs * 0.24 {
         return None;
@@ -1676,7 +1767,13 @@ fn nearest_editable_wall(
         CardinalDir::East => ((x0 + cs, y0), (x0 + cs, y0 + cs)),
         CardinalDir::West => ((x0, y0), (x0, y0 + cs)),
     };
-    Some((col, row, dir, seg.0, seg.1))
+    Some(WallEdge {
+        col,
+        row,
+        dir,
+        p0: seg.0,
+        p1: seg.1,
+    })
 }
 
 fn configure_dark_theme(ctx: &egui::Context) {
@@ -1792,7 +1889,11 @@ fn discover_algos(root: &Path) -> Vec<NamedEntry> {
             dirs.sort();
             for dir in dirs {
                 if let Some(entry) = find_solver_entry(&dir) {
-                    let dir_name = dir.file_name().unwrap().to_string_lossy().into_owned();
+                    let dir_name = dir
+                        .file_name()
+                        .expect("only directories with a file name pass the filter")
+                        .to_string_lossy()
+                        .into_owned();
                     out.push(NamedEntry {
                         label: format!("{dir_name} (private)"),
                         path: Some(entry),
@@ -1866,7 +1967,76 @@ fn instantiate_solver(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+
+    const SCREEN_W: f32 = 1260.0;
+    const SCREEN_H: f32 = 820.0;
+
+    fn render_primitives(
+        ctx: &egui::Context,
+        app: &mut MicromouseGuiApp,
+    ) -> Vec<egui::epaint::ClippedPrimitive> {
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                Pos2::ZERO,
+                Vec2::new(SCREEN_W, SCREEN_H),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| {
+            app.render_ui(ui);
+        });
+        // No renderer applies texture updates here; a dropped unapplied delta panics.
+        out.textures_delta.clear();
+        ctx.tessellate(out.shapes, 1.0)
+    }
+
+    fn assert_vertices_on_screen(mesh: &egui::Mesh, what: &str) {
+        for v in &mesh.vertices {
+            assert!(
+                v.pos.x.is_finite() && v.pos.y.is_finite(),
+                "Non-finite vertex in egui mesh ({what})"
+            );
+            assert!(
+                v.pos.x >= -20.0
+                    && v.pos.x <= SCREEN_W + 20.0
+                    && v.pos.y >= -20.0
+                    && v.pos.y <= SCREEN_H + 20.0,
+                "Out-of-bounds vertex spike ({what}): {:?}",
+                v.pos
+            );
+        }
+    }
+
+    /// Check the triangles of the maze canvas (x > 300) and count the red wall triangles.
+    fn check_canvas_triangles(mesh: &egui::Mesh) -> usize {
+        let mut red_wall_tris = 0usize;
+        for idx_tri in mesh.indices.as_chunks::<3>().0 {
+            let [v0, v1, v2] =
+                idx_tri.map(|i| *mesh.vertices.get(i as usize).expect("mesh index in range"));
+            if v0.pos.x > 300.0 && v1.pos.x > 300.0 && v2.pos.x > 300.0 {
+                let span_x =
+                    v0.pos.x.max(v1.pos.x).max(v2.pos.x) - v0.pos.x.min(v1.pos.x).min(v2.pos.x);
+                let span_y =
+                    v0.pos.y.max(v1.pos.y).max(v2.pos.y) - v0.pos.y.min(v1.pos.y).min(v2.pos.y);
+                let col = v0.color.to_array();
+                // Red wall color (#F43F5E -> [244, 63, 94])
+                if col[0] > 220 && col[1] < 100 && col[2] > 70 {
+                    red_wall_tris += 1;
+                }
+                // CAD shaded blue/cyan triangles must NEVER span more than the robot chassis (~40 px)!
+                let is_cad_tint = col[0] < 90
+                    && col[1] > 60
+                    && col[2] > 85
+                    && col[3] == 255
+                    && !(col[0] == 20 && col[1] == 30 && col[2] == 48);
+                assert!(
+                    !(is_cad_tint && span_y > 80.0),
+                    "Detected oversized teal/cyan triangle ({span_x:.1}x{span_y:.1} px, color={col:?})!"
+                );
+            }
+        }
+        red_wall_tris
+    }
 
     #[test]
     fn verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls() {
@@ -1878,28 +2048,10 @@ mod tests {
         // Advance simulation to 9.70s (matching the user's screenshot timestamp!)
         app.session.advance_by(9.70);
 
-        let mut atlas_rgba: HashMap<egui::TextureId, (usize, usize, Vec<[u8; 4]>)> = HashMap::new();
-        let screen_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(1260.0, 820.0));
-
         // Run two frames so egui layout stabilizes completely
         let mut final_primitives = Vec::new();
         for _ in 0..2 {
-            let mut raw = egui::RawInput::default();
-            raw.screen_rect = Some(screen_rect);
-            let mut full_out = ctx.run_ui(raw, |ui| {
-                app.render_ui(ui);
-            });
-            for (tid, deltas) in std::mem::take(&mut full_out.textures_delta.set) {
-                for delta in deltas {
-                    if let egui::ImageData::Color(cimg) = delta.image {
-                        let w = cimg.size[0];
-                        let h = cimg.size[1];
-                        let px: Vec<[u8; 4]> = cimg.pixels.iter().map(|c| c.to_array()).collect();
-                        atlas_rgba.insert(tid, (w, h, px));
-                    }
-                }
-            }
-            final_primitives = ctx.tessellate(full_out.shapes, 1.0);
+            final_primitives = render_primitives(&ctx, &mut app);
         }
 
         assert!(
@@ -1910,47 +2062,8 @@ mod tests {
         let mut red_wall_tris = 0usize;
         for prim in &final_primitives {
             if let egui::epaint::Primitive::Mesh(ref mesh) = prim.primitive {
-                for v in &mesh.vertices {
-                    assert!(
-                        v.pos.x.is_finite() && v.pos.y.is_finite(),
-                        "Non-finite vertex in egui mesh!"
-                    );
-                    assert!(
-                        v.pos.x >= -20.0
-                            && v.pos.x <= 1280.0
-                            && v.pos.y >= -20.0
-                            && v.pos.y <= 840.0,
-                        "Out-of-bounds vertex spike detected: {:?}",
-                        v.pos
-                    );
-                }
-
-                // Check every triangle in the right-hand maze canvas (x > 300)
-                for idx_tri in mesh.indices.as_chunks::<3>().0 {
-                    let v0 = mesh.vertices[idx_tri[0] as usize];
-                    let v1 = mesh.vertices[idx_tri[1] as usize];
-                    let v2 = mesh.vertices[idx_tri[2] as usize];
-                    if v0.pos.x > 300.0 && v1.pos.x > 300.0 && v2.pos.x > 300.0 {
-                        let span_x = v0.pos.x.max(v1.pos.x).max(v2.pos.x)
-                            - v0.pos.x.min(v1.pos.x).min(v2.pos.x);
-                        let span_y = v0.pos.y.max(v1.pos.y).max(v2.pos.y)
-                            - v0.pos.y.min(v1.pos.y).min(v2.pos.y);
-                        let col = v0.color.to_array();
-                        // Red wall color (#F43F5E -> [244, 63, 94])
-                        if col[0] > 220 && col[1] < 100 && col[2] > 70 {
-                            red_wall_tris += 1;
-                        }
-                        // CAD shaded blue/cyan triangles must NEVER span more than the robot chassis (~40 px)!
-                        let is_cad_tint = col[0] < 90
-                            && col[1] > 60
-                            && col[2] > 85
-                            && col[3] == 255
-                            && !(col[0] == 20 && col[1] == 30 && col[2] == 48);
-                        assert!(!(is_cad_tint && span_y > 80.0),
-                            "Detected oversized teal/cyan triangle ({span_x:.1}x{span_y:.1} px, color={col:?})!"
-                        )
-                    }
-                }
+                assert_vertices_on_screen(mesh, "default robot");
+                red_wall_tris += check_canvas_triangles(mesh);
             }
         }
         assert!(
@@ -1961,41 +2074,22 @@ mod tests {
         // Also test every bundled robot 3D CAD profile (.stl & .obj) across 16 yaw angles
         let presets = app.robot_presets.clone();
         for (idx, entry) in presets.iter().enumerate() {
-            if let Some(ref p) = entry.path {
-                let (prof, cad_m) = RobotProfile::load_toml(p).expect("load bundled robot");
-                app.selected_robot_idx = idx;
-                app.robot = prof;
-                app.cad = cad_m;
-                app.rebuild_simulation(false);
-                app.session.advance_by(2.5);
+            let Some(ref p) = entry.path else { continue };
+            let (prof, cad_m) = RobotProfile::load_toml(p).expect("load bundled robot");
+            app.selected_robot_idx = idx;
+            app.robot = prof;
+            app.cad = cad_m;
+            app.rebuild_simulation(false);
+            app.session.advance_by(2.5);
 
-                for step_yaw in 0..16 {
-                    if let Some(last_f) = app.session.frames.last_mut() {
-                        last_f.yaw_rad = (step_yaw as f32) * std::f32::consts::TAU / 16.0;
-                    }
-                    let mut raw = egui::RawInput::default();
-                    raw.screen_rect = Some(screen_rect);
-                    let out = ctx.run_ui(raw, |ui| {
-                        app.render_ui(ui);
-                    });
-                    let prims = ctx.tessellate(out.shapes, 1.0);
-                    for prim in prims {
-                        if let egui::epaint::Primitive::Mesh(mesh) = prim.primitive {
-                            for v in mesh.vertices {
-                                assert!(
-                                    v.pos.x.is_finite()
-                                        && v.pos.y.is_finite()
-                                        && v.pos.x >= -20.0
-                                        && v.pos.x <= 1280.0
-                                        && v.pos.y >= -20.0
-                                        && v.pos.y <= 840.0,
-                                    "Vertex spike for '{}' at yaw step {}: {:?}",
-                                    entry.label,
-                                    step_yaw,
-                                    v.pos
-                                );
-                            }
-                        }
+            for step_yaw in 0..16 {
+                if let Some(last_f) = app.session.frames.last_mut() {
+                    last_f.yaw_rad = (step_yaw as f32) * std::f32::consts::TAU / 16.0;
+                }
+                for prim in render_primitives(&ctx, &mut app) {
+                    if let egui::epaint::Primitive::Mesh(mesh) = prim.primitive {
+                        let what = format!("'{}' at yaw step {step_yaw}", entry.label);
+                        assert_vertices_on_screen(&mesh, &what);
                     }
                 }
             }
