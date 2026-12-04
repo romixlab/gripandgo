@@ -40,12 +40,19 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     contract's integers. Each series names its SI base unit (m/s, rad) and its type's scale of a stored number
     (1e-6 for µm/s). A viewer then writes values with SI prefixes. Phase, status and drive mode are state tracks,
     slipping and wall contact flagged spans.
-    Cell, goal and run end are instants; maze, robot and summary are JSON.
+    Cell, goal and run end are instants; maze, robot, CAD model and summary are JSON. A `physics.flags` series holds
+    slipping and wall contact at every step.
   - A run the solver ends with an error is kept, closed as aborted. The same run writes the same bytes.
   - A live project (`TapeProject::create_live`) gives each run an id of its own, so an app records one setup again
     and again.
   - A 140 s run of the C template is 5.3 MiB. Recording costs no wall time: the phase read rides in the step's round trip.
-  - Where: `crates/mm-tape/`, `crates/mm-core/src/observe.rs`, `crates/mm-cli/src/main.rs` (`run_session`).
+  - `RecordedRun` reads a run back, finished or still written. It gives the robot at any physics step: pose, speeds,
+    grip, flags, wall hits and the status in force. It also gives the trail, first goal, maze, CAD model and summary.
+    The sensor rays are cast again from the pose. The 2D renders, the CSV export (a row a physics step) and `mmsim replay TAPE`
+    read the tape; a run without `--record` goes to an in-memory project. The 60 Hz frame list and the JSON replay
+    are gone.
+  - Where: `crates/mm-tape/` (`read.rs`), `crates/mm-core/src/observe.rs`, `crates/mm-cli/src/main.rs` (`run_session`,
+    `render_run`, `telemetry_csv`).
   - Tested: `a_recorded_run_reads_back_with_every_track_at_its_exact_period`,
     `two_recordings_of_one_run_are_the_same_bytes`, `the_runs_of_a_sweep_line_up_by_track_id`,
     `the_series_tracks_listed_are_those_a_run_holds` (each series' scale and base unit).
@@ -53,9 +60,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `a_live_project_takes_one_setup_again_as_a_run_of_its_own`.
     Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,
     and a recorded 140 s C template run and 4-point sweep, read back.
-  - Open: replacing the 60 Hz `FrameSnapshot` list and the JSON replay. The tape then needs the sensor rays and the
-    CAD model, and `mm-tape` a reader that gives the robot at a time. The 2D renderer, the CSV export and
-    `mmsim render` read the tape; the GUI records its session to a tape and scrubs through it (GUI-1, GUI-3).
+    `every_step_reads_back_as_the_session_had_it`, `a_run_reads_back_while_it_is_written`,
+    `a_step_is_the_tick_the_recorder_writes_and_back`.
 - 📋 **SIM-6 sensor-resolution**
   - The robot profile sets each sensor's step: ToF, encoder counts per turn, gyroscope and accelerometer LSB.
   - The sensor model rounds readings to it, and the step into the API's Fixed values stays exact.
@@ -68,11 +74,11 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     computed values are `MaybeNan`; the contract's edge refuses a NaN.
   - The formulas of a step run on the values' numbers: exact_units counts the radian as a dimension and has no
     trigonometry on its values.
-  - The robot profile's TOML and the replay JSON are unchanged. The session's settings, recordings and summary stay
-    plain numbers (SIM-5 replaces the recordings).
+  - The robot profile's TOML is unchanged. The session's settings and summary stay plain numbers; runs are kept
+    on the tape (SIM-5).
   - Where: `crates/mm-core/src/quantity.rs`, `physics.rs`, `sensor.rs`, `contract.rs`.
   - Tested: the workspace tests, `a_physics_rate_that_is_no_number_is_refused`; runs of the C, C++ and built-in
-    solvers give byte-identical CSV, replay and summary.
+    solvers gave byte-identical CSV, replay and summary.
 - ✅ **SIM-8 yaw-acceleration-limit**
   - The yaw acceleration has two bounds, and the lower one holds. The motors' force, half at each wheel, makes a
     couple of `max_motor_force_n * track / 2` across the track, and the body's yaw inertia turns that into the
@@ -148,16 +154,20 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     series with their units, the heading wrapping at ±π. It has the solver's phase and status and the drive mode
     as coloured bands, each state while it is in force. It has the wall and contact flags as digital rows, the
     slipping and wall-contact spans, and the cells entered and goals reached by name.
-  - Time links both ways on the `sim` clock, each frame at the tick of its physics step. The timeline's cursor
-    follows the frame the maze view shows, and the newest tick stays in view while the run plays live. A cursor
-    put on the timeline pauses the run and scrubs the maze view to the frame there. The time under the timeline's
-    pointer is a ring on the trail, and a timeline selection draws its stretch of trail in white.
-  - Where: `crates/mm-gui/src/recording.rs`, `timeline/` (`link.rs` the time mapping, `looks.rs` units and
-    decoders), `app.rs` (`advance`, `rebuild_simulation`), `panels.rs` (`show_timeline`), `canvas.rs`.
+  - The maze view draws from the tape at 1 kHz: the robot, rays, readouts and trail at any physics step. Time links
+    both ways on the `sim` clock. A cursor put on the timeline pauses the run and stays at its tick; the view shows
+    the step at or before it. While live, the cursor is the newest step's tick. Step and the scrubber move one
+    physics step.
+  - The time under the timeline's pointer is a ring on the trail, and a timeline selection draws its stretch of
+    trail in white. The trail is thinned to the zoom, a point every 3 px.
+  - Where: `crates/mm-gui/src/recording.rs`, `shown.rs` (the run read from the tape), `timeline/` (`link.rs` places
+    and steps, `looks.rs` units and decoders), `app.rs` (`advance`, `step_once`), `panels.rs` (`show_timeline`),
+    `canvas.rs`.
   - Tested: `every_run_the_app_plays_is_a_run_of_its_tape`, `a_temporary_project_goes_with_its_folder_when_it_closes`,
     the `timeline::link` and `timeline::looks` tests, `the_app_renders_with_its_timeline_drawn_through_wgpu`
-    (headless, on llvmpipe).
-  - Open: the maze view still draws from its 60 Hz `FrameSnapshot` list, not from the tape (SIM-5).
+    (headless, on llvmpipe, paused at an arbitrary tick), `a_cursor_at_any_tick_shows_the_robot_of_that_tick`,
+    `the_live_cursor_is_the_newest_tick_the_view_follows`,
+    `a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one`.
 - ✅ **GUI-7 eventfull-theme**
   - The whole app takes eventfull's dark theme, so the side panel, maze view and playback bar look like the
     timeline. egui's visuals come from eventfull's `Colors::DARK`: surfaces, raised fills, hairlines and ink levels.

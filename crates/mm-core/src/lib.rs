@@ -326,6 +326,5 @@ mod tests {
             summary.total_distance_m > 0.5,
             "Demo controller should drive the robot"
         );
-        assert!(sim.frames.len() > 100, "Expected recorded trail frames");
     }
 }

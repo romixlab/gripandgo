@@ -19,6 +19,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Each timeline lane sets its value digits from its menu; values round instead of printing every float digit (GUI-3).
 - Between samples a timeline lane shows the held sample, not both neighbours, so live values stop jittering (GUI-3).
 - `examples/reference_rust`: a flood-fill reference solver that searches, returns and makes a fast run (SDK-5).
+- `mmsim-gui`'s maze view draws from the tape: the cursor shows any tick and stays where put (GUI-3).
+- The tape holds the CAD model and slipping and wall-contact flags at every physics step (SIM-5).
 
 ### Changed
 
@@ -30,6 +32,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Breaking: the contract's lengths name their quantity (`Length<Width>`) and odometry `x`, `y` are maze-corner points; same wire bytes.
 - The physics and sensor model carry exact_units quantities; results are unchanged (SIM-7).
 - Mazes with more than 4 goals or a side over 255 cells are rejected on load.
+- Breaking: `mmsim replay` reads a recorded `.wwt` project, its newest run or `--run N`; JSON replays are gone (SIM-5).
+- Breaking: `mmsim run --export-replay` is removed; `--record PATH` keeps the run instead (SIM-5).
+- `mmsim run --export-csv` writes a row for every physics step, read from the run's tape (SIM-5).
+- `mmsim-gui`'s Step button and scrubber move one physics step instead of one sensor tick (GUI-3).
 - `mmsim-gui` takes eventfull's dark theme, colours and fonts throughout, so the app and its timeline look alike (GUI-7).
 
 ### Fixed

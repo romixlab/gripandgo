@@ -1,5 +1,5 @@
-//! Deterministic Micromouse physics + sensor/algorithm simulation loop, trajectory
-//! history recorder, and shared gradient color palette.
+//! Deterministic Micromouse physics + sensor/algorithm simulation loop, and the trail's shared gradient color
+//! palette.
 
 use crate::cad::CadModel;
 use crate::contract::{self, ConvertError};
@@ -7,7 +7,7 @@ use crate::maze::Maze;
 use crate::observe::{PhysicsStep, SessionObserver, SolverTick};
 use crate::physics::{Drive, PhysicsState, RobotProfile, step_vehicle_physics};
 use crate::quantity::{Acceleration, Angle, Position, Speed, Time, YawRate};
-use crate::sensor::{SensorRay, sample_sensors};
+use crate::sensor::sample_sensors;
 use crate::solver::{SolverError, SolverLink};
 use exact_units::Fixed;
 use serde::{Deserialize, Serialize};
@@ -86,7 +86,6 @@ pub struct SimSettings {
     pub physics_hz: f32,
     pub sensor_hz: f32,
     pub max_time_s: f32,
-    pub trail_record_hz: f32,
 }
 
 impl SimSettings {
@@ -115,29 +114,8 @@ impl Default for SimSettings {
             physics_hz: 1000.0,
             sensor_hz: 50.0,
             max_time_s: 120.0,
-            trail_record_hz: 60.0,
         }
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FrameSnapshot {
-    pub time_s: f32,
-    pub x_m: f32,
-    pub y_m: f32,
-    pub yaw_rad: f32,
-    pub speed_mps: f32,
-    pub vx_mps: f32,
-    pub vy_mps: f32,
-    pub omega_rps: f32,
-    pub lateral_g: f32,
-    pub traction_utilization: f32,
-    pub slip_angle_deg: f32,
-    pub is_slipping: bool,
-    pub wall_contact: bool,
-    pub collision_count: u32,
-    pub rays: [SensorRay; 5],
-    pub status_text: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -160,15 +138,6 @@ pub struct RunSummary {
     pub slip_fraction: f32,
     pub collision_count: u32,
     pub sensor_ticks: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ReplayRecording {
-    pub summary: RunSummary,
-    pub maze: Maze,
-    pub robot: RobotProfile,
-    pub cad: CadModel,
-    pub frames: Vec<FrameSnapshot>,
 }
 
 /// What one physics step did, as [`SimulationSession::tally_step`] counts it.
@@ -205,13 +174,11 @@ pub struct SimulationSession {
     pub last_drive: Drive,
     /// The solver's last status line.
     pub last_status: String,
-    pub last_rays: [SensorRay; 5],
 
     pub sim_time_s: f32,
     physics_step_count: u64,
     /// The physics step before which the solver ticks next.
     next_sensor_step: u64,
-    next_trail_time_s: f32,
     pub sensor_ticks: u64,
     wall_contact_latch: bool,
 
@@ -223,8 +190,6 @@ pub struct SimulationSession {
     pub peak_slip_angle_deg: f32,
     moving_steps: u64,
     slipping_steps: u64,
-
-    pub frames: Vec<FrameSnapshot>,
 }
 
 impl SimulationSession {
@@ -262,9 +227,7 @@ impl SimulationSession {
             Position::bounded(sy),
             Angle::bounded(start_yaw),
         );
-        let init_sensors = sample_sensors(0, Fixed::of(0.0), &state, &cad, &maze, false);
-
-        let mut session = Self {
+        Ok(Self {
             maze,
             robot,
             cad,
@@ -278,11 +241,9 @@ impl SimulationSession {
                 accel: Acceleration::bounded(0.0),
             },
             last_status: "Ready".to_owned(),
-            last_rays: init_sensors.rays,
             sim_time_s: 0.0,
             physics_step_count: 0,
             next_sensor_step: 0,
-            next_trail_time_s: 0.0,
             sensor_ticks: 0,
             wall_contact_latch: false,
             first_goal_time_s: None,
@@ -293,10 +254,7 @@ impl SimulationSession {
             peak_slip_angle_deg: 0.0,
             moving_steps: 0,
             slipping_steps: 0,
-            frames: Vec::with_capacity(4096),
-        };
-        session.record_snapshot();
-        Ok(session)
+        })
     }
 
     /// The solver, to run it again in another session.
@@ -328,7 +286,6 @@ impl SimulationSession {
             self.wall_contact_latch,
         );
         self.wall_contact_latch = false;
-        self.last_rays = suite.rays;
         let frame = contract::frame(&suite.reading)?;
         let reply = if let Some(observer) = observer {
             let (reply, phase) = self.solver.step_and_phase(frame)?;
@@ -386,7 +343,6 @@ impl SimulationSession {
         }
         let dt_phys = 1.0 / self.settings.physics_rate_hz();
         let dt = seconds("physics step", dt_phys)?;
-        let trail_period = 1.0 / self.settings.trail_record_hz.clamp(10.0, 240.0);
 
         let steps = ((duration_s / dt_phys).round() as usize).max(1);
         for _ in 0..steps {
@@ -399,21 +355,6 @@ impl SimulationSession {
                 self.poll_solver(observer.as_deref_mut())?;
             }
             self.step_physics(dt, dt_phys, observer.as_deref_mut());
-
-            if self.sim_time_s + 1e-6 >= self.next_trail_time_s || self.solver_completed {
-                // Keep rays fresh at trail frame rate for crisp playback scrubbing
-                let preview = sample_sensors(
-                    self.sensor_ticks,
-                    Fixed::of(self.sim_time_s),
-                    &self.state,
-                    &self.cad,
-                    &self.maze,
-                    self.state.wall_contact,
-                );
-                self.last_rays = preview.rays;
-                self.record_snapshot();
-                self.next_trail_time_s += trail_period;
-            }
         }
         Ok(())
     }
@@ -547,27 +488,6 @@ impl SimulationSession {
         Ok(self.summary())
     }
 
-    fn record_snapshot(&mut self) {
-        self.frames.push(FrameSnapshot {
-            time_s: self.sim_time_s,
-            x_m: self.state.x.raw(),
-            y_m: self.state.y.raw(),
-            yaw_rad: self.state.yaw.get(),
-            speed_mps: self.state.speed().get(),
-            vx_mps: self.state.vx.get(),
-            vy_mps: self.state.vy.get(),
-            omega_rps: self.state.omega.get(),
-            lateral_g: self.state.lateral_g.get(),
-            traction_utilization: self.state.traction_utilization.get(),
-            slip_angle_deg: self.state.slip_angle.get(),
-            is_slipping: self.state.is_slipping,
-            wall_contact: self.state.wall_contact,
-            collision_count: self.state.collision_count,
-            rays: self.last_rays,
-            status_text: self.last_status.clone(),
-        });
-    }
-
     pub fn summary(&self) -> RunSummary {
         let slip_fraction = if self.moving_steps > 0 {
             (self.slipping_steps as f32) / (self.moving_steps as f32)
@@ -593,16 +513,6 @@ impl SimulationSession {
             slip_fraction,
             collision_count: self.state.collision_count,
             sensor_ticks: self.sensor_ticks,
-        }
-    }
-
-    pub fn to_replay(&self) -> ReplayRecording {
-        ReplayRecording {
-            summary: self.summary(),
-            maze: self.maze.clone(),
-            robot: self.robot.clone(),
-            cad: self.cad.clone(),
-            frames: self.frames.clone(),
         }
     }
 }

@@ -1,0 +1,485 @@
+//! A recorded run read back: the robot at any physics step, the trail of a stretch of steps, and the run's setup.
+//!
+//! [`RecordedRun`] reads one run of a project, closed or still written in this process. A run being written shows up
+//! to the recorder's last [`flush`](crate::RunRecorder::flush) once [`RecordedRun::read_on`] took it in. Physics
+//! steps count from the run's start: step 0 is the robot as it starts, step k the robot after k physics steps, at
+//! the tick [`StepClock::tick_of`] gives.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use eventfull_core::{RunId, TrackId};
+use eventfull_store::describe::track_def_id;
+use eventfull_store::{EventItem, HeldRun, Store, StoreError};
+use eventfull_time::{Tick, TickSpan};
+use mm_core::cad::CadModel;
+use mm_core::maze::Maze;
+use mm_core::render2d::TrailPoint;
+use mm_core::sensor::Pose;
+use mm_core::sim::RunSummary;
+use ww_tape::{Sample, TrackKindOwned};
+
+use crate::TICKS_PER_S;
+
+/// The `sim` clock of a run's physics steps: step k ends at tick k × 10⁹ / the physics rate, rounded down, as the
+/// recorder writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepClock {
+    /// Physics steps a second, above 0.
+    physics_hz: u64,
+}
+
+impl StepClock {
+    /// The clock of a run at `physics_hz` steps a second; none for 0.
+    pub const fn new(physics_hz: u64) -> Option<Self> {
+        if physics_hz == 0 {
+            return None;
+        }
+        Some(Self { physics_hz })
+    }
+
+    /// Physics steps a second.
+    pub const fn physics_hz(self) -> u64 {
+        self.physics_hz
+    }
+
+    /// The tick of the end of physics step `step`.
+    pub fn tick_of(self, step: u64) -> Tick {
+        let ns = u128::from(step) * u128::from(TICKS_PER_S) / u128::from(self.physics_hz);
+        // i64::MAX ns is 292 years of simulated time
+        Tick(i64::try_from(ns).unwrap_or(i64::MAX))
+    }
+
+    /// The last step whose tick is at or before `t`; step 0 for a tick before the run's start.
+    pub fn step_at(self, t: Tick) -> u64 {
+        let Ok(t) = u128::try_from(t.0) else {
+            return 0;
+        };
+        // the last k with floor(k × 10⁹ / hz) <= t: k × 10⁹ < (t + 1) × hz
+        let k = ((t + 1) * u128::from(self.physics_hz) - 1) / u128::from(TICKS_PER_S);
+        u64::try_from(k).unwrap_or(u64::MAX)
+    }
+
+    /// The steps whose ticks `span` holds, both of its ends included.
+    pub fn steps_in(self, span: TickSpan) -> Range<u64> {
+        let first = match span.start().0.checked_sub(1) {
+            Some(before) if span.start().0 > 0 => self.step_at(Tick(before)) + 1,
+            _ => 0,
+        };
+        let end = if span.end().0 < 0 {
+            0
+        } else {
+            self.step_at(span.end()) + 1
+        };
+        first..end.max(first)
+    }
+}
+
+/// The robot at one physics step, as the tape holds it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RobotAt {
+    /// The physics step.
+    pub step: u64,
+    pub pose: Pose,
+    /// Speed along the heading and across it.
+    pub forward_mps: f32,
+    pub lateral_mps: f32,
+    pub yaw_rate_rps: f32,
+    pub lateral_g: f32,
+    /// The tyres' load over their grip: 1 at the grip's limit.
+    pub traction_use: f32,
+    pub slip_angle_deg: f32,
+    /// The tyres slide.
+    pub slipping: bool,
+    /// The chassis touches a wall.
+    pub wall_contact: bool,
+    /// The wall contacts begun up to here.
+    pub wall_hits: u32,
+    /// The solver's status line in force.
+    pub status: String,
+}
+
+impl RobotAt {
+    /// Speed over the floor, forward and lateral together.
+    pub fn speed_mps(&self) -> f32 {
+        self.forward_mps.hypot(self.lateral_mps)
+    }
+}
+
+/// Why a run could not be read back.
+#[derive(Debug)]
+pub enum ReadError {
+    /// The store refused a read.
+    Store(StoreError),
+    /// The run lacks a track the recorder writes, by label.
+    Track(&'static str),
+    /// A read of the track of this label stopped at damage.
+    Damaged(&'static str),
+    /// The track of this label holds no sample of the step.
+    Missing { track: &'static str, step: u64 },
+    /// The physics series' period is no whole number of steps a second.
+    Rate,
+    /// The run's setup of this label, which the run holds as JSON, is not there.
+    NoSetup(&'static str),
+    /// A setup did not decode from its JSON.
+    Json(serde_json::Error),
+}
+
+impl std::fmt::Display for ReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Store(_) => f.write_str("the eventfull store refused a read"),
+            Self::Track(label) => write!(f, "the run has no track {label}"),
+            Self::Damaged(label) => write!(f, "track {label} is damaged"),
+            Self::Missing { track, step } => {
+                write!(f, "track {track} holds no sample of step {step}")
+            }
+            Self::Rate => {
+                f.write_str("the physics series' period is no whole number of steps a second")
+            }
+            Self::NoSetup(label) => write!(f, "the run holds no {label}"),
+            Self::Json(_) => f.write_str("a setup of the run did not decode"),
+        }
+    }
+}
+
+impl std::error::Error for ReadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Store(e) => Some(e),
+            Self::Json(e) => Some(e),
+            Self::Track(_)
+            | Self::Damaged(_)
+            | Self::Missing { .. }
+            | Self::Rate
+            | Self::NoSetup(_) => None,
+        }
+    }
+}
+
+impl From<StoreError> for ReadError {
+    fn from(e: StoreError) -> Self {
+        Self::Store(e)
+    }
+}
+
+/// The tracks a read takes, by label.
+const POSITION: &str = "physics.position";
+const HEADING: &str = "physics.heading";
+const VELOCITY: &str = "physics.velocity";
+const YAW_RATE: &str = "physics.yaw_rate";
+const LATERAL_G: &str = "physics.lateral_g";
+const TRACTION: &str = "physics.traction_use";
+const SLIP_ANGLE: &str = "physics.slip_angle";
+const FLAGS: &str = "physics.flags";
+const STATUS: &str = "solver.status";
+const GOAL: &str = "maze.goal";
+const WALL_CONTACT: &str = "events.wall_contact";
+const MAZE: &str = "run.maze";
+const CAD: &str = "run.cad";
+const SUMMARY: &str = "run.summary";
+
+/// The ids of the tracks a read takes.
+#[derive(Debug, Clone, Copy)]
+struct Ids {
+    position: TrackId,
+    heading: TrackId,
+    velocity: TrackId,
+    yaw_rate: TrackId,
+    lateral_g: TrackId,
+    traction: TrackId,
+    slip_angle: TrackId,
+    flags: TrackId,
+    status: TrackId,
+    goal: TrackId,
+    wall_contact: TrackId,
+    maze: TrackId,
+    cad: TrackId,
+    summary: TrackId,
+}
+
+/// One recorded run, read back.
+pub struct RecordedRun {
+    store: Arc<Store>,
+    id: RunId,
+    run: HeldRun,
+    ids: Ids,
+    clock: StepClock,
+}
+
+impl std::fmt::Debug for RecordedRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecordedRun")
+            .field("id", &self.id)
+            .field("clock", &self.clock)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RecordedRun {
+    /// Run `id` of `store`, closed or still written in this process.
+    pub fn open(store: &Arc<Store>, id: RunId) -> Result<Self, ReadError> {
+        let described = store.described(id)?;
+        let defs: Vec<_> = described.tracks.values().collect();
+        let find = |label: &'static str| {
+            defs.iter()
+                .find(|d| d.label == label)
+                .map(|d| track_def_id(d))
+                .ok_or(ReadError::Track(label))
+        };
+        let ids = Ids {
+            position: find(POSITION)?,
+            heading: find(HEADING)?,
+            velocity: find(VELOCITY)?,
+            yaw_rate: find(YAW_RATE)?,
+            lateral_g: find(LATERAL_G)?,
+            traction: find(TRACTION)?,
+            slip_angle: find(SLIP_ANGLE)?,
+            flags: find(FLAGS)?,
+            status: find(STATUS)?,
+            goal: find(GOAL)?,
+            wall_contact: find(WALL_CONTACT)?,
+            maze: find(MAZE)?,
+            cad: find(CAD)?,
+            summary: find(SUMMARY)?,
+        };
+        let period = defs
+            .iter()
+            .find(|d| d.label == POSITION)
+            .and_then(|d| match &d.kind {
+                TrackKindOwned::Series(grid) => Some(grid.period),
+                _ => None,
+            })
+            .ok_or(ReadError::Track(POSITION))?;
+        // a period of 10⁹ / hz ticks: hz = 10⁹ × den / num
+        let (num, den) = period.parts();
+        let ticks = u128::from(TICKS_PER_S) * u128::from(den);
+        let whole = num != 0 && ticks % u128::from(num) == 0;
+        let hz = u64::try_from(ticks / u128::from(num.max(1))).ok();
+        let clock = hz
+            .filter(|_| whole)
+            .and_then(StepClock::new)
+            .ok_or(ReadError::Rate)?;
+        Ok(Self {
+            store: Arc::clone(store),
+            id,
+            run: store.read_run(id)?,
+            ids,
+            clock,
+        })
+    }
+
+    /// The run's id.
+    pub fn id(&self) -> RunId {
+        self.id
+    }
+
+    /// The run's clock.
+    pub fn clock(&self) -> StepClock {
+        self.clock
+    }
+
+    /// Take in what the run's recorder handed over since the run was opened or last read on.
+    pub fn read_on(&mut self) -> Result<(), ReadError> {
+        // the writer's open frames, taken before the chains: a seal between leaves no frame out
+        let open = self.store.open_series(self.id);
+        self.run.events.refresh()?;
+        for chain in self.run.streams.values_mut() {
+            chain.refresh()?;
+        }
+        if let Some(open) = open {
+            self.run.set_open_series(open);
+        }
+        Ok(())
+    }
+
+    /// The physics steps the run holds: the start and every step after it, none before the recorder wrote the start.
+    pub fn steps(&self) -> Result<u64, ReadError> {
+        let (timeline, _) = self
+            .run
+            .chain_of(self.ids.position)
+            .series_timeline(self.ids.position)?;
+        Ok(timeline.stretches().last().map_or(0, |s| s.end_item.get()))
+    }
+
+    /// The robot at each step of `steps`.
+    pub fn robots(&self, steps: Range<u64>) -> Result<Vec<RobotAt>, ReadError> {
+        let ids = self.ids;
+        let position = self.values::<f32>((POSITION, ids.position), 2, steps.clone())?;
+        let heading = self.values::<f32>((HEADING, ids.heading), 1, steps.clone())?;
+        let velocity = self.values::<f32>((VELOCITY, ids.velocity), 2, steps.clone())?;
+        let yaw_rate = self.values::<f32>((YAW_RATE, ids.yaw_rate), 1, steps.clone())?;
+        let lateral_g = self.values::<f32>((LATERAL_G, ids.lateral_g), 1, steps.clone())?;
+        let traction = self.values::<f32>((TRACTION, ids.traction), 1, steps.clone())?;
+        let slip_angle = self.values::<f32>((SLIP_ANGLE, ids.slip_angle), 1, steps.clone())?;
+        let flags = self.values::<bool>((FLAGS, ids.flags), 2, steps.clone())?;
+        let statuses = self.items((STATUS, ids.status))?;
+        let contacts = self.items((WALL_CONTACT, ids.wall_contact))?;
+
+        let mut out = Vec::with_capacity(usize::try_from(steps.end - steps.start).unwrap_or(0));
+        for (i, step) in steps.enumerate() {
+            let tick = self.clock.tick_of(step).0;
+            let at = |v: &[f32], n: usize, c: usize| v.get(i * n + c).copied().unwrap_or(f32::NAN);
+            let flag = |c: usize| flags.get(i * 2 + c).copied().unwrap_or(false);
+            let wall_contact = flag(1);
+            // spans start in order: those begun by now, and the one still open, which goes in once it ends. A span
+            // ends at the first step out of contact, or at the run's last step, which is in contact.
+            let begun = contacts.partition_point(|s| s.start <= tick);
+            let covered = begun
+                .checked_sub(1)
+                .and_then(|k| contacts.get(k))
+                .is_some_and(|s| tick <= s.end);
+            let open = usize::from(wall_contact && !covered);
+            let status = statuses
+                .partition_point(|s| s.start <= tick)
+                .checked_sub(1)
+                .and_then(|k| statuses.get(k))
+                .map(|s| String::from_utf8_lossy(&s.payload).into_owned())
+                .unwrap_or_default();
+            out.push(RobotAt {
+                step,
+                pose: Pose {
+                    x_m: at(&position, 2, 0),
+                    y_m: at(&position, 2, 1),
+                    yaw_rad: at(&heading, 1, 0),
+                },
+                forward_mps: at(&velocity, 2, 0),
+                lateral_mps: at(&velocity, 2, 1),
+                yaw_rate_rps: at(&yaw_rate, 1, 0),
+                lateral_g: at(&lateral_g, 1, 0),
+                traction_use: at(&traction, 1, 0),
+                slip_angle_deg: at(&slip_angle, 1, 0),
+                slipping: flag(0),
+                wall_contact,
+                wall_hits: u32::try_from(begun + open).unwrap_or(u32::MAX),
+                status,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The robot at step `step`.
+    pub fn robot_at(&self, step: u64) -> Result<RobotAt, ReadError> {
+        self.robots(step..step + 1)?
+            .pop()
+            .ok_or(ReadError::Missing {
+                track: POSITION,
+                step,
+            })
+    }
+
+    /// The pose at step `step`.
+    pub fn pose_at(&self, step: u64) -> Result<Pose, ReadError> {
+        let range = step..step + 1;
+        let xy = self.values::<f32>((POSITION, self.ids.position), 2, range.clone())?;
+        let yaw = self.values::<f32>((HEADING, self.ids.heading), 1, range)?;
+        match (xy.as_slice(), yaw.as_slice()) {
+            (&[x_m, y_m], &[yaw_rad]) => Ok(Pose { x_m, y_m, yaw_rad }),
+            _ => Err(ReadError::Missing {
+                track: POSITION,
+                step,
+            }),
+        }
+    }
+
+    /// The trail of `steps`, a point a step, added to `out`.
+    pub fn trail(&self, steps: Range<u64>, out: &mut Vec<TrailPoint>) -> Result<(), ReadError> {
+        let ids = self.ids;
+        let position = self.values::<f32>((POSITION, ids.position), 2, steps.clone())?;
+        let velocity = self.values::<f32>((VELOCITY, ids.velocity), 2, steps.clone())?;
+        let flags = self.values::<bool>((FLAGS, ids.flags), 2, steps)?;
+        let points = position
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(velocity.as_chunks::<2>().0)
+            .zip(flags.as_chunks::<2>().0);
+        out.extend(points.map(
+            |((&[x_m, y_m], &[forward, lateral]), &[slipping, _])| TrailPoint {
+                x_m,
+                y_m,
+                speed_mps: forward.hypot(lateral),
+                slipping,
+            },
+        ));
+        Ok(())
+    }
+
+    /// The tick of the run's first goal arrival; none before it reached one.
+    pub fn first_goal(&self) -> Result<Option<Tick>, ReadError> {
+        let goals = self.items((GOAL, self.ids.goal))?;
+        Ok(goals.first().map(|g| Tick(g.start)))
+    }
+
+    /// The maze the run was driven in.
+    pub fn maze(&self) -> Result<Maze, ReadError> {
+        serde_json::from_slice(&self.setup((MAZE, self.ids.maze))?).map_err(ReadError::Json)
+    }
+
+    /// The robot's CAD model.
+    pub fn cad(&self) -> Result<CadModel, ReadError> {
+        serde_json::from_slice(&self.setup((CAD, self.ids.cad))?).map_err(ReadError::Json)
+    }
+
+    /// The run's summary; none before the run ended.
+    pub fn summary(&self) -> Result<Option<RunSummary>, ReadError> {
+        let summary = self.items((SUMMARY, self.ids.summary))?;
+        summary
+            .last()
+            .map(|s| serde_json::from_slice(&s.payload).map_err(ReadError::Json))
+            .transpose()
+    }
+
+    /// The JSON of setup track `track`, put at the run's start.
+    fn setup(&self, track: (&'static str, TrackId)) -> Result<Vec<u8>, ReadError> {
+        let mut items = self.items(track)?;
+        if items.is_empty() {
+            return Err(ReadError::NoSetup(track.0));
+        }
+        Ok(items.swap_remove(0).payload)
+    }
+
+    /// The samples of `steps` of series `track`, `channels` values each.
+    fn values<T: Sample + Copy>(
+        &self,
+        (label, id): (&'static str, TrackId),
+        channels: usize,
+        steps: Range<u64>,
+    ) -> Result<Vec<T>, ReadError> {
+        let first = steps.start;
+        let want = usize::try_from(steps.end.saturating_sub(steps.start)).unwrap_or(usize::MAX);
+        let read = self.run.chain_of(id).samples::<T>(id, Some(steps))?;
+        if read.stopped.is_some() {
+            return Err(ReadError::Damaged(label));
+        }
+        let mut out = Vec::with_capacity(want.saturating_mul(channels));
+        for run in read.runs {
+            let at = first + (out.len() / channels) as u64;
+            if run.first_index != at {
+                return Err(ReadError::Missing {
+                    track: label,
+                    step: at,
+                });
+            }
+            out.extend_from_slice(&run.values);
+        }
+        if out.len() != want.saturating_mul(channels) {
+            let step = first + (out.len() / channels) as u64;
+            return Err(ReadError::Missing { track: label, step });
+        }
+        Ok(out)
+    }
+
+    /// Every item of events track `track`, those a writer in this process holds still among them.
+    fn items(&self, (label, id): (&'static str, TrackId)) -> Result<Vec<EventItem>, ReadError> {
+        let snapshot = self.store.snapshot()?;
+        let read = match snapshot.runs.get(&self.id).and_then(|r| r.tracks.get(&id)) {
+            Some(live) => live.items(None, self.store.cache())?,
+            None => self.run.chain_of(id).items(id, None)?,
+        };
+        if read.stopped.is_some() {
+            return Err(ReadError::Damaged(label));
+        }
+        Ok(read.items)
+    }
+}

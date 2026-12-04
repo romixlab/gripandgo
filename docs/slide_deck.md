@@ -126,7 +126,7 @@ Everything in the GUI — plus automated sweeps, scaffolding, and headless expor
 # 1. Scaffold a new solver from the examples/ templates
 ./target/release/mmsim algo init --lang <c|cpp|rust> ./my_solver
 
-# 2. Run headless + export 2D PNG, SVG, CSV telemetry, and JSON replay
+# 2. Run headless + export 2D PNG, SVG and CSV telemetry
 ./target/release/mmsim run \
   --maze apec_classic_16x16 \
   --algo /path/to/your_solver.c \

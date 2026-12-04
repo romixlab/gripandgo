@@ -2,19 +2,76 @@
 //! sensor beams, and top-down 3D-projected CAD chassis.
 
 use crate::cad::CadModel;
-use crate::maze::{CardinalDir, Maze};
-use crate::sim::{FrameSnapshot, TrailColorMode, trail_gradient_rgba};
+use crate::maze::Maze;
+use crate::sensor::{Pose, SensorRay, cast_rays};
+use crate::sim::{TrailColorMode, trail_gradient_rgba};
 use std::fmt::{self, Write as _};
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
+
+/// The least distance between two trail points a picture draws, in pixels: points nearer the last one drawn are
+/// left out, so a trail costs what its length on the picture does, not its samples.
+pub const TRAIL_STEP_PX: f32 = 1.0;
+
+/// One point of a run's trail: where the robot was, how fast it went and whether its tyres slid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrailPoint {
+    pub x_m: f32,
+    pub y_m: f32,
+    pub speed_mps: f32,
+    pub slipping: bool,
+}
+
+/// The robot a picture shows: its pose and whether its tyres slide.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RobotMark {
+    pub pose: Pose,
+    pub slipping: bool,
+}
+
+/// What a picture of a run shows: the maze, the run's trail up to a moment and the robot then.
+#[derive(Debug, Clone, Copy)]
+pub struct RunPicture<'a> {
+    pub maze: &'a Maze,
+    pub cad: &'a CadModel,
+    /// Every point of the trail, oldest first, at a steady rate: a point's place in it is its progress in time.
+    pub trail: &'a [TrailPoint],
+    pub robot: Option<RobotMark>,
+}
+
+/// The places in `trail` of the points to draw: the first, then each at least `step_px` from the last one kept, as
+/// `to_px` puts them on screen, and the last.
+pub fn trail_places(
+    trail: &[TrailPoint],
+    to_px: impl Fn(f32, f32) -> [f32; 2],
+    step_px: f32,
+) -> Vec<usize> {
+    let step_sq = step_px * step_px;
+    let mut kept: Vec<usize> = Vec::new();
+    let mut last: Option<[f32; 2]> = None;
+    for (i, p) in trail.iter().enumerate() {
+        let at = to_px(p.x_m, p.y_m);
+        let far = last.is_none_or(|l| (at[0] - l[0]).powi(2) + (at[1] - l[1]).powi(2) >= step_sq);
+        if far {
+            kept.push(i);
+            last = Some(at);
+        }
+    }
+    let end = trail.len().checked_sub(1);
+    if let Some(end) = end
+        && kept.last() != Some(&end)
+    {
+        kept.push(end);
+    }
+    kept
+}
 
 pub struct RenderOptions {
     pub width_px: u32,
     pub height_px: u32,
     pub trail_mode: TrailColorMode,
     pub show_sensors: bool,
-    pub up_to_frame: Option<usize>,
 }
 
 impl Default for RenderOptions {
@@ -24,7 +81,6 @@ impl Default for RenderOptions {
             height_px: 1080,
             trail_mode: TrailColorMode::RunProgress,
             show_sensors: true,
-            up_to_frame: None,
         }
     }
 }
@@ -32,11 +88,15 @@ impl Default for RenderOptions {
 /// Render a 2D view of the maze, gradient trail, and 3D CAD mouse to a PNG file.
 pub fn render_run_png(
     path: &Path,
-    maze: &Maze,
-    cad: &CadModel,
-    frames: &[FrameSnapshot],
+    picture: &RunPicture<'_>,
     opts: &RenderOptions,
 ) -> Result<(), String> {
+    let RunPicture {
+        maze,
+        cad,
+        trail,
+        robot,
+    } = *picture;
     let w = opts.width_px.max(256) as usize;
     let h = opts.height_px.max(256) as usize;
     // Dark slate arena background (#0F172A)
@@ -88,27 +148,27 @@ pub fn render_run_png(
     }
 
     // Draw gradient trail
-    let active_frames = frames_up_to(frames, opts.up_to_frame);
-
-    if active_frames.len() >= 2 {
-        let denom = (active_frames.len() - 1).max(1) as f32;
-        let trail_thickness = (maze.cell_size_m * scale * 0.13).clamp(2.5, 7.0);
-        for (i, [f0, f1]) in active_frames.array_windows::<2>().enumerate() {
-            let p0 = to_px(f0.x_m, f0.y_m);
-            let p1 = to_px(f1.x_m, f1.y_m);
-            let prog = (i as f32) / denom;
-            let col = trail_gradient_rgba(prog, f1.speed_mps, f1.is_slipping, opts.trail_mode);
-            // Soft outer glow
-            canvas.draw_line(
-                p0[0],
-                p0[1],
-                p1[0],
-                p1[1],
-                trail_thickness * 2.1,
-                [col[0], col[1], col[2], 42],
-            );
-            canvas.draw_line(p0[0], p0[1], p1[0], p1[1], trail_thickness, col);
-        }
+    let places = trail_places(trail, to_px, TRAIL_STEP_PX);
+    let denom = trail.len().saturating_sub(1).max(1) as f32;
+    let trail_thickness = (maze.cell_size_m * scale * 0.13).clamp(2.5, 7.0);
+    for &[i0, i1] in places.array_windows::<2>() {
+        let (Some(f0), Some(f1)) = (trail.get(i0), trail.get(i1)) else {
+            continue;
+        };
+        let p0 = to_px(f0.x_m, f0.y_m);
+        let p1 = to_px(f1.x_m, f1.y_m);
+        let prog = (i0 as f32) / denom;
+        let col = trail_gradient_rgba(prog, f1.speed_mps, f1.slipping, opts.trail_mode);
+        // Soft outer glow
+        canvas.draw_line(
+            p0[0],
+            p0[1],
+            p1[0],
+            p1[1],
+            trail_thickness * 2.1,
+            [col[0], col[1], col[2], 42],
+        );
+        canvas.draw_line(p0[0], p0[1], p1[0], p1[1], trail_thickness, col);
     }
 
     // Draw physical maze walls & posts
@@ -133,8 +193,9 @@ pub fn render_run_png(
     }
 
     // Draw current mouse from 3D CAD projection + optional sensor rays
-    if let Some(cur) = active_frames.last() {
-        draw_mouse(&mut canvas, cur, cad, opts.show_sensors, to_px);
+    if let Some(robot) = robot {
+        let rays = opts.show_sensors.then(|| cast_rays(robot.pose, cad, maze));
+        draw_mouse(&mut canvas, robot, cad, rays.as_ref(), to_px);
     }
 
     let file = File::create(path)
@@ -149,16 +210,17 @@ pub fn render_run_png(
         .map_err(|e| e.to_string())
 }
 
-/// Draw the mouse of frame `cur` (its CAD projection, heading nose and, if asked, sensor rays).
+/// Draw `robot` (its CAD projection, heading nose and the sensor `rays`, if given).
 fn draw_mouse(
     canvas: &mut Canvas,
-    cur: &FrameSnapshot,
+    robot: RobotMark,
     cad: &CadModel,
-    show_sensors: bool,
+    rays: Option<&[SensorRay; 5]>,
     to_px: impl Fn(f32, f32) -> [f32; 2],
 ) {
-    if show_sensors {
-        for ray in &cur.rays {
+    let cur = robot.pose;
+    if let Some(rays) = rays {
+        for ray in rays {
             let a = to_px(ray.origin[0], ray.origin[1]);
             let b = to_px(ray.hit[0], ray.hit[1]);
             canvas.draw_line(a[0], a[1], b[0], b[1], 1.4, [56, 189, 248, 135]);
@@ -166,7 +228,7 @@ fn draw_mouse(
     }
 
     let (sy, cy) = cur.yaw_rad.sin_cos();
-    let base_tint: [f32; 3] = if cur.is_slipping {
+    let base_tint: [f32; 3] = if robot.slipping {
         [255.0, 125.0, 65.0]
     } else {
         [125.0, 211.0, 252.0]
@@ -207,12 +269,13 @@ fn draw_mouse(
 }
 
 /// The SVG text of the maze, gradient trail, and CAD hull.
-fn svg_document(
-    maze: &Maze,
-    cad: &CadModel,
-    frames: &[FrameSnapshot],
-    opts: &RenderOptions,
-) -> Result<String, fmt::Error> {
+fn svg_document(picture: &RunPicture<'_>, opts: &RenderOptions) -> Result<String, fmt::Error> {
+    let RunPicture {
+        maze,
+        cad,
+        trail,
+        robot,
+    } = *picture;
     let w = opts.width_px.max(400) as f32;
     let h = opts.height_px.max(400) as f32;
     let pad = w.min(h) * 0.055;
@@ -267,18 +330,28 @@ fn svg_document(
     }
 
     // Gradient trail segments
-    let active_frames = frames_up_to(frames, opts.up_to_frame);
-    if active_frames.len() >= 2 {
-        let denom = (active_frames.len() - 1).max(1) as f32;
+    let places = trail_places(
+        trail,
+        |x, y| {
+            let (px, py) = to_px(x, y);
+            [px, py]
+        },
+        TRAIL_STEP_PX,
+    );
+    if places.len() >= 2 {
+        let denom = trail.len().saturating_sub(1).max(1) as f32;
         let stroke_w = (maze.cell_size_m * scale * 0.13).clamp(2.5, 6.5);
         svg.push_str("<g stroke-linecap=\"round\">\n");
-        for (i, [f0, f1]) in active_frames.array_windows::<2>().enumerate() {
+        for &[i0, i1] in places.array_windows::<2>() {
+            let (Some(f0), Some(f1)) = (trail.get(i0), trail.get(i1)) else {
+                continue;
+            };
             let (x0, y0) = to_px(f0.x_m, f0.y_m);
             let (x1, y1) = to_px(f1.x_m, f1.y_m);
             let col = trail_gradient_rgba(
-                (i as f32) / denom,
+                (i0 as f32) / denom,
                 f1.speed_mps,
-                f1.is_slipping,
+                f1.slipping,
                 opts.trail_mode,
             );
             writeln!(
@@ -292,7 +365,6 @@ fn svg_document(
 
     // Walls
     svg.push_str("<g fill=\"#f43f5e\">\n");
-    let _ = CardinalDir::North;
     for rect in maze.all_wall_rects() {
         let (rx0, ry0) = to_px(rect.min_x, rect.max_y);
         let (rx1, ry1) = to_px(rect.max_x, rect.min_y);
@@ -308,7 +380,8 @@ fn svg_document(
     svg.push_str("</g>\n");
 
     // Mouse CAD hull
-    if let Some(cur) = active_frames.last() {
+    if let Some(robot) = robot {
+        let cur = robot.pose;
         let (sy, cy) = cur.yaw_rad.sin_cos();
         let mut pts_str = String::new();
         for p in &cad.footprint_hull {
@@ -317,11 +390,7 @@ fn svg_document(
             let (px, py) = to_px(wx, wy);
             write!(pts_str, "{px:.2},{py:.2} ")?;
         }
-        let fill_hex = if cur.is_slipping {
-            "#fb923c"
-        } else {
-            "#38bdf8"
-        };
+        let fill_hex = if robot.slipping { "#fb923c" } else { "#38bdf8" };
         writeln!(
             svg,
             "<polygon points=\"{}\" fill=\"{}\" stroke=\"#f8fafc\" stroke-width=\"1.5\"/>",
@@ -337,20 +406,12 @@ fn svg_document(
 /// Render a crisp scalable vector SVG of the maze, gradient trail, and 3D CAD chassis.
 pub fn render_run_svg(
     path: &Path,
-    maze: &Maze,
-    cad: &CadModel,
-    frames: &[FrameSnapshot],
+    picture: &RunPicture<'_>,
     opts: &RenderOptions,
 ) -> Result<(), String> {
-    let svg =
-        svg_document(maze, cad, frames, opts).map_err(|e| format!("Failed to format SVG: {e}"))?;
+    let svg = svg_document(picture, opts).map_err(|e| format!("Failed to format SVG: {e}"))?;
     std::fs::write(path, svg)
         .map_err(|e| format!("Failed to write SVG '{}': {}", path.display(), e))
-}
-
-/// The frames up to and including `up_to`, or all of them when `up_to` is `None` or past the end.
-fn frames_up_to(frames: &[FrameSnapshot], up_to: Option<usize>) -> &[FrameSnapshot] {
-    up_to.and_then(|i| frames.get(..=i)).unwrap_or(frames)
 }
 
 /// RGBA raster, row-major from the top-left pixel.
