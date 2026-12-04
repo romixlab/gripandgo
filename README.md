@@ -78,8 +78,6 @@ cargo build --release
 
 Binaries are placed in `target/release/mmsim-gui` and `target/release/mmsim`.
 
-Building needs read access to the eventfull repository (`github.com/vhrdtech/eventfull`), which is private. Cargo fetches it over ssh with your ssh key: `.cargo/config.toml` sets `git-fetch-with-cli`, so `git` and your ssh agent do the fetch.
-
 ### 2. Launch the Desktop GUI
 
 ```bash

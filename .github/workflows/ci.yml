@@ -17,8 +17,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # eventfull is a private repository taken over ssh: git fetches it with the deploy key the ssh agent holds
-  CARGO_NET_GIT_FETCH_WITH_CLI: true
 
 jobs:
   check:
@@ -26,10 +24,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # read access to github.com/vhrdtech/eventfull: a deploy key of that repository
-      - uses: webfactory/ssh-agent@v0.9.1
-        with:
-          ssh-private-key: ${{ secrets.EVENTFULL_DEPLOY_KEY }}
       # eframe's Linux windowing (winit with x11 and wayland) and the C compiler the plugin tests build solvers with
       - name: Install system libraries
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev pkg-config build-essential

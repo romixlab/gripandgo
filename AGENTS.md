@@ -44,10 +44,6 @@ just install    # deploy-profile build of mmsim and mmsim-gui, put on PATH
 - Units last in names of plain numbers (C fields, Rust `f32` without a unit type): `front_um`, `speed_mps`. Values with an exact_units or ww_si type carry no suffix: the type names the unit.
 - Commits: `type(scope): change`, imperative, 60 characters at most, a `Tested:` line in the body.
 
-## Private dependencies
-
-`mm-tape` takes eventfull (`eventfull_core`, `eventfull_store`, `eventfull_time`) from its private repository over ssh. `.cargo/config.toml` makes cargo fetch git through the command line, so the machine's ssh key is used; CI loads a deploy key from the `EVENTFULL_DEPLOY_KEY` secret.
-
 ## Native dependencies
 
 `spl`'s `no-sys-crates` allow list names the C build steps that stay, each with its reason:

@@ -1072,8 +1072,8 @@ dependencies = [
 
 [[package]]
 name = "eventfull_core"
-version = "0.57.1"
-source = "git+ssh://git@github.com/vhrdtech/eventfull.git#9e983830758a06de64776dd3fe8a33f8c49a13c5"
+version = "0.57.2"
+source = "git+https://github.com/vhrdtech/eventfull#9fb70bf56fcbc0dfb90c03cb12dbb71c17c99d08"
 dependencies = [
  "eventfull_time",
  "exact_units",
@@ -1085,8 +1085,8 @@ dependencies = [
 
 [[package]]
 name = "eventfull_store"
-version = "0.57.1"
-source = "git+ssh://git@github.com/vhrdtech/eventfull.git#9e983830758a06de64776dd3fe8a33f8c49a13c5"
+version = "0.57.2"
+source = "git+https://github.com/vhrdtech/eventfull#9fb70bf56fcbc0dfb90c03cb12dbb71c17c99d08"
 dependencies = [
  "blake3",
  "eventfull_core",
@@ -1104,8 +1104,8 @@ dependencies = [
 
 [[package]]
 name = "eventfull_time"
-version = "0.57.1"
-source = "git+ssh://git@github.com/vhrdtech/eventfull.git#9e983830758a06de64776dd3fe8a33f8c49a13c5"
+version = "0.57.2"
+source = "git+https://github.com/vhrdtech/eventfull#9fb70bf56fcbc0dfb90c03cb12dbb71c17c99d08"
 dependencies = [
  "exact_units",
  "shrink_wrap",
