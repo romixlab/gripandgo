@@ -51,8 +51,8 @@ pub struct SensorSuiteOutput {
 }
 
 /// Cast 5 rangefinder rays mounted near the outer contour of the 3D CAD chassis:
-/// [0] Front (0 deg), [1] Front-Left (+45 deg), [2] Front-Right (-45 deg),
-/// [3] Left (+90 deg), [4] Right (-90 deg).
+/// index 0 front (0 deg), 1 front-left (+45 deg), 2 front-right (-45 deg),
+/// 3 left (+90 deg), 4 right (-90 deg).
 pub fn sample_sensors(
     tick: u64,
     time_s: f32,
