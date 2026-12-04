@@ -30,6 +30,12 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - 🐛 **SDK-2 algorithm-name-lifetime**
   - `mm_algorithm_name` returns a pointer into the solver instance, which `mm_init` replaces.
   - Bug: a name read before `mm_init` points into a dropped solver.
+- 🐛 **SDK-3 status-text-utf8-cut**
+  - `MmCommand::with_status` keeps the first 63 bytes of the status text.
+  - Bug: a cut inside a multi-byte character makes `status_str` return an empty string (`sdk/rust/src/lib.rs` `with_status`).
+- 🐛 **SDK-4 staged-plugin-copies**
+  - Each plugin load copies the `.so` into `mmsim_plugin_instances` in the temp directory, so a rebuilt library reloads.
+  - Bug: the copies are never deleted (`crates/mm-core/src/plugin.rs` `open_shared_lib`).
 
 ## Desktop app (`GUI`)
 
@@ -40,6 +46,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - eframe and egui 0.36 on wgpu, the version eventfull's timeline needs.
   - Where: `crates/mm-gui/src/main.rs` (`App::ui`, `Panel`).
   - Tested: `verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls`; a `--screenshot-after-sec` run.
+- 🐛 **GUI-4 algo-argument-ignored**
+  - `mmsim-gui --algo PATH` starts with that solver selected.
+  - Bug: the solver list with the new entry is built and dropped, so the last preset runs (`crates/mm-gui/src/main.rs` `new_with_args`).
 - 📋 **GUI-3 eventfull-timeline**
   - eventfull's timeline beside the maze view, its cursor and selection linked to the trail.
   - Open: needs GUI-2 and SIM-5; the spatial view itself is planned in eventfull.
