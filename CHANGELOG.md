@@ -48,6 +48,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Breaking: the demo solver's `--algo` id is `demo`; `builtin` no longer names it (SDK-6).
 - Breaking: tape setup, summary, drive mode and run end are typed wire_weaver values; JSON-track tapes no longer read (SIM-5).
 - `mmsim-gui` takes eventfull's dark theme, colours and fonts throughout, so the app and its timeline look alike (GUI-7).
+- The timeline takes eventfull 0.58.2: a settings gear with cursor snapping, fixed-width numbers, values on one side (GUI-3).
 
 ### Fixed
 
@@ -67,6 +68,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mmsim-gui --algo PATH` shows a listed solver's name, or a crate's name instead of "Cargo.toml" (GUI-4).
 - The telemetry panel shows "slip 0°" instead of "slip -0°" for a reading that rounds to zero (GUI-8).
 - `mmsim-gui --screenshot-after-sec` captures a run that ends sooner at its end instead of hanging (GUI-9).
+- Playing live, every timeline lane holds a value at the cursor, which stays at the tape's written edge (GUI-3).
 
 ## [0.1.0] - 2026-12-03
 
