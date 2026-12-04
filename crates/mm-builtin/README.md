@@ -5,7 +5,7 @@ The solvers built into `mmsim` and `mmsim-gui`. They are linked into the simulat
 | `--algo` | Solver | What it does |
 |---|---|---|
 | `reference_rust` | Rust Reference Solver (flood fill) | Flood-fill search, the way back to the start and a fast run: it solves the maze |
-| `builtin` | Built-in Demo (Corridor Cruiser) | Cruises down corridors and turns where blocked, without a map |
+| `demo` | Built-in Demo (Corridor Cruiser) | Cruises down corridors and turns where blocked, without a map |
 
 A built-in solver runs through the same contract as a solver in a process of its own. `Builtin::link` serves a fresh instance with `micromouse_sdk`'s in-process server and connects the simulator's client to it. Every call crosses the wire_weaver API as it would on a local socket.
 

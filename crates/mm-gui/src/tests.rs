@@ -414,7 +414,7 @@ fn demo_app() -> MicromouseGuiApp {
         &[
             "mmsim-gui".to_owned(),
             "--algo".to_owned(),
-            "builtin".to_owned(),
+            "demo".to_owned(),
         ],
         Recording::temporary().unwrap(),
     );

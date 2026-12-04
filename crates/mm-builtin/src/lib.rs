@@ -43,7 +43,7 @@ pub const REFERENCE: Builtin = Builtin {
 /// The demo: it cruises down corridors and turns where blocked, without a map. The simulator falls back to it when the
 /// chosen solver fails.
 pub const DEMO: Builtin = Builtin {
-    id: "builtin",
+    id: "demo",
     name: BUILTIN_DEMO_NAME,
     about: "corridor cruiser, no mapping; does not solve the maze",
     serve: SolverLink::builtin_demo,
@@ -95,7 +95,8 @@ mod tests {
     #[test]
     fn find_takes_ids_in_any_case_and_nothing_else() {
         assert_eq!(find("reference_rust").map(|b| b.name), Some(REFERENCE.name));
-        assert_eq!(find("BUILTIN").map(|b| b.name), Some(DEMO.name));
+        assert_eq!(find("DEMO").map(|b| b.name), Some(DEMO.name));
+        assert!(find("builtin").is_none(), "the demo's old id is gone");
         assert!(find("examples/reference_rust").is_none());
         assert!(find("").is_none());
         let mut ids: Vec<_> = ALL.iter().map(|b| b.id).collect();

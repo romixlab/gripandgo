@@ -128,7 +128,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The reference solver and the demo are built into `mmsim` and `mmsim-gui`: ready at once, with no build step.
     `micromouse-sdk`'s in-process server serves each in the simulator's process. The simulator calls it over the
     contract, as it calls a solver in a process of its own.
-  - `mmsim run --algo reference_rust` and `--algo builtin` run them; `mmsim algo list` lists them under "Built in".
+  - `mmsim run --algo reference_rust` and `--algo demo` run them; `mmsim algo list` lists them under "Built in".
     Solvers of the user's and the C, C++ and Rust templates are built from source and started as before.
   - `mmsim-gui` lists both in its solver list, marked built-in, after the private solvers and before the templates.
     A built-in solver's run starts at once, with no "Building and starting" step; with no private solvers the

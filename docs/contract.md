@@ -100,7 +100,7 @@ Two solvers are built into the simulator and need no path: the reference solver 
 | `.so` | Runs the library in the solver host. |
 | `Cargo.toml`, or a Rust crate's directory | Builds the crate with `cargo build --release` and runs its binary. |
 | `reference_rust`, or "Rust Reference Solver (flood fill)" in `mmsim-gui` | Runs the built-in reference solver inside the simulator, with no process. |
-| `builtin`, or "Built-in Demo (Corridor Cruiser)" in `mmsim-gui` | Runs the built-in demo solver inside the simulator, with no process. |
+| `demo`, or "Built-in Demo (Corridor Cruiser)" in `mmsim-gui` | Runs the built-in demo solver inside the simulator, with no process. |
 
 ```mermaid
 flowchart LR

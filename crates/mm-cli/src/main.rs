@@ -119,9 +119,9 @@ struct RunArgs {
     #[arg(long, default_value_t = 42)]
     seed: u64,
 
-    /// A built-in solver (`reference_rust`, `builtin`), a solver path (`.c`, `.cpp`, `Cargo.toml`, crate dir,
+    /// A built-in solver (`reference_rust`, `demo`), a solver path (`.c`, `.cpp`, `Cargo.toml`, crate dir,
     /// `.so`) or an `examples/` name (`rust_template`)
-    #[arg(short, long, default_value = "builtin")]
+    #[arg(short, long, default_value = "demo")]
     algo: String,
 
     /// Robot `.toml` profile path or preset name
@@ -200,7 +200,7 @@ struct SweepArgs {
     maze: Option<String>,
 
     /// A built-in solver, a solver path or an `examples/` name, as `run --algo` takes
-    #[arg(short, long, default_value = "builtin")]
+    #[arg(short, long, default_value = "demo")]
     algo: String,
 
     #[arg(long)]
