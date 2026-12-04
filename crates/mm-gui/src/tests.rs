@@ -512,3 +512,49 @@ fn a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one() {
     assert_eq!(app.shown.robot().map(|r| r.step), Some(501));
     assert_eq!(app.playhead().at, tick_of(501));
 }
+
+/// Whether `out` asks the window for a screenshot.
+fn asks_for_screenshot(out: &egui::FullOutput) -> bool {
+    out.viewport_output.values().any(|v| {
+        v.commands
+            .iter()
+            .any(|c| matches!(c, egui::ViewportCommand::Screenshot(_)))
+    })
+}
+
+#[test]
+fn a_screenshot_due_after_the_run_ended_is_taken_at_its_end() {
+    let shot = std::env::temp_dir().join(format!("mm_gui_shot_{}.png", std::process::id()));
+    let args = [
+        "mmsim-gui".to_owned(),
+        "--screenshot-after-sec".to_owned(),
+        "1000".to_owned(),
+        shot.display().to_string(),
+    ];
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut app = MicromouseGuiApp::new_in(manifest, &args, Recording::temporary().unwrap());
+    while !app.session.is_finished() {
+        app.advance(5.0);
+    }
+    assert!(
+        app.session.sim_time_s < 1000.0,
+        "the run ends before the time asked for"
+    );
+    let ctx = egui::Context::default();
+    let asked = (0..4).any(|_| {
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                Pos2::ZERO,
+                Vec2::new(SCREEN_W, SCREEN_H),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| app.render_ui(ui));
+        out.textures_delta.clear();
+        asks_for_screenshot(&out)
+    });
+    assert!(
+        asked,
+        "the capture is asked for at the run's end, not waited for"
+    );
+}

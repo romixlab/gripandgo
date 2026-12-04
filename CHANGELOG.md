@@ -58,6 +58,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mmsim-gui` builds and starts a solver in the background; the window no longer freezes meanwhile (GUI-5).
 - `mmsim-gui --algo PATH` shows a listed solver's name, or a crate's name instead of "Cargo.toml" (GUI-4).
 - The telemetry panel shows "slip 0°" instead of "slip -0°" for a reading that rounds to zero (GUI-8).
+- `mmsim-gui --screenshot-after-sec` captures a run that ends sooner at its end instead of hanging (GUI-9).
 
 ## [0.1.0] - 2026-12-03
 

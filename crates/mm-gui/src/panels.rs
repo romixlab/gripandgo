@@ -78,8 +78,8 @@ impl MicromouseGuiApp {
         self.show_file_picker_modal(ctx);
     }
 
-    /// Asks for the `--screenshot-after-sec` capture once the run is that far, and saves it when it comes; true when
-    /// saved, and the window closes.
+    /// Asks for the `--screenshot-after-sec` capture once the run is that far, or has stopped short of it, and saves it
+    /// when it comes; true when saved, and the window closes.
     fn take_screenshot(&mut self, ctx: &egui::Context) -> bool {
         let Some((trigger_sec, ref out_path, ref mut requested)) = self.auto_screenshot else {
             return false;
@@ -98,9 +98,15 @@ impl MicromouseGuiApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return true;
         }
-        if !*requested && self.session.sim_time_s >= trigger_sec {
+        // a run that stopped before the time asked for, at its end or paused, is captured as it stands
+        let stopped = !self.playing && self.starter.starting().is_none();
+        if !*requested && (self.session.sim_time_s >= trigger_sec || stopped) {
             *requested = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+        }
+        if *requested {
+            // the capture comes with a later frame, also when nothing else asks for one
+            ctx.request_repaint();
         }
         false
     }

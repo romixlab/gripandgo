@@ -215,6 +215,12 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `crates/mm-gui/src/panels.rs` (`cornering`, `rounded`).
   - Tested: `a_reading_that_rounds_to_zero_shows_no_sign`.
 
+- ✅ **GUI-9 screenshot-after-run-end**
+  - `mmsim-gui --screenshot-after-sec N PATH` takes the screenshot once the run is N s in, or once it stops short
+    of that: at its end, after a solver failure or paused. Then the window closes.
+  - Where: `crates/mm-gui/src/panels.rs` (`take_screenshot`).
+  - Tested: `a_screenshot_due_after_the_run_ended_is_taken_at_its_end`.
+
 ## CLI (`CLI`)
 
 - ✅ **CLI-1 mmsim**
