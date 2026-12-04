@@ -83,14 +83,14 @@ fn check_canvas_triangles(mesh: &egui::Mesh) -> usize {
 #[test]
 fn verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls() {
     let ctx = egui::Context::default();
-    // A root without presets: the built-in demo runs in this process. A solver preset would start this
+    // A root without presets: the first built-in solver runs in this process. A solver preset would start this
     // test binary as its solver host, which it cannot be.
     let recording = Recording::temporary().unwrap();
     let mut app =
         MicromouseGuiApp::new_in(PathBuf::from(env!("CARGO_MANIFEST_DIR")), &[], recording);
     assert_eq!(
         app.banner_message, None,
-        "the built-in demo starts without an error"
+        "the built-in solver starts without an error"
     );
     app.playing = false;
 
@@ -159,9 +159,67 @@ fn the_algo_argument_selects_that_solver() {
     let app = MicromouseGuiApp::new_in(manifest, &args, Recording::temporary().unwrap());
     let selected = app.algo_presets.get(app.selected_algo_idx);
     assert_eq!(
-        selected.and_then(|e| e.path.as_deref()),
+        selected.and_then(|e| e.path()),
         Some(template.as_path()),
         "the solver --algo names is the one selected"
+    );
+}
+
+#[test]
+fn the_builtin_solvers_are_listed_and_start_at_once() {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    for builtin in mm_builtin::ALL {
+        let args = [
+            "mmsim-gui".to_owned(),
+            "--algo".to_owned(),
+            builtin.id.to_owned(),
+        ];
+        let mut app =
+            MicromouseGuiApp::new_in(manifest.clone(), &args, Recording::temporary().unwrap());
+        let selected = app
+            .algo_presets
+            .get(app.selected_algo_idx)
+            .expect("the solver selected is listed");
+        assert!(selected.is_builtin(), "{} is marked built-in", builtin.id);
+        assert_eq!(selected.label, builtin.name);
+        assert_eq!(app.starter.starting(), None, "nothing to build or wait for");
+        assert_eq!(app.banner_message, None);
+        assert_eq!(
+            app.session.algorithm_name, builtin.name,
+            "its run is there at once"
+        );
+        assert!(
+            app.recording.observer().is_some(),
+            "and on the tape from its start"
+        );
+    }
+}
+
+#[test]
+fn the_solver_list_offers_the_builtins_and_builds_only_the_templates() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let entries = crate::presets::discover_algos(&repo);
+    for builtin in mm_builtin::ALL {
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.is_builtin() && e.label == builtin.name),
+            "{} is listed",
+            builtin.id
+        );
+    }
+    let from_source: Vec<_> = entries.iter().filter_map(|e| e.path()).collect();
+    assert!(
+        from_source
+            .iter()
+            .all(|p| !p.to_string_lossy().contains("reference_rust")),
+        "the reference solver is not built from source: {from_source:?}"
+    );
+    assert!(
+        from_source
+            .iter()
+            .any(|p| p.ends_with("examples/c_template/template.c")),
+        "the templates are: {from_source:?}"
     );
 }
 
@@ -286,7 +344,7 @@ fn the_app_renders_with_its_timeline_drawn_through_wgpu() {
     app.timeline = crate::timeline::TimelinePanel::new(Some(render_state));
     app.playing = false;
     app.advance(3.0);
-    assert_eq!(app.banner_message, None, "the demo runs and records");
+    assert_eq!(app.banner_message, None, "the first built-in solver runs and records");
     app.sync_shown();
     app.cursor_put(Tick(2_345_678_901));
     let second = |s: i64| eventfull_time::Tick(s * 1_000_000_000);
@@ -322,7 +380,11 @@ fn the_app_renders_with_its_timeline_drawn_through_wgpu() {
 fn demo_app() -> MicromouseGuiApp {
     let mut app = MicromouseGuiApp::new_in(
         PathBuf::from(env!("CARGO_MANIFEST_DIR")),
-        &[],
+        &[
+            "mmsim-gui".to_owned(),
+            "--algo".to_owned(),
+            "builtin".to_owned(),
+        ],
         Recording::temporary().unwrap(),
     );
     app.playing = false;

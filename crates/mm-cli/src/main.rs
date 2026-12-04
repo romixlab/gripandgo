@@ -95,7 +95,7 @@ enum Commands {
         action: CadCommands,
     },
 
-    /// List the bundled templates and reference solver, build, or scaffold C, C++, and Rust solvers
+    /// List the built-in solvers and the bundled templates, build, or scaffold C, C++, and Rust solvers
     Algo {
         #[command(subcommand)]
         action: AlgoCommands,
@@ -119,8 +119,8 @@ struct RunArgs {
     #[arg(long, default_value_t = 42)]
     seed: u64,
 
-    /// Algorithm path (`.c`, `.cpp`, `Cargo.toml`, crate dir, `.so`), an `examples/` name
-    /// (`reference_rust`), or `builtin`
+    /// A built-in solver (`reference_rust`, `builtin`), a solver path (`.c`, `.cpp`, `Cargo.toml`, crate dir,
+    /// `.so`) or an `examples/` name (`rust_template`)
     #[arg(short, long, default_value = "builtin")]
     algo: String,
 
@@ -194,6 +194,7 @@ struct SweepArgs {
     #[arg(short, long)]
     maze: Option<String>,
 
+    /// A built-in solver, a solver path or an `examples/` name, as `run --algo` takes
     #[arg(short, long, default_value = "builtin")]
     algo: String,
 
@@ -311,7 +312,7 @@ enum CadCommands {
 
 #[derive(Subcommand)]
 enum AlgoCommands {
-    /// List the bundled C, C++, and Rust starter templates and the reference solver
+    /// List the built-in solvers and the bundled C, C++, and Rust starter templates
     List,
     /// Build a `.c`, `.cpp` or Rust solver, start it and check that it answers
     Build { path: PathBuf },
@@ -736,23 +737,7 @@ fn run_cad_command(action: CadCommands) -> Result<(), String> {
 
 fn run_algo_command(root: &Path, sdk_root: &Path, action: AlgoCommands) -> Result<(), String> {
     match action {
-        AlgoCommands::List => {
-            println!("Bundled SDK Starter Templates (starting points that do not solve the maze):");
-            println!(
-                "  - builtin                                    (Built-in Demo: corridor cruiser, no mapping)"
-            );
-            println!("  - examples/c_template/template.c             (C11 SDK starter template)");
-            println!("  - examples/cpp_template/template.cpp         (C++20 SDK starter template)");
-            println!("  - examples/rust_template/Cargo.toml          (Rust SDK starter template)");
-            println!();
-            println!("Reference solver (solves the maze: search, return, fast run):");
-            println!("  - reference_rust                             (Rust flood-fill solver)");
-            println!();
-            println!("Run your own solver from anywhere: mmsim run --algo /path/to/my_solver.c");
-            println!(
-                "Scaffold a new one:                 mmsim algo init --lang <c|cpp|rust> ./my_solver"
-            );
-        }
+        AlgoCommands::List => print!("{}", algo_list()),
         AlgoCommands::Build { path } => {
             let resolved = if path.exists() {
                 path
@@ -1045,9 +1030,33 @@ fn resolve_robot(root: &Path, spec: Option<&str>) -> Result<(RobotProfile, CadMo
     }
 }
 
+/// What `mmsim algo list` prints: the built-in solvers, then the templates built from source.
+fn algo_list() -> String {
+    let mut out = String::from("Built in (run in this process, ready at once):\n");
+    for builtin in mm_builtin::ALL {
+        writeln!(
+            out,
+            "  - {:<16}{}: {}",
+            builtin.id, builtin.name, builtin.about
+        )
+        .expect("writing to a String");
+    }
+    out.push_str(concat!(
+        "\nStarter templates, built from source (they do not solve the maze):\n",
+        "  - examples/c_template/template.c             (C11 SDK starter template)\n",
+        "  - examples/cpp_template/template.cpp         (C++20 SDK starter template)\n",
+        "  - examples/rust_template/Cargo.toml          (Rust SDK starter template)\n",
+        "\nThe reference solver from source, as a program: mmsim run --algo examples/reference_rust\n",
+        "Run your own solver from anywhere:             mmsim run --algo /path/to/my_solver.c\n",
+        "Scaffold a new one:                            mmsim algo init --lang <c|cpp|rust> ./my_solver\n",
+    ));
+    out
+}
+
+/// The solver `spec` names: a built-in solver, served in this process, or a solver built from source and started.
 fn resolve_solver(root: &Path, sdk_root: &Path, spec: &str) -> Result<SolverLink, String> {
-    if spec.eq_ignore_ascii_case("builtin") {
-        return SolverLink::builtin_demo().map_err(|e| error_chain(&e));
+    if let Some(builtin) = mm_builtin::find(spec) {
+        return builtin.link().map_err(|e| error_chain(&e));
     }
 
     let candidates = [
@@ -1061,7 +1070,7 @@ fn resolve_solver(root: &Path, sdk_root: &Path, spec: &str) -> Result<SolverLink
         }
     }
     Err(format!(
-        "Could not locate solver '{spec}'. Pass a path to .c, .cpp, Cargo.toml, .so, or 'builtin'."
+        "Could not locate solver '{spec}'. Pass a built-in solver (`mmsim algo list`) or a path to .c, .cpp, Cargo.toml or .so."
     ))
 }
 
@@ -1229,4 +1238,40 @@ micromouse-sdk = {{ path = "{}" }}
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_algo_list_names_each_builtin_solver_under_built_in() {
+        let list = algo_list();
+        let (built_in, from_source) = list
+            .split_once("Starter templates")
+            .expect("a section of templates");
+        assert!(built_in.starts_with("Built in"), "{list}");
+        for builtin in mm_builtin::ALL {
+            assert!(
+                built_in.contains(builtin.id),
+                "{} is listed: {list}",
+                builtin.id
+            );
+            assert!(built_in.contains(builtin.name), "{list}");
+        }
+        assert!(from_source.contains("examples/c_template/template.c"));
+    }
+
+    #[test]
+    fn a_builtin_solver_runs_in_process_with_nothing_to_build() {
+        // a root with no examples and no SDK: nothing can be built from it
+        let nowhere = Path::new("/nonexistent-mmsim-root");
+        for builtin in mm_builtin::ALL {
+            let solver = resolve_solver(nowhere, nowhere, builtin.id).unwrap();
+            assert_eq!(solver.name(), builtin.name);
+        }
+        let solver = resolve_solver(nowhere, nowhere, "Reference_Rust").unwrap();
+        assert_eq!(solver.name(), mm_builtin::REFERENCE.name, "ids in any case");
+        assert!(resolve_solver(nowhere, nowhere, "no_such_solver").is_err());
+    }
 }

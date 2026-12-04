@@ -20,11 +20,12 @@ gripandgo is a micromouse simulator: rigid-body cornering physics at 1 kHz, a 3D
 | `crates/mm-core/` | `mm-core` | CAD import, maze, sensors, physics, the simulation session, the solver client (`SolverLink`), the 2D renderer |
 | `crates/mm-solver-host/` | `mm-solver-host` | Loads a C or C++ solver library and serves it; the `solver-host` subcommand of both binaries |
 | `crates/mm-launch/` | `mm-launch` | Builds a solver from source, starts its process, connects over a local socket |
+| `crates/mm-builtin/` | `mm-builtin` | The solvers built into both binaries, served in process: the reference solver and the demo |
 | `crates/mm-cli/` | `mm-cli` | `mmsim`: headless runs, renders, sweeps, maze and project tools |
 | `crates/mm-tape/` | `mm-tape` | Records a session at full rate as an eventfull run on ww_tape: `TapeProject`, `RunRecorder` |
 | `crates/mm-gui/` | `mm-gui` | `mmsim-gui`: the eframe app |
 | `examples/rust_template/` | `rust-sdk-template` | Starter for a Rust solver binary; `examples/c_template`, `cpp_template` for C and C++ |
-| `examples/reference_rust/` | `rust-reference-solver` | A Rust solver that solves the maze: flood-fill search, return, fast run |
+| `examples/reference_rust/` | `rust-reference-solver` | A Rust solver that solves the maze: flood-fill search, return, fast run; a library both binaries link, and its program |
 
 ## Commands
 

@@ -1,12 +1,16 @@
 //! The side panel with the maze, robot, solver and telemetry cards, and the playback bar.
 
-use crate::app::{MicromouseGuiApp, NamedEntry};
+use crate::app::MicromouseGuiApp;
 use crate::picker::{FilePickerModal, PickerPurpose};
-use crate::presets::default_algo_browse_dir;
+use crate::presets::{SolverEntry, default_algo_browse_dir};
 use crate::theme::{self, C, THEME};
 use crate::timeline::Playhead;
 use crate::timeline::link::Place;
-use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::text::LayoutJob;
+use eframe::egui::{
+    self, Align, Color32, CornerRadius, FontSelection, Rect, RichText, Sense, Stroke, Vec2,
+    WidgetText,
+};
 use eventfull_time::Tick;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
@@ -173,9 +177,9 @@ impl MicromouseGuiApp {
         let picked_maze = preset_combo(
             ui,
             "maze_combo",
-            &self.maze_presets,
+            self.maze_presets.iter().map(|e| e.label.as_str().into()),
             self.selected_maze_idx,
-            current_label,
+            current_label.into(),
         );
         if let Some(idx) = picked_maze
             && let Some(p) = self.maze_presets.get(idx).and_then(|e| e.path.as_deref())
@@ -250,9 +254,9 @@ impl MicromouseGuiApp {
         let picked_robot = preset_combo(
             ui,
             "robot_combo",
-            &self.robot_presets,
+            self.robot_presets.iter().map(|e| e.label.as_str().into()),
             self.selected_robot_idx,
-            cur_robot_lbl,
+            cur_robot_lbl.into(),
         );
         if let Some(idx) = picked_robot
             && let Some(p) = self.robot_presets.get(idx).and_then(|e| e.path.as_deref())
@@ -364,17 +368,17 @@ impl MicromouseGuiApp {
     }
 
     fn solver_card(&mut self, ui: &mut egui::Ui) {
-        let cur_algo_lbl = self
-            .algo_presets
-            .get(self.selected_algo_idx)
-            .map(|e| e.label.as_str())
-            .unwrap_or(&self.session.algorithm_name);
+        let style = ui.style().clone();
+        let current = self.algo_presets.get(self.selected_algo_idx).map_or_else(
+            || self.session.algorithm_name.as_str().into(),
+            |e| solver_label(&style, e),
+        );
         let picked_algo = preset_combo(
             ui,
             "algo_combo",
-            &self.algo_presets,
+            self.algo_presets.iter().map(|e| solver_label(&style, e)),
             self.selected_algo_idx,
-            cur_algo_lbl,
+            current,
         );
         if let Some(idx) = picked_algo {
             self.selected_algo_idx = idx;
@@ -650,26 +654,40 @@ impl MicromouseGuiApp {
     }
 }
 
-/// A combo box of `presets` with `selected` marked, showing `current_label`; the preset picked, if any.
+/// A combo box of the presets `labels` with `selected` marked, showing `current_label`; the preset picked, if any.
 fn preset_combo(
     ui: &mut egui::Ui,
     id: &str,
-    presets: &[NamedEntry],
+    labels: impl Iterator<Item = WidgetText>,
     selected: usize,
-    current_label: &str,
+    current_label: WidgetText,
 ) -> Option<usize> {
     let mut picked = None;
     egui::ComboBox::from_id_salt(id)
         .width(ui.available_width())
         .selected_text(current_label)
         .show_ui(ui, |ui| {
-            for (idx, item) in presets.iter().enumerate() {
-                if ui.selectable_label(selected == idx, &item.label).clicked() {
+            for (idx, label) in labels.enumerate() {
+                if ui.selectable_label(selected == idx, label).clicked() {
                     picked = Some(idx);
                 }
             }
         });
     picked
+}
+
+/// The solver's name in the solver list, a built-in solver's marked so: it starts at once, with nothing to build.
+fn solver_label(style: &egui::Style, entry: &SolverEntry) -> WidgetText {
+    if !entry.is_builtin() {
+        return entry.label.as_str().into();
+    }
+    let mut job = LayoutJob::default();
+    let (name, mark) = (RichText::new(&entry.label), RichText::new("  built-in"));
+    name.append_to(&mut job, style, FontSelection::Default, Align::Center);
+    mark.small()
+        .color(C.ink3)
+        .append_to(&mut job, style, FontSelection::Default, Align::Center);
+    job.into()
 }
 
 /// Seconds from the run's start of tick `t`.

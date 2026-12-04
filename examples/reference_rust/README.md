@@ -1,17 +1,23 @@
 # rust-reference-solver
 
-A micromouse solver that solves the maze: it searches for the goal, drives back to the start, and then makes a fast run on the shortest path it found. It is a Rust program on `micromouse-sdk`, built like `examples/rust_template`, and is meant to be read and copied.
+A micromouse solver that solves the maze: it searches for the goal, drives back to the start, and then makes a fast run on the shortest path it found. It is a library on `micromouse-sdk` and a program that serves it, built like `examples/rust_template`. It is meant to be read and copied.
 
 ## Running it
 
-Pass the crate to `mmsim` or `mmsim-gui`, which build it with cargo and start it:
+The reference solver is built into `mmsim` and `mmsim-gui`, which link this crate's library and serve the solver in their own process. It needs no build step:
 
 ```sh
 mmsim run --algo reference_rust --maze apec_classic_16x16 --render-png run.png
+```
+
+In `mmsim-gui` it is in the solver list as "Rust Reference Solver (flood fill)", marked built-in. The crate's program serves the same solver on its own, as any Rust solver ships. Pass the crate's path to build it with cargo and start it as a process:
+
+```sh
+mmsim run --algo examples/reference_rust --maze apec_classic_16x16
 mmsim-gui --algo examples/reference_rust/Cargo.toml
 ```
 
-In `mmsim-gui` it is also in the solver list as "Rust Reference Solver (flood fill)". `cargo test -p rust-reference-solver` runs it headless on the APEC Classic 16x16 maze and on a generated maze. The tests check that the search reaches the goal and that the fast run reaches it sooner than the search did.
+`cargo test -p rust-reference-solver` runs it headless on the APEC Classic 16x16 maze and on a generated maze. The tests check that the search reaches the goal and that the fast run reaches it sooner than the search did.
 
 ## How it solves the maze
 
@@ -30,6 +36,7 @@ The robot commits only to a cell whose four walls it has seen. It therefore neve
 | File | What it does |
 |---|---|
 | `src/lib.rs` | The solver: the phases, and the route it extends cell by cell |
+| `src/main.rs` | The program: serves the solver on the socket the simulator names |
 | `src/maze.rs` | The wall map, the flood fill and the shortest known path |
 | `src/sense.rs` | Walls from the rangefinders, read while the robot is square to the maze |
 | `src/drive.rs` | Drives a route: a line of straights and clothoid corners, a speed profile, and turning on the spot |

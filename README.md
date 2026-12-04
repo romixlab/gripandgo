@@ -47,6 +47,7 @@ simulation/
 │   ├── mm_api/                 # The solver contract as a wire_weaver API
 │   ├── mm-core/                # CAD, maze, raycast sensors, cornering physics, solver client & 2D renderer
 │   ├── mm-launch/              # Builds a solver and starts its process
+│   ├── mm-builtin/             # The solvers built into mmsim and mmsim-gui, served in process
 │   ├── mm-solver-host/         # Runs a C or C++ solver library in its own process
 │   ├── mm-tape/                # Records runs at full rate as eventfull projects (`--record`)
 │   ├── mm-cli/                 # `mmsim` command-line tool
@@ -141,7 +142,7 @@ The GUI records every run it plays, restarts included, as a run of an eventfull 
 `examples/` holds two kinds of solver:
 
 - **The templates** (`c_template`, `cpp_template`, `rust_template`) are starting points, not solvers. They show the contract in each language and drive the robot down corridors, but they keep no map and do not find the goal. Scaffold a copy with `mmsim algo init --lang <c|cpp|rust> ./my_solver` and write your own maze solving in it.
-- **The reference solver** (`reference_rust`) solves the maze. It maps the walls its rangefinders see and flood-fills each cell's distance to the goal. It searches its way to the centre, drives back to the start, exploring cells on the way that may lie on a shorter path, and then makes a fast run on the shortest path it knows. Run it with `mmsim run --algo reference_rust`, or pick "Rust Reference Solver (flood fill)" in `mmsim-gui`. [examples/reference_rust/README.md](examples/reference_rust/README.md) explains how it works.
+- **The reference solver** (`reference_rust`) solves the maze. It maps the walls its rangefinders see and flood-fills each cell's distance to the goal. It searches its way to the centre, drives back to the start, exploring cells on the way that may lie on a shorter path, and then makes a fast run on the shortest path it knows. It is built into `mmsim` and `mmsim-gui`, so it runs at once with nothing to build: `mmsim run --algo reference_rust`, or "Rust Reference Solver (flood fill)" in `mmsim-gui`'s solver list. [examples/reference_rust/README.md](examples/reference_rust/README.md) explains how it works.
 
 Micromouse contestants are expected to write their own solvers. If you keep private solvers in a sibling `../algorithms/` folder next to this repo, `mmsim-gui` discovers them automatically.
 

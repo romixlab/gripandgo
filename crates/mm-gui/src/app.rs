@@ -1,7 +1,9 @@
 //! The app's state: the maze, robot and solver chosen, the session running and how it plays.
 
 use crate::picker::FilePickerModal;
-use crate::presets::{discover_algos, discover_mazes, discover_robots};
+use crate::presets::{
+    SolverEntry, SolverSource, discover_algos, discover_mazes, discover_robots, select_solver,
+};
 use crate::recording::Recording;
 use crate::session::{Settled, Setup, Started, Starter, error_chain};
 use crate::shown::ShownRun;
@@ -39,7 +41,7 @@ pub(crate) struct MicromouseGuiApp {
     pub(crate) cad: CadModel,
     pub(crate) kinetic_grip_ratio: f32,
 
-    pub(crate) algo_presets: Vec<NamedEntry>,
+    pub(crate) algo_presets: Vec<SolverEntry>,
     pub(crate) selected_algo_idx: usize,
 
     pub(crate) sensor_hz: f32,
@@ -140,18 +142,8 @@ impl MicromouseGuiApp {
                     }
                 }
                 "--algo" => {
-                    let Some(path) = rest.next() else { continue };
-                    let p = PathBuf::from(path);
-                    selected_algo_idx = algo_presets.len();
-                    let label = p
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("Custom Solver")
-                        .to_owned();
-                    algo_presets.push(NamedEntry {
-                        label,
-                        path: Some(p),
-                    });
+                    let Some(spec) = rest.next() else { continue };
+                    selected_algo_idx = select_solver(&mut algo_presets, spec);
                 }
                 _ => {}
             }
@@ -161,7 +153,7 @@ impl MicromouseGuiApp {
             (robot.mu_kinetic.get() / robot.mu_static.get().max(0.1)).clamp(0.50, 0.90);
         let sensor_hz = 50.0f32;
         let (shown, _) = Setup {
-            solver: None,
+            solver: SolverSource::Builtin(&mm_builtin::DEMO),
             sdk_dir: sdk_dir.clone(),
             maze: maze.clone(),
             robot: robot.clone(),
@@ -212,7 +204,9 @@ impl MicromouseGuiApp {
             solver: self
                 .algo_presets
                 .get(self.selected_algo_idx)
-                .and_then(|e| e.path.clone()),
+                .map_or(SolverSource::Builtin(&mm_builtin::DEMO), |e| {
+                    e.source.clone()
+                }),
             sdk_dir: self.sdk_dir.clone(),
             maze: self.maze.clone(),
             robot: self.robot.clone(),
@@ -222,10 +216,10 @@ impl MicromouseGuiApp {
     }
 
     /// Starts a new run of the chosen solver, playing when `auto_play`. A solver from a file is built and started on a
-    /// worker, and its run installed once it is there; the built-in demo starts at once.
+    /// worker, and its run installed once it is there; a built-in solver starts at once.
     pub(crate) fn rebuild_simulation(&mut self, auto_play: bool) {
         let setup = self.setup();
-        if setup.solver.is_none() {
+        if let SolverSource::Builtin(_) = setup.solver {
             self.starter.cancel();
             self.install(setup.start(), auto_play);
             return;

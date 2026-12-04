@@ -1,5 +1,6 @@
 //! Starting a session with the chosen solver, and the built-in demo when it fails; the newest start waited for.
 
+use crate::presets::SolverSource;
 use mm_core::cad::CadModel;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
@@ -14,8 +15,8 @@ pub(crate) type Started = (SimulationSession, Option<String>);
 
 /// What a session starts with; it moves to the worker that starts it.
 pub(crate) struct Setup {
-    /// The solver's source or library; none for the built-in demo.
-    pub(crate) solver: Option<PathBuf>,
+    /// The solver: built in, or a source or library to build and start.
+    pub(crate) solver: SolverSource,
     /// The SDK directory with the C headers.
     pub(crate) sdk_dir: PathBuf,
     pub(crate) maze: Maze,
@@ -25,8 +26,8 @@ pub(crate) struct Setup {
 }
 
 impl Setup {
-    /// A session with the chosen solver, built and started first, or with the built-in demo and the reason when that
-    /// solver fails.
+    /// A session with the chosen solver, served in this process or built and started first, or with the built-in demo
+    /// and the reason when that solver fails.
     pub(crate) fn start(&self) -> Started {
         let session = |solver: SolverLink| {
             SimulationSession::new(
@@ -37,25 +38,25 @@ impl Setup {
                 solver,
             )
         };
-        let err = match &self.solver {
-            None => None,
-            Some(path) => {
-                let started = Host::this_program()
-                    .map_err(|e| format!("cannot find this executable to host the solver: {e}"))
-                    .and_then(|host| {
-                        launch(path, &self.sdk_dir, &host).map_err(|e| error_chain(&e))
-                    })
-                    .and_then(|solver| session(solver).map_err(|e| error_chain(&e)));
-                match started {
-                    Ok(session) => return (session, None),
-                    Err(e) => Some(format!("{e} (running the built-in demo instead)")),
-                }
-            }
+        let started = match &self.solver {
+            SolverSource::Builtin(builtin) => builtin
+                .link()
+                .and_then(session)
+                .map_err(|e| error_chain(&e)),
+            SolverSource::File(path) => Host::this_program()
+                .map_err(|e| format!("cannot find this executable to host the solver: {e}"))
+                .and_then(|host| launch(path, &self.sdk_dir, &host).map_err(|e| error_chain(&e)))
+                .and_then(|solver| session(solver).map_err(|e| error_chain(&e))),
         };
-        let demo = SolverLink::builtin_demo()
+        let err = match started {
+            Ok(session) => return (session, None),
+            Err(e) => format!("{e} (running the built-in demo instead)"),
+        };
+        let demo = mm_builtin::DEMO
+            .link()
             .and_then(session)
             .expect("the built-in demo runs in this process on any maze the loader accepts");
-        (demo, err)
+        (demo, Some(err))
     }
 }
 

@@ -91,26 +91,29 @@ The simulator computes in floats and converts at the edge of the contract. It ro
 
 `mmsim` and `mmsim-gui` take a solver as a path and start it in a process of its own. A crash or a hang in the solver then ends that process and leaves the simulator running. The simulator and the solver process talk over a local socket, a Unix domain socket in the user's runtime directory.
 
+Two solvers are built into the simulator and need no path: the reference solver and the demo. They run inside the simulator's process, ready at once, with nothing to build.
+
 | Solver | What the simulator does |
 |---|---|
 | `.c` | Compiles it with `gcc -std=c11` into a shared library, then runs it in the solver host. |
 | `.cpp`, `.cc`, `.cxx` | Compiles it with `g++ -std=c++20`, then runs it in the solver host. |
 | `.so` | Runs the library in the solver host. |
 | `Cargo.toml`, or a Rust crate's directory | Builds the crate with `cargo build --release` and runs its binary. |
-| `builtin`, or the built-in entry in `mmsim-gui` | Runs the built-in demo solver inside the simulator, with no process. |
+| `reference_rust`, or "Rust Reference Solver (flood fill)" in `mmsim-gui` | Runs the built-in reference solver inside the simulator, with no process. |
+| `builtin`, or "Built-in Demo (Corridor Cruiser)" in `mmsim-gui` | Runs the built-in demo solver inside the simulator, with no process. |
 
 ```mermaid
 flowchart LR
     sim["mmsim or mmsim-gui"] -- local socket --> host["solver host process<br/>loads my_solver.so"]
     sim -- local socket --> rust["Rust solver binary<br/>micromouse_sdk::run"]
-    sim -- in process --> demo["built-in demo solver"]
+    sim -- in process --> builtin["built-in solvers<br/>reference solver, demo"]
 ```
 
 The *solver host* is a mode of the simulator's own executable, `mmsim solver-host LIBRARY --socket PATH`. It loads a C or C++ shared library and serves it over the contract. It is the only code in the project that calls into a C library, and so the only code with `unsafe` blocks.
 
 The solver process gets a pipe on its standard input and ends when that pipe closes. The simulator closes the pipe, stops the process and removes the socket when the run ends, also when it ends with an error.
 
-The `mm-launch` crate builds and starts solvers, and `mm-core`'s `SolverLink` is the simulator's connection to one. A test can serve a solver inside the test process with `SolverLink::in_process`, over wire_weaver's in-process transport.
+The `mm-launch` crate builds and starts solvers, and `mm-core`'s `SolverLink` is the simulator's connection to one. `SolverLink::in_process` serves a solver inside the simulator's process, over wire_weaver's in-process transport. A built-in solver runs this way, and so does a solver in a test. The calls cross the same API as on a socket. A solver therefore gives the same run in process as in a program of its own.
 
 ## Writing a solver in C
 

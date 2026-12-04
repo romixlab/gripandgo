@@ -21,6 +21,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `examples/reference_rust`: a flood-fill reference solver that searches, returns and makes a fast run (SDK-5).
 - `mmsim-gui`'s maze view draws from the tape: the cursor shows any tick and stays where put (GUI-3).
 - The tape holds the CAD model and slipping and wall-contact flags at every physics step (SIM-5).
+- `mmsim run --algo reference_rust` runs the reference solver built in, in process, with no build step (SDK-6).
+- `mmsim-gui` lists the reference solver and the demo as built-in solvers that start at once (SDK-6).
 
 ### Changed
 

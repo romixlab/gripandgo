@@ -1,0 +1,17 @@
+[package]
+name = "mm-builtin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+description = "The micromouse solvers built into mmsim and mmsim-gui, served in process over the solver contract"
+
+[dependencies]
+mm-core.workspace = true
+rust-reference-solver.workspace = true
+
+[lints]
+workspace = true

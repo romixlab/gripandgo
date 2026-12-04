@@ -68,7 +68,13 @@ fn main() -> Result<(), MainError> {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("mmsim-gui — Micromouse Physics & Maze-Solving Desktop Simulator");
         println!(
-            "Usage: mmsim-gui [--maze <file>] [--algo <file>] [--cad <file>] [--record <file.wwt>] [--paused]"
+            "Usage: mmsim-gui [--maze <file>] [--algo <file|id>] [--cad <file>] [--record <file.wwt>] [--paused]"
+        );
+        println!();
+        let builtins: Vec<&str> = mm_builtin::ALL.iter().map(|b| b.id).collect();
+        println!(
+            "--algo takes a solver to build from source, or a built-in solver: {}.",
+            builtins.join(", ")
         );
         println!();
         println!(

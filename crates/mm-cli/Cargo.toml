@@ -17,6 +17,7 @@ path = "src/main.rs"
 clap.workspace = true
 serde_json.workspace = true
 mm-core.workspace = true
+mm-builtin.workspace = true
 mm-launch.workspace = true
 mm-solver-host.workspace = true
 mm-tape.workspace = true

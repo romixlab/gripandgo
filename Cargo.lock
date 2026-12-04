@@ -1934,10 +1934,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mm-builtin"
+version = "0.1.0"
+dependencies = [
+ "mm-core",
+ "rust-reference-solver",
+]
+
+[[package]]
 name = "mm-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "mm-builtin",
  "mm-core",
  "mm-launch",
  "mm-solver-host",
@@ -1974,6 +1983,7 @@ dependencies = [
  "eventfull_time",
  "eventfull_timeline",
  "eventfull_view",
+ "mm-builtin",
  "mm-core",
  "mm-launch",
  "mm-solver-host",

@@ -1,7 +1,7 @@
 //! The built-in file picker: load or save a maze, load a CAD model or robot profile, load a solver.
 
 use crate::app::{MicromouseGuiApp, NamedEntry};
-use crate::presets::discover_mazes;
+use crate::presets::{SolverEntry, discover_mazes};
 use crate::theme::C;
 use eframe::egui::{self, RichText};
 use mm_core::cad::{CadModel, CadUnits};
@@ -199,10 +199,7 @@ impl MicromouseGuiApp {
                     .and_then(|s| s.to_str())
                     .unwrap_or("Custom Solver")
                     .to_owned();
-                self.algo_presets.push(NamedEntry {
-                    label: lbl,
-                    path: Some(path),
-                });
+                self.algo_presets.push(SolverEntry::file(lbl, path));
                 self.selected_algo_idx = self.algo_presets.len() - 1;
                 self.banner_message = None;
                 self.rebuild_simulation(false);

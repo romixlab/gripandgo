@@ -12,7 +12,8 @@
 //!
 //! The robot commits only to a cell whose walls it has all seen, so it never drives into a wall it has yet to find.
 //! `sense.rs` reads the walls from the rangefinders, and `drive.rs` drives the route. `main.rs` serves the solver to
-//! the simulator; a test serves it inside the test's own process (`tests/solves_mazes.rs`).
+//! the simulator as a program of its own. `mmsim` and `mmsim-gui` link this library and serve the solver inside their
+//! own process (`mm-builtin`), as the tests do (`tests/solves_mazes.rs`).
 
 mod drive;
 mod geometry;
@@ -27,6 +28,9 @@ use micromouse_sdk::MicromouseSolver;
 use micromouse_sdk::mm_api::{
     Cell, Command, ConfigOwned, Period, Phase, ReplyOwned, SensorFrame, SolverFault,
 };
+
+/// The solver's name, as it reports it.
+pub const NAME: &str = "Rust Reference Solver (flood fill)";
 
 /// The route holds at most this many cells ahead of the robot's: enough to drive on without slowing, few enough to
 /// take each decision with what the robot has just seen.
@@ -62,7 +66,7 @@ struct Run {
 
 impl MicromouseSolver for Solver {
     fn name(&self) -> &'static str {
-        "Rust Reference Solver (flood fill)"
+        NAME
     }
 
     fn init(&mut self, config: &ConfigOwned) -> Result<(), SolverFault> {

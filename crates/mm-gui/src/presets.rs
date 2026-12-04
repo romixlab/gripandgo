@@ -1,6 +1,7 @@
 //! The mazes, robots and solvers found under the simulation root.
 
 use crate::app::NamedEntry;
+use mm_builtin::Builtin;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
 use std::fs;
@@ -89,7 +90,56 @@ fn find_solver_entry(dir: &Path) -> Option<PathBuf> {
     })
 }
 
-pub(crate) fn discover_algos(root: &Path) -> Vec<NamedEntry> {
+/// Where a solver comes from.
+#[derive(Clone, Debug)]
+pub(crate) enum SolverSource {
+    /// Built into the app: served in this process, ready at once.
+    Builtin(&'static Builtin),
+    /// A source file, crate or library: built and started in a process of its own.
+    File(PathBuf),
+}
+
+/// A solver in the solver list.
+#[derive(Clone, Debug)]
+pub(crate) struct SolverEntry {
+    pub(crate) label: String,
+    pub(crate) source: SolverSource,
+}
+
+impl SolverEntry {
+    /// The entry of a built-in solver, under its own name.
+    fn builtin(builtin: &'static Builtin) -> Self {
+        Self {
+            label: builtin.name.to_owned(),
+            source: SolverSource::Builtin(builtin),
+        }
+    }
+
+    /// The entry of the solver at `path`, built from source when it runs.
+    pub(crate) fn file(label: String, path: PathBuf) -> Self {
+        Self {
+            label,
+            source: SolverSource::File(path),
+        }
+    }
+
+    /// The solver's source or library, unless it is built in.
+    #[cfg(test)]
+    pub(crate) fn path(&self) -> Option<&Path> {
+        match &self.source {
+            SolverSource::Builtin(_) => None,
+            SolverSource::File(path) => Some(path),
+        }
+    }
+
+    /// Whether the solver is built in.
+    pub(crate) fn is_builtin(&self) -> bool {
+        matches!(self.source, SolverSource::Builtin(_))
+    }
+}
+
+/// The solvers to choose from: the private ones beside the simulator, the built-in ones, then the starter templates.
+pub(crate) fn discover_algos(root: &Path) -> Vec<SolverEntry> {
     let mut out = Vec::new();
 
     // 1. Auto-discover your private solvers in a sibling `../algorithms/` folder (if present)
@@ -114,17 +164,16 @@ pub(crate) fn discover_algos(root: &Path) -> Vec<NamedEntry> {
                     .expect("only directories with a file name pass the filter")
                     .to_string_lossy()
                     .into_owned();
-                out.push(NamedEntry {
-                    label: format!("{dir_name} (private)"),
-                    path: Some(entry),
-                });
+                out.push(SolverEntry::file(format!("{dir_name} (private)"), entry));
             }
         }
     }
 
-    // 2. The examples bundled with the simulator: the starter templates, which do not solve the maze, and the
-    //    reference solver, which does
-    let examples = [
+    // 2. The solvers built into the app, ready at once: the reference solver, which solves the maze, and the demo
+    out.extend(mm_builtin::ALL.into_iter().map(SolverEntry::builtin));
+
+    // 3. The starter templates bundled with the simulator, built from source; they do not solve the maze
+    let templates = [
         (
             "C11 SDK Template",
             root.join("examples/c_template/template.c"),
@@ -137,24 +186,30 @@ pub(crate) fn discover_algos(root: &Path) -> Vec<NamedEntry> {
             "Rust SDK Template",
             root.join("examples/rust_template/Cargo.toml"),
         ),
-        (
-            "Rust Reference Solver (flood fill)",
-            root.join("examples/reference_rust/Cargo.toml"),
-        ),
     ];
-    for (lbl, p) in examples {
+    for (lbl, p) in templates {
         if p.exists() {
-            out.push(NamedEntry {
-                label: lbl.to_owned(),
-                path: Some(p),
-            });
+            out.push(SolverEntry::file(lbl.to_owned(), p));
         }
     }
-
-    // 3. Always-available zero-file fallback
-    out.push(NamedEntry {
-        label: "Built-in Demo (no mapping)".to_owned(),
-        path: None,
-    });
     out
+}
+
+/// Selects the solver `spec` names, a built-in solver's id or a path, adding an entry for a path not listed; its index.
+pub(crate) fn select_solver(entries: &mut Vec<SolverEntry>, spec: &str) -> usize {
+    if let Some(builtin) = mm_builtin::find(spec)
+        && let Some(idx) = entries
+            .iter()
+            .position(|e| matches!(e.source, SolverSource::Builtin(b) if b.id == builtin.id))
+    {
+        return idx;
+    }
+    let path = PathBuf::from(spec);
+    let label = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Custom Solver")
+        .to_owned();
+    entries.push(SolverEntry::file(label, path));
+    entries.len() - 1
 }

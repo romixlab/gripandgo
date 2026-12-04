@@ -112,10 +112,28 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     rangefinders and flood-fills distances to the goal. It searches to the goal, returns to the start through
     unseen cells where that looks as short, then makes a fast run on the shortest known path: clothoid corners, a
     braking profile, up to 3 m/s on straights.
-  - `mmsim run --algo reference_rust`; `mmsim algo list` and the `mmsim-gui` solver list name it.
-  - Where: `examples/reference_rust/`, `crates/mm-gui/src/presets.rs`, `crates/mm-cli/src/main.rs`.
+  - A library and a program over it. `mmsim` and `mmsim-gui` link the library as a built-in solver (SDK-6). The
+    program shows how a solver ships on its own: `mmsim run --algo examples/reference_rust` builds and starts it.
+  - Where: `examples/reference_rust/`.
   - Tested: `it_solves_the_apec_classic_maze`, `it_solves_a_random_maze` (search reaches the goal, the fast run
     is faster than the first arrival); all four bundled mazes with all three robots and 15 generated mazes by hand.
+- ✅ **SDK-6 builtin-solvers**
+  - The reference solver and the demo are built into `mmsim` and `mmsim-gui`: ready at once, with no build step.
+    `micromouse-sdk`'s in-process server serves each in the simulator's process. The simulator calls it over the
+    contract, as it calls a solver in a process of its own.
+  - `mmsim run --algo reference_rust` and `--algo builtin` run them; `mmsim algo list` lists them under "Built in".
+    Solvers of the user's and the C, C++ and Rust templates are built from source and started as before.
+  - `mmsim-gui` lists both in its solver list, marked built-in, after the private solvers and before the templates.
+    A built-in solver's run starts at once, with no "Building and starting" step; with no private solvers the
+    reference solver is the one selected at start. `mmsim-gui --algo reference_rust` selects it too.
+  - Where: `crates/mm-builtin/` (the registry), `crates/mm-cli/src/main.rs` (`resolve_solver`, `algo_list`),
+    `crates/mm-gui/src/presets.rs` (`SolverEntry`, `discover_algos`), `session.rs` (`Setup::start`),
+    `panels.rs` (`solver_label`).
+  - Tested: `every_builtin_serves_under_its_own_name_and_drives`,
+    `a_builtin_solver_runs_in_process_with_nothing_to_build`, `the_algo_list_names_each_builtin_solver_under_built_in`,
+    `the_builtin_solvers_are_listed_and_start_at_once`,
+    `the_solver_list_offers_the_builtins_and_builds_only_the_templates`; a `--screenshot-after-sec` run of the
+    reference solver.
 
 ## Desktop app (`GUI`)
 
@@ -133,6 +151,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - ✅ **GUI-5 solver-launch-blocks-ui**
   - `mmsim-gui` builds and starts the selected solver (gcc, g++ or cargo) on a worker thread when a run starts. The
     window keeps drawing and shows the solver being built, then installs its session; a failure shows in the banner.
+    A built-in solver (SDK-6) has nothing to build and starts on the UI thread at once.
   - Only the newest start is installed: a start requested while one runs supersedes it, and the stale session ends
     on its worker. The run begins on the tape when its session is installed.
   - Where: `crates/mm-gui/src/session.rs` (`Setup`, `Starter`), `worker.rs`, `app.rs` (`rebuild_simulation`,
