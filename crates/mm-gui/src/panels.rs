@@ -24,6 +24,19 @@ const SPEED_PRESETS: [(f32, &str); 6] = [
     (10.0, "10x"),
 ];
 
+/// The sensor rate slider's hint.
+const SENSOR_RATE_HINT: &str =
+    "The solver's tick rate. The solver takes it when a run starts, so a new rate restarts the run.";
+
+/// What the robot's sliders changed.
+#[derive(Default)]
+struct SliderChanges {
+    /// The weight or the grip, which the run takes as it goes.
+    robot: bool,
+    /// The sensor rate set, which takes a new run.
+    sensor_hz: Option<f32>,
+}
+
 impl MicromouseGuiApp {
     pub(crate) fn render_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = &ui.ctx().clone();
@@ -283,21 +296,20 @@ impl MicromouseGuiApp {
         }
 
         ui.add_space(8.0);
-        if self.robot_sliders(ui) {
-            // Apply live to active session AND offer instant restart if run already started
+        let changed = self.robot_sliders(ui);
+        if changed.robot {
             self.session.robot = self.robot.clone();
-            self.session.settings.sensor_hz = self.sensor_hz;
-            if self.session.sim_time_s < 0.05 {
-                self.rebuild_simulation(self.playing);
-            }
+        }
+        if let Some(sensor_hz) = changed.sensor_hz {
+            self.set_sensor_hz(sensor_hz);
         }
     }
 
-    /// The weight, grip and sensor rate sliders; true when one changed.
-    fn robot_sliders(&mut self, ui: &mut egui::Ui) -> bool {
+    /// The weight, grip and sensor rate sliders, and what changed.
+    fn robot_sliders(&mut self, ui: &mut egui::Ui) -> SliderChanges {
         let mut mass_g = self.robot.mass.get() * 1000.0;
         let mut mu_static = self.robot.mu_static.get();
-        let mut physics_changed = false;
+        let mut changed = SliderChanges::default();
 
         ui.spacing_mut().slider_width = 112.0;
         egui::Grid::new("robot_physics_sliders")
@@ -314,7 +326,7 @@ impl MicromouseGuiApp {
                     .changed()
                 {
                     self.robot.mass = of_number(mass_g / 1000.0);
-                    physics_changed = true;
+                    changed.robot = true;
                 }
                 ui.end_row();
 
@@ -330,24 +342,25 @@ impl MicromouseGuiApp {
                     self.robot.mu_static = of_number(mu_static);
                     self.robot.mu_kinetic =
                         of_number((mu_static * self.kinetic_grip_ratio).max(0.05));
-                    physics_changed = true;
+                    changed.robot = true;
                 }
                 ui.end_row();
 
-                ui.label("Sensors");
-                if ui
+                ui.label("Sensors").on_hover_text(SENSOR_RATE_HINT);
+                let rate = ui
                     .add(
                         egui::Slider::new(&mut self.sensor_hz, 20.0..=200.0)
                             .suffix(" Hz")
                             .fixed_decimals(0),
                     )
-                    .changed()
-                {
-                    physics_changed = true;
+                    .on_hover_text(SENSOR_RATE_HINT);
+                // a drag restarts the run once, where it ends
+                if rate.drag_stopped() || (rate.changed() && !rate.dragged()) {
+                    changed.sensor_hz = Some(self.sensor_hz);
                 }
                 ui.end_row();
             });
-        physics_changed
+        changed
     }
 
     fn solver_card(&mut self, ui: &mut egui::Ui) {

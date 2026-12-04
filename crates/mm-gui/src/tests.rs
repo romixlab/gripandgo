@@ -186,6 +186,37 @@ fn every_run_the_app_plays_is_a_run_of_its_tape() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn a_new_sensor_rate_restarts_the_run_and_the_tape_takes_it() {
+    let dir = std::env::temp_dir().join(format!("mm_gui_sensor_rate_{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("runs.wwt");
+    let recording = Recording::at(&path).unwrap();
+    let mut app =
+        MicromouseGuiApp::new_in(PathBuf::from(env!("CARGO_MANIFEST_DIR")), &[], recording);
+    let playing = app.playing;
+    app.advance(1.0);
+    app.set_sensor_hz(100.0);
+    assert_eq!(app.session.settings.sensor_hz.to_bits(), 100.0f32.to_bits());
+    assert_eq!(app.session.sim_time_s.to_bits(), 0.0f32.to_bits(), "a new run");
+    assert_eq!(app.playing, playing, "playing or paused as before");
+    app.advance(1.0);
+    assert_eq!(app.banner_message, None, "the tape takes the run at 100 Hz");
+    drop(app);
+
+    let options = eventfull_store::StoreOptions::deterministic();
+    let follow = eventfull_store::Follow::OnRefresh;
+    let store = eventfull_store::Store::open_read(&path, options, follow).unwrap();
+    assert_eq!(
+        store.snapshot().unwrap().closed.len(),
+        2,
+        "the run at 50 Hz and the one at 100 Hz"
+    );
+    drop(store);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Frames the headless app runs, a few milliseconds apart, for the timeline's worker to lay out its lanes.
 const SETTLE_FRAMES_MAX: u32 = 60;
 const SETTLE_PAUSE: std::time::Duration = std::time::Duration::from_millis(10);

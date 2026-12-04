@@ -230,6 +230,13 @@ impl MicromouseGuiApp {
         self.playing = auto_play;
     }
 
+    /// Restarts the run at `sensor_hz`, playing or paused as it was. The solver takes its step period once, when the
+    /// run starts, so a new rate takes a new run.
+    pub(crate) fn set_sensor_hz(&mut self, sensor_hz: f32) {
+        self.sensor_hz = sensor_hz;
+        self.rebuild_simulation(self.playing);
+    }
+
     /// Runs the session on by `duration_s`, recorded; a solver that fails stops playback and shows why. The run's
     /// tape ends with the session, and holds every step taken so far.
     pub(crate) fn advance(&mut self, duration_s: f32) {

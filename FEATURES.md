@@ -105,10 +105,12 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - `mmsim-gui` builds and starts the selected solver when a run starts.
   - Bug: the build (gcc, g++ or cargo) and the process start run on the UI thread, so the window freezes until they
     finish (`crates/mm-gui/src/session.rs` `start_session`).
-- 🐛 **GUI-6 sensor-rate-stops-recording**
-  - The sensor rate slider changes the rate of the run being played.
-  - Bug: a rate changed in the middle of a run puts the solver ticks off the tape's grid, so the recording stops with
-    a banner (`crates/mm-gui/src/recording.rs`).
+- ✅ **GUI-6 sensor-rate-stops-recording**
+  - The sensor rate slider restarts the run at the new rate, playing or paused as before, when the slider is let go.
+    The solver takes its step period once, at `init`, so a new rate takes a new run, and a new run on the tape.
+  - Weight and grip apply to the run being played.
+  - Where: `crates/mm-gui/src/app.rs` (`set_sensor_hz`), `panels.rs` (`robot_sliders`).
+  - Tested: `a_new_sensor_rate_restarts_the_run_and_the_tape_takes_it`.
 - ✅ **GUI-3 eventfull-timeline**
   - eventfull's timeline beside the maze view, its cursor and selection linked to the trail.
   - The app records every run it plays into one live eventfull project through `mm-tape`, each restart a run of its

@@ -36,6 +36,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - A C status line cut at 63 bytes keeps whole UTF-8 characters (SDK-3).
 - Loading a solver no longer leaves library copies in the temp directory (SDK-4).
 - `mmsim-gui --algo PATH` starts with that solver instead of the built-in demo (GUI-4).
+- A new sensor rate in `mmsim-gui` restarts the run at that rate instead of stopping the recording (GUI-6).
 
 ## [0.1.0] - 2026-12-03
 
