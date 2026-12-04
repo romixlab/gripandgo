@@ -88,7 +88,7 @@ impl MicromouseSolver for Solver {
             map,
             phase: Phase::Exploring,
             route: Route::at(config.start),
-            driving: SEARCH,
+            driving: SEARCH.within_grip(&geometry),
             cell: config.start,
         });
         Ok(())
@@ -202,7 +202,7 @@ impl Run {
             .known_path(self.start, pose.nearest_dir().0, &self.goals)
             .ok_or(SolverFault::Unsupported)?;
         self.route = Route::through(path).ok_or(SolverFault::Unsupported)?;
-        self.driving = FAST;
+        self.driving = FAST.within_grip(&self.geometry);
         self.phase = Phase::SpeedRun;
         Ok(())
     }

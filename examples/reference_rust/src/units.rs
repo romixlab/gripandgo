@@ -4,12 +4,12 @@
 //! microradians. The solver's geometry works in metres, m/s and radians as `f32`, whose names end in their unit. The
 //! conversions here are `exact_units`' own, with the rounding the simulator uses at its edge.
 
-use micromouse_sdk::mm_api::ww_si::prefix::{Micro, One};
+use micromouse_sdk::mm_api::ww_si::prefix::{Micro, Milli, One};
 use micromouse_sdk::mm_api::ww_si::{
     Fixed, FixedScale, QuantitySpec, Rounding, Storage, Unit, units,
 };
 use micromouse_sdk::mm_api::{
-    Acceleration, Angle, Length, Period, Position, SolverFault, Speed, YawRate,
+    Acceleration, Angle, Friction, Length, Period, Position, SolverFault, Speed, YawRate,
 };
 
 /// How a float becomes a whole number of steps: to the nearest, a tie to the even step, as the simulator rounds.
@@ -42,6 +42,11 @@ pub(crate) fn radians(angle: Angle) -> f32 {
     real(angle)
 }
 
+/// A contract ratio, such as a friction coefficient, as a number.
+pub(crate) fn ratio(value: Friction) -> f32 {
+    real(value)
+}
+
 /// A contract speed in m/s.
 pub(crate) fn mps(speed: Speed) -> f32 {
     real(speed)
@@ -61,6 +66,18 @@ pub(crate) fn speed(mps: f32) -> Result<Speed, SolverFault> {
     Fixed::<units::Speed, One, f32>::try_new(mps)
         .ok()
         .and_then(|v| v.to_rounded::<Micro, i32>(ROUNDING))
+        .ok_or(SolverFault::BadAnswer)
+}
+
+/// An acceleration in m/s² as the contract's millimetres per second squared.
+///
+/// # Errors
+///
+/// [`SolverFault::BadAnswer`] for an acceleration that is no number or past the contract's ±2 147 km/s².
+pub(crate) fn acceleration(mps2: f32) -> Result<Acceleration, SolverFault> {
+    Fixed::<units::Acceleration, One, f32>::try_new(mps2)
+        .ok()
+        .and_then(|v| v.to_rounded::<Milli, i32>(ROUNDING))
         .ok_or(SolverFault::BadAnswer)
 }
 

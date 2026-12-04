@@ -107,12 +107,7 @@ fn record_ray(
 mod tests {
     use super::*;
 
-    const GEOMETRY: Geometry = Geometry {
-        cell_m: 0.18,
-        wall_m: 0.012,
-        nose_m: 0.047,
-        side_m: 0.037,
-    };
+    const GEOMETRY: Geometry = Geometry::CLASSIC;
 
     #[test]
     fn a_front_ray_down_a_corridor_opens_the_walls_before_the_one_it_hits() {

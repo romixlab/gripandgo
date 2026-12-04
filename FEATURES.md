@@ -139,6 +139,11 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     rangefinders and flood-fills distances to the goal. It searches to the goal, returns to the start through
     unseen cells where that looks as short, then makes a fast run on the shortest known path: clothoid corners, a
     braking profile, up to 3 m/s on straights.
+  - Corners and acceleration come from the robot the contract describes, with a margin. A corner uses 70 % of the
+    yaw acceleration the wheels give, `2 * accel / track`, and 60 % of the tyres' static grip sideways. The robot
+    speeds up and brakes with at most 80 % of that grip. The motors' own bound is not in the contract.
+  - With the classic mouse: APEC 10.11 s to the goal, a 6.45 s fast run, over at 38.6 s; seed 2026 17.89 s,
+    9.96 s, 61.7 s. No wall hits, as before; the heavy prototype no longer slips or hits.
   - A library and a program over it. `mmsim` and `mmsim-gui` link the library as a built-in solver (SDK-6). The
     program shows how a solver ships on its own: `mmsim run --algo examples/reference_rust` builds and starts it.
   - Where: `examples/reference_rust/`.

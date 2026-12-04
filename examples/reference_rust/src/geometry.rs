@@ -1,9 +1,12 @@
 //! Where things are: the maze's cells in metres, and the robot's pose in the maze.
 
 use crate::maze::Dir;
-use crate::units::{metres, position_m, radians};
+use crate::units::{metres, position_m, radians, ratio};
 use micromouse_sdk::mm_api::{Cell, ConfigOwned, SensorFrame};
 use std::f32::consts::{PI, TAU};
+
+/// Standard gravity, in m/s².
+const GRAVITY_MPS2: f32 = 9.806_65;
 
 /// The measures of the maze and the robot that driving and sensing need, in metres.
 #[derive(Debug, Clone, Copy)]
@@ -16,9 +19,24 @@ pub(crate) struct Geometry {
     pub(crate) nose_m: f32,
     /// From the robot's centre to its side, where the side rangefinders sit.
     pub(crate) side_m: f32,
+    /// Between the wheels' contact patches.
+    pub(crate) track_m: f32,
+    /// The most acceleration the tyres' static grip gives, in m/s²: the friction coefficient times gravity.
+    pub(crate) grip_mps2: f32,
 }
 
 impl Geometry {
+    /// The classic mouse in a classic maze, for tests.
+    #[cfg(test)]
+    pub(crate) const CLASSIC: Self = Self {
+        cell_m: 0.18,
+        wall_m: 0.012,
+        nose_m: 0.047,
+        side_m: 0.037,
+        track_m: 0.0636,
+        grip_mps2: 0.85 * GRAVITY_MPS2,
+    };
+
     /// The measures in `config`.
     pub(crate) fn of(config: &ConfigOwned) -> Self {
         Self {
@@ -26,6 +44,8 @@ impl Geometry {
             wall_m: metres(config.wall_thickness),
             nose_m: 0.5 * metres(config.robot.length),
             side_m: 0.5 * metres(config.robot.width),
+            track_m: metres(config.robot.wheel_track),
+            grip_mps2: ratio(config.robot.mu_static) * GRAVITY_MPS2,
         }
     }
 

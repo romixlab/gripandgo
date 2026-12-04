@@ -14,7 +14,7 @@
 
 use crate::geometry::{Geometry, Pose, wrap};
 use crate::maze::Dir;
-use crate::units::{mps, mps2, seconds, speed, yaw_rate};
+use crate::units::{acceleration, mps, mps2, seconds, speed, yaw_rate};
 use micromouse_sdk::mm_api::{Acceleration, Cell, Command, Period, SolverFault, Speed};
 use std::collections::VecDeque;
 use std::f32::consts::{PI, TAU};
@@ -24,10 +24,25 @@ use std::f32::consts::{PI, TAU};
 pub(crate) struct Driving {
     /// The top speed, on a straight.
     pub(crate) cruise: Speed,
-    /// The speed through a corner, lowered where a corner at this speed would not fit in one cell.
+    /// The fastest through a corner, lowered where the robot's grip or its yaw acceleration allows less.
     pub(crate) corner: Speed,
     /// The hardest the robot speeds up or slows down.
     pub(crate) accel: Acceleration,
+}
+
+impl Driving {
+    /// This driving with its acceleration lowered to [`GRIP_SHARE_AHEAD`] of what the tyres' grip gives.
+    pub(crate) fn within_grip(self, geometry: &Geometry) -> Self {
+        let grip_mps2 = GRIP_SHARE_AHEAD * geometry.grip_mps2;
+        if mps2(self.accel) <= grip_mps2 {
+            return self;
+        }
+        Self {
+            accel: acceleration(grip_mps2)
+                .expect("a grip below the acceleration of a contract value fits the contract"),
+            ..self
+        }
+    }
 }
 
 /// Driving while searching. The robot decides where to go from a cell once it has seen the cell's side walls, which
@@ -38,16 +53,21 @@ pub(crate) const SEARCH: Driving = Driving {
     accel: Acceleration::bounded(3_000),
 };
 
-/// Driving the fast run on a route known to be open: fast on the straights, and corners as fast as fits in a cell.
+/// Driving the fast run on a route known to be open: fast on the straights, and corners as fast as the robot's grip
+/// and yaw acceleration allow in a cell.
 pub(crate) const FAST: Driving = Driving {
     cruise: Speed::bounded(3_000_000),
-    corner: Speed::bounded(430_000),
+    corner: Speed::bounded(3_000_000),
     accel: Acceleration::bounded(5_000),
 };
 
-/// How fast the robot's yaw rate changes in a corner, in rad/s²: the simulated motors manage about 58. A corner's
-/// yaw rate rises at this rate and falls again, so at a speed v a corner is v * sqrt(2 pi / 50) long.
-const TURN_RATE_ACCEL: f32 = 50.0;
+/// A corner plans with this share of the yaw acceleration the wheels give, `2 * accel / track`: each wheel's rim
+/// accelerates at most `accel`. The rest steers the robot back onto its line.
+const TURN_ACCEL_SHARE: f32 = 0.7;
+/// A corner plans with this share of the tyres' static grip sideways; the rest is a margin for corrections.
+const GRIP_SHARE: f32 = 0.6;
+/// The robot speeds up and brakes with at most this share of the tyres' static grip.
+const GRIP_SHARE_AHEAD: f32 = 0.8;
 /// A corner starts this share of its length before the point where its two straights meet, and ends as far past it.
 /// The share comes from integrating the clothoid once.
 const TURN_REACH_SHARE: f32 = 0.595;
@@ -75,7 +95,7 @@ const PIVOT_DONE_RAD: f32 = 0.035;
 const PIVOT_GAIN: f32 = 8.0;
 const PIVOT_RATE_MAX: f32 = 7.0;
 /// The fastest the robot turns while driving, in rad/s.
-const YAW_RATE_MAX: f32 = 12.0;
+const YAW_RATE_MAX: f32 = 16.0;
 
 /// What the robot does at a tick, for its status line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -318,7 +338,7 @@ fn piece(
             Piece::DrivesOn
         }
         (Some(into), Some(out_of)) if out_of != into.back() => {
-            let (length_m, corner_mps) = corner(driving, half_m);
+            let (length_m, corner_mps) = corner(driving, geometry, half_m);
             let reach_m = TURN_REACH_SHARE * length_m;
             straight(line, centre, into, (-half_m, -reach_m), cruise_mps);
             turn(line, centre, (into, out_of), length_m, corner_mps);
@@ -328,7 +348,7 @@ fn piece(
         // up to the centre and stop: at the route's end, or to turn back; at corner speed where a corner would
         // start, since the end of a route still searched may turn out to be one
         (Some(into), _) => {
-            let (length_m, corner_mps) = corner(driving, half_m);
+            let (length_m, corner_mps) = corner(driving, geometry, half_m);
             let reach_m = TURN_REACH_SHARE * length_m;
             straight(line, centre, into, (-half_m, -reach_m), cruise_mps);
             straight(line, centre, into, (-reach_m, 0.0), corner_mps);
@@ -367,14 +387,21 @@ fn straight(
     }));
 }
 
-/// A corner's length and speed: the corner's speed is `driving.corner`, or less where a corner at that speed would
-/// reach farther than `reach_max_m` from where its straights meet.
-fn corner(driving: &Driving, reach_max_m: f32) -> (f32, f32) {
-    // the yaw rate rises for half the corner and falls for the other half: at speed v the corner is
-    // v * sqrt(2 pi / TURN_RATE_ACCEL) long
-    let length_per_mps = (TAU / TURN_RATE_ACCEL).sqrt();
-    let corner_mps = mps(driving.corner).min(reach_max_m / TURN_REACH_SHARE / length_per_mps);
-    (corner_mps * length_per_mps, corner_mps)
+/// A corner's length and speed: as short as `driving.corner` allows at the robot's yaw acceleration, but reaching
+/// no farther than `reach_max_m` from where its straights meet; as fast as the robot's grip and yaw acceleration
+/// allow on that length, `driving.corner` at most.
+fn corner(driving: &Driving, geometry: &Geometry, reach_max_m: f32) -> (f32, f32) {
+    // the yaw rate rises for half the corner and falls for the other half, so at speed v and a yaw acceleration a
+    // the corner is v * sqrt(2 pi / a) long
+    let yaw_accel = TURN_ACCEL_SHARE * 2.0 * mps2(driving.accel) / geometry.track_m;
+    let length_per_mps = (TAU / yaw_accel).sqrt();
+    let length_m = (mps(driving.corner) * length_per_mps).min(reach_max_m / TURN_REACH_SHARE);
+    // the curvature peaks at pi / length halfway, where the tyres push the robot sideways at v² pi / length
+    let curvature_max = PI / length_m;
+    let corner_mps = mps(driving.corner)
+        .min(length_m / length_per_mps)
+        .min((GRIP_SHARE * geometry.grip_mps2 / curvature_max).sqrt());
+    (length_m, corner_mps)
 }
 
 /// Adds samples on the quarter turn of `length_m` from `into` to `out_of` in the cell at `centre`.
