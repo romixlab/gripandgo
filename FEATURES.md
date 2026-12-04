@@ -101,10 +101,16 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - `mmsim-gui --algo PATH` starts with that solver selected: the solver list gets its entry.
   - Where: `crates/mm-gui/src/app.rs` (`new_in`).
   - Tested: `the_algo_argument_selects_that_solver`.
-- 🐛 **GUI-5 solver-launch-blocks-ui**
-  - `mmsim-gui` builds and starts the selected solver when a run starts.
-  - Bug: the build (gcc, g++ or cargo) and the process start run on the UI thread, so the window freezes until they
-    finish (`crates/mm-gui/src/session.rs` `start_session`).
+- ✅ **GUI-5 solver-launch-blocks-ui**
+  - `mmsim-gui` builds and starts the selected solver (gcc, g++ or cargo) on a worker thread when a run starts. The
+    window keeps drawing and shows the solver being built, then installs its session; a failure shows in the banner.
+  - Only the newest start is installed: a start requested while one runs supersedes it, and the stale session ends
+    on its worker. The run begins on the tape when its session is installed.
+  - Where: `crates/mm-gui/src/session.rs` (`Setup`, `Starter`), `worker.rs`, `app.rs` (`rebuild_simulation`,
+    `take_started`).
+  - Tested: `the_newest_start_is_the_one_installed`,
+    `a_solver_to_build_starts_on_a_worker_and_its_run_begins_when_installed`; `--screenshot-after-sec` runs of the C
+    template (trail at 8 s) and of the Rust template while it builds.
 - ✅ **GUI-6 sensor-rate-stops-recording**
   - The sensor rate slider restarts the run at the new rate, playing or paused as before, when the slider is let go.
     The solver takes its step period once, at `init`, so a new rate takes a new run, and a new run on the tape.

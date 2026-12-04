@@ -10,6 +10,7 @@ mod session;
 #[cfg(test)]
 mod tests;
 mod timeline;
+mod worker;
 
 use app::MicromouseGuiApp;
 use eframe::egui;

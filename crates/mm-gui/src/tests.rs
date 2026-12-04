@@ -159,6 +159,47 @@ fn the_algo_argument_selects_that_solver() {
     );
 }
 
+/// The longest a test waits for a solver to be built and started, in seconds.
+const START_TIME_S_MAX: u64 = 60;
+
+#[test]
+fn a_solver_to_build_starts_on_a_worker_and_its_run_begins_when_installed() {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let template = manifest.join("../../examples/c_template/template.c");
+    let args = [
+        "mmsim-gui".to_owned(),
+        "--algo".to_owned(),
+        template.display().to_string(),
+    ];
+    let mut app = MicromouseGuiApp::new_in(manifest, &args, Recording::temporary().unwrap());
+    assert_eq!(
+        app.starter.starting(),
+        Some("template.c"),
+        "the app does not wait for the build"
+    );
+    assert!(
+        app.recording.observer().is_none(),
+        "no run on the tape before its session is there"
+    );
+    app.advance(0.5);
+    assert_eq!(
+        app.session.sim_time_s.to_bits(),
+        0.0f32.to_bits(),
+        "nothing runs meanwhile"
+    );
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(START_TIME_S_MAX);
+    while app.starter.starting().is_some() {
+        assert!(std::time::Instant::now() < deadline, "the solver starts");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        app.take_started();
+    }
+    assert!(
+        app.recording.observer().is_some(),
+        "the run begins on the tape with its session"
+    );
+}
+
 #[test]
 fn every_run_the_app_plays_is_a_run_of_its_tape() {
     let dir = std::env::temp_dir().join(format!("mm_gui_app_tape_{}", std::process::id()));
@@ -199,7 +240,11 @@ fn a_new_sensor_rate_restarts_the_run_and_the_tape_takes_it() {
     app.advance(1.0);
     app.set_sensor_hz(100.0);
     assert_eq!(app.session.settings.sensor_hz.to_bits(), 100.0f32.to_bits());
-    assert_eq!(app.session.sim_time_s.to_bits(), 0.0f32.to_bits(), "a new run");
+    assert_eq!(
+        app.session.sim_time_s.to_bits(),
+        0.0f32.to_bits(),
+        "a new run"
+    );
     assert_eq!(app.playing, playing, "playing or paused as before");
     app.advance(1.0);
     assert_eq!(app.banner_message, None, "the tape takes the run at 100 Hz");

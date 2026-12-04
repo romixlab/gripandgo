@@ -4,8 +4,9 @@ use crate::panels::configure_dark_theme;
 use crate::picker::FilePickerModal;
 use crate::presets::{discover_algos, discover_mazes, discover_robots};
 use crate::recording::Recording;
-use crate::session::{error_chain, start_session};
+use crate::session::{Settled, Setup, Started, Starter, error_chain};
 use crate::timeline::TimelinePanel;
+use crate::worker;
 use eframe::egui::{self, Key, Vec2};
 use mm_core::cad::{CadModel, CadUnits};
 use mm_core::find_simulation_root;
@@ -41,7 +42,10 @@ pub(crate) struct MicromouseGuiApp {
     pub(crate) selected_algo_idx: usize,
 
     pub(crate) sensor_hz: f32,
+    /// The run shown; until the first start is installed, the built-in demo's, not recorded.
     pub(crate) session: SimulationSession,
+    /// The session being started on a worker.
+    pub(crate) starter: Starter<Started>,
 
     // Playback & timeline scrubbing state
     pub(crate) playing: bool,
@@ -78,7 +82,7 @@ impl MicromouseGuiApp {
     }
 
     /// The app with the mazes, robots and solvers found under `root_dir`, recording its runs to `recording`.
-    pub(crate) fn new_in(root_dir: PathBuf, args: &[String], mut recording: Recording) -> Self {
+    pub(crate) fn new_in(root_dir: PathBuf, args: &[String], recording: Recording) -> Self {
         let sdk_dir = root_dir.join("sdk");
 
         let maze_presets = discover_mazes(&root_dir);
@@ -153,24 +157,17 @@ impl MicromouseGuiApp {
         let kinetic_grip_ratio =
             (robot.mu_kinetic.get() / robot.mu_static.get().max(0.1)).clamp(0.50, 0.90);
         let sensor_hz = 50.0f32;
+        let (shown, _) = Setup {
+            solver: None,
+            sdk_dir: sdk_dir.clone(),
+            maze: maze.clone(),
+            robot: robot.clone(),
+            cad: cad.clone(),
+            settings: run_settings(sensor_hz),
+        }
+        .start();
 
-        let settings = SimSettings {
-            physics_hz: 1000.0,
-            sensor_hz,
-            max_time_s: 140.0,
-            trail_record_hz: 60.0,
-        };
-
-        let (session, init_err) = start_session(
-            &algo_presets,
-            selected_algo_idx.min(algo_presets.len() - 1),
-            &sdk_dir,
-            (&maze, &robot, &cad),
-            &settings,
-        );
-        let tape_err = recording.begin(&session).err().map(|e| tape_stopped(&e));
-
-        Self {
+        let mut app = Self {
             root_dir,
             sdk_dir,
             maze_presets,
@@ -184,50 +181,92 @@ impl MicromouseGuiApp {
             cad,
             kinetic_grip_ratio,
             algo_presets,
-            selected_algo_idx: selected_algo_idx.min(100),
+            selected_algo_idx,
             sensor_hz,
-            session,
-            playing,
+            session: shown,
+            starter: Starter::new(),
+            playing: false,
             playback_speed: 1.0,
             scrub_frame: None,
             trail_mode: TrailColorMode::RunProgress,
             show_sensors: true,
             zoom: 1.0,
             pan_px: Vec2::ZERO,
-            banner_message: tape_err.or(init_err).map(|e| (e, true)),
+            banner_message: None,
             picker: None,
             auto_screenshot,
             timeline: TimelinePanel::new(None),
             recording,
+        };
+        app.rebuild_simulation(playing);
+        app
+    }
+
+    /// What a run of the chosen solver starts with.
+    fn setup(&self) -> Setup {
+        Setup {
+            solver: self
+                .algo_presets
+                .get(self.selected_algo_idx)
+                .and_then(|e| e.path.clone()),
+            sdk_dir: self.sdk_dir.clone(),
+            maze: self.maze.clone(),
+            robot: self.robot.clone(),
+            cad: self.cad.clone(),
+            settings: run_settings(self.sensor_hz),
         }
     }
 
+    /// Starts a new run of the chosen solver, playing when `auto_play`. A solver from a file is built and started on a
+    /// worker, and its run installed once it is there; the built-in demo starts at once.
     pub(crate) fn rebuild_simulation(&mut self, auto_play: bool) {
-        let idx = self
-            .selected_algo_idx
-            .min(self.algo_presets.len().saturating_sub(1));
-        let settings = SimSettings {
-            physics_hz: 1000.0,
-            sensor_hz: self.sensor_hz,
-            max_time_s: 140.0,
-            trail_record_hz: 60.0,
-        };
-        let (session, err) = start_session(
-            &self.algo_presets,
-            idx,
-            &self.sdk_dir,
-            (&self.maze, &self.robot, &self.cad),
-            &settings,
-        );
-        let ended = self.recording.finish(&self.session);
-        self.session = session;
+        let setup = self.setup();
+        if setup.solver.is_none() {
+            self.starter.cancel();
+            self.install(setup.start(), auto_play);
+            return;
+        }
+        let solver = self
+            .algo_presets
+            .get(self.selected_algo_idx)
+            .map_or_else(|| "the solver".to_owned(), |e| e.label.clone());
+        let ready = self.starter.request(solver, auto_play);
+        self.playing = auto_play;
+        let spawned = worker::spawn("mmsim-solver-start", move || {
+            // a start requested since supersedes this one: the send fails and the session ends here, off the UI thread
+            ready.send(setup.start()).ok();
+        });
+        if let Err(e) = spawned {
+            self.starter.cancel();
+            let why = format!("Cannot start the solver: {}", error_chain(&e));
+            self.banner_message = Some((why, true));
+        }
+    }
+
+    /// Installs the session started on a worker, once it is there.
+    pub(crate) fn take_started(&mut self) {
+        match self.starter.poll() {
+            None => {}
+            Some(Settled::Ready { started, play }) => self.install(started, play),
+            Some(Settled::Lost { solver }) => {
+                let why = format!("Starting {solver} ended without a session");
+                self.banner_message = Some((why, true));
+            }
+        }
+    }
+
+    /// Shows the session `started`, recorded as a new run from here, playing when `play`.
+    fn install(&mut self, (session, err): Started, play: bool) {
+        let old = std::mem::replace(&mut self.session, session);
+        let ended = self.recording.finish(&old);
+        retire(old);
         if let Some(e) = err {
             self.banner_message = Some((e, true));
         }
         let begun = self.recording.begin(&self.session);
         self.report_tape(ended.and(begun));
         self.scrub_frame = None;
-        self.playing = auto_play;
+        self.playing = play;
     }
 
     /// Restarts the run at `sensor_hz`, playing or paused as it was. The solver takes its step period once, when the
@@ -238,8 +277,11 @@ impl MicromouseGuiApp {
     }
 
     /// Runs the session on by `duration_s`, recorded; a solver that fails stops playback and shows why. The run's
-    /// tape ends with the session, and holds every step taken so far.
+    /// tape ends with the session, and holds every step taken so far. Nothing runs while a new session starts.
     pub(crate) fn advance(&mut self, duration_s: f32) {
+        if self.starter.starting().is_some() {
+            return;
+        }
         let stepped = match self.recording.observer() {
             Some(recorder) => self.session.advance_observed(duration_s, recorder),
             None => self.session.advance_by(duration_s),
@@ -321,6 +363,22 @@ impl eframe::App for MicromouseGuiApp {
             eprintln!("The tape did not close: {}", error_chain(&e));
         }
     }
+}
+
+/// The settings of a run with the solver ticking at `sensor_hz`.
+fn run_settings(sensor_hz: f32) -> SimSettings {
+    SimSettings {
+        physics_hz: 1000.0,
+        sensor_hz,
+        max_time_s: 140.0,
+        trail_record_hz: 60.0,
+    }
+}
+
+/// Ends `session` on a worker, since its solver's process is killed and waited for.
+fn retire(session: SimulationSession) {
+    // a thread refused drops the session here instead
+    worker::spawn("mmsim-solver-stop", move || drop(session)).ok();
 }
 
 /// The banner of a tape that stopped recording for `e`.

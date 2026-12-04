@@ -24,9 +24,11 @@ const SPEED_PRESETS: [(f32, &str); 6] = [
     (10.0, "10x"),
 ];
 
+/// How often the window looks for a solver being started.
+const STARTING_POLL: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// The sensor rate slider's hint.
-const SENSOR_RATE_HINT: &str =
-    "The solver's tick rate. The solver takes it when a run starts, so a new rate restarts the run.";
+const SENSOR_RATE_HINT: &str = "The solver's tick rate. The solver takes it when a run starts, so a new rate restarts the run.";
 
 /// What the robot's sliders changed.
 #[derive(Default)]
@@ -42,6 +44,10 @@ impl MicromouseGuiApp {
         let ctx = &ui.ctx().clone();
         if self.take_screenshot(ctx) {
             return;
+        }
+        self.take_started();
+        if self.starter.starting().is_some() {
+            ctx.request_repaint_after(STARTING_POLL);
         }
         self.handle_shortcuts(ctx);
         self.advance_playback(ctx);
@@ -147,6 +153,7 @@ impl MicromouseGuiApp {
                     card_frame(ui, "4. Live Run Telemetry", |ui| {
                         self.telemetry_card(ui);
                     });
+                    self.show_starting(ui);
                     self.show_banner(ui);
                 });
             });
@@ -493,6 +500,25 @@ impl MicromouseGuiApp {
             }
             Err(e) => self.banner_message = Some((e, true)),
         }
+    }
+
+    /// The solver being built and started, while one is.
+    fn show_starting(&self, ui: &mut egui::Ui) {
+        let Some(solver) = self.starter.starting() else {
+            return;
+        };
+        ui.add_space(8.0);
+        egui::Frame::NONE
+            .fill(Color32::from_rgb(30, 58, 138))
+            .corner_radius(CornerRadius::same(6))
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    let text = format!("Building and starting {solver}…");
+                    ui.label(RichText::new(text).size(11.0).color(Color32::WHITE));
+                });
+            });
     }
 
     fn show_banner(&self, ui: &mut egui::Ui) {
