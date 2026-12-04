@@ -12,6 +12,10 @@ pub mod sensor;
 pub mod sim;
 pub mod solver;
 
+// SOURCE_BUNDLE and SOURCE_API_HASH: the API bundle of this crate's wire types (`record`) made from its source, every
+// definition in-line, which a recorded run carries so a reader decodes its records without this crate
+ww_api::source_bundle!();
+
 use std::path::{Path, PathBuf};
 
 /// Locate the `simulation/` repository root relative to the running executable or CWD

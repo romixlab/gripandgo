@@ -87,14 +87,14 @@ pub(crate) fn series_def<T: SeriesValue>(
     )
 }
 
-/// The solver contract's API bundle (`mm_api`), every definition in-line, as the build script walks it.
-pub const CONTRACT_BUNDLE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/contract.bin"));
+/// The solver contract's API bundle (`mm_api`), every definition in-line.
+pub const CONTRACT_BUNDLE: &[u8] = mm_api::SOURCE_BUNDLE;
 /// The `ApiHash` of [`CONTRACT_BUNDLE`], as the contract items' types name it.
-pub const CONTRACT_BUNDLE_HASH: [u8; 8] = include!(concat!(env!("OUT_DIR"), "/contract_hash.rs"));
+pub const CONTRACT_BUNDLE_HASH: [u8; 8] = mm_api::SOURCE_API_HASH;
 /// The run records' API bundle (`mm-core`'s `record` module), every definition in-line.
-pub const RECORDS_BUNDLE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/records.bin"));
+pub const RECORDS_BUNDLE: &[u8] = mm_core::SOURCE_BUNDLE;
 /// The `ApiHash` of [`RECORDS_BUNDLE`], as the record items' types name it.
-pub const RECORDS_BUNDLE_HASH: [u8; 8] = include!(concat!(env!("OUT_DIR"), "/records_hash.rs"));
+pub const RECORDS_BUNDLE_HASH: [u8; 8] = mm_core::SOURCE_API_HASH;
 
 /// The API bundles a run carries, as (`ApiHash`, bytes).
 pub(crate) fn bundles() -> Vec<(Vec<u8>, Vec<u8>)> {

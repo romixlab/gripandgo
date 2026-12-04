@@ -43,9 +43,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     Cell, goal and run end are instants. A `physics.flags` series holds slipping and wall contact at every step.
   - Every events item but the status line is a typed `shrink_wrap` value: the contract's `Cell` and `Phase`, and the
     run records of `mm-core`'s `record` module (`Maze`, `Robot`, `Cad`, `Summary`, `DriveMode`, `RunEnd`), whose
-    quantities are exact_units f32 in SI units. Each run carries the API bundles of `mm_api` and `mm-core`, built
-    from source by mm-tape's build script with every definition in-line, so a reader sees each field by name from the
-    run alone. Tapes whose setup tracks hold JSON no longer read.
+    quantities are exact_units f32 in SI units. Each run carries the API bundles of `mm_api` and `mm-core`, each
+    crate's own `source_bundle!()` with every definition in-line, so a reader sees each field by name from the run
+    alone. Tapes whose setup tracks hold JSON no longer read.
   - A run the solver ends with an error is kept, closed as aborted. The same run writes the same bytes.
   - A live project (`TapeProject::create_live`) gives each run an id of its own, so an app records one setup again
     and again.
@@ -55,7 +55,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     The sensor rays are cast again from the pose. The 2D renders, the CSV export (a row a physics step) and `mmsim replay TAPE`
     read the tape; a run without `--record` goes to an in-memory project. The 60 Hz frame list and the JSON replay
     are gone.
-  - Where: `crates/mm-tape/` (`read.rs`, `build.rs`), `crates/mm-core/src/record.rs`, `observe.rs`,
+  - Where: `crates/mm-tape/` (`read.rs`), `crates/mm-core/src/record.rs`, `observe.rs`,
     `crates/mm-cli/src/main.rs` (`run_session`, `render_run`, `telemetry_csv`).
   - Tested: `a_recorded_run_reads_back_with_every_track_at_its_exact_period`,
     `two_recordings_of_one_run_are_the_same_bytes`, `the_runs_of_a_sweep_line_up_by_track_id`,

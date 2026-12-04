@@ -181,8 +181,11 @@ impl TimelinePanel {
     /// The cursor at the playhead when it moved, and the run's newest tick in view while it plays live: follow takes
     /// the view again each time play goes live.
     fn follow(&mut self, playhead: Playhead) {
-        if playhead.live && !self.was_live {
-            self.view.transport_mut().set_following(true);
+        if playhead.live
+            && !self.was_live
+            && let Err(e) = self.view.set_following(true)
+        {
+            self.error = Some(e.to_string());
         }
         self.was_live = playhead.live;
         if self.shown != Some(playhead.at) {

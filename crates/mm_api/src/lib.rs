@@ -17,6 +17,11 @@ use ww_si::{Fixed, Offset, Point, quantities};
 pub use ww_si;
 pub use ww_si::quantities::{Distance, PathLength, Width};
 
+// SOURCE_BUNDLE and SOURCE_API_HASH: this crate's API bundle made from its source, every definition in-line, which a
+// recorded run carries so a reader decodes the contract's values without this crate
+#[cfg(feature = "std")]
+ww_api::source_bundle!();
+
 /// A length that measures the quantity `Q`: ±2 147 m in steps of 1 µm.
 ///
 /// The quantity says what the length is. A [Width] is a length across, a [Distance] one between two points, a

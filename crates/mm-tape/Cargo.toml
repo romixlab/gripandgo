@@ -21,11 +21,6 @@ ww_tape = { workspace = true, features = ["std"] }
 # the scale markers of the contract's and the physics' quantity types
 exact_units.workspace = true
 
-[build-dependencies]
-# build.rs only: walks mm_api's and mm-core's wire types into the API bundles a run carries; nothing is linked
-wire_weaver_core.workspace = true
-ww_self.workspace = true
-
 [dev-dependencies]
 # a solver of the tests' own, served in process
 micromouse-sdk.workspace = true

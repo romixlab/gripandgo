@@ -1,9 +1,9 @@
 //! The run's setup and outcome as a tape records them: `wire_weaver` types whose fields name their units.
 //!
 //! A recorded run holds the maze, the robot profile, its CAD model and the run summary as values of these types, in
-//! their `shrink_wrap` encoding, and the drive mode and the end of the run as the enums here. The run carries the API
-//! bundle of this crate's wire types, which `mm-tape` builds from this source, so a reader without this crate sees
-//! their fields by name. Lengths, masses, speeds and the rest are `exact_units` f32 quantities in SI units, the
+//! their `shrink_wrap` encoding, and the drive mode and the end of the run as the enums here. The run carries this
+//! crate's API bundle, [`crate::SOURCE_BUNDLE`], made from its source with every definition in-line, so a reader
+//! without this crate sees their fields by name. Lengths, masses, speeds and the rest are `exact_units` f32 quantities in SI units, the
 //! numbers the simulator computes with; cells are the solver contract's [`Cell`].
 //!
 //! Each type converts from the simulator's own value and back, losing nothing a run needs.
