@@ -6,13 +6,13 @@
 use eventfull_core::{Ends, EventsDef};
 use mm_api::{Command, SensorFrame};
 use mm_core::physics::PhysicsState;
-use units::unit_of;
+use units::{scale_of, unit_of};
 use ww_api::prelude::UNib32;
 use ww_api::ww_version::VersionOwned;
 use ww_tape::summary::{SeriesStats, SeriesSummarySpec};
 use ww_tape::{
-    ClockNum, ForeignOwned, FullVersionOwned, GridDefOwned, ItemsOwned, Ratio64, Sample, Segment,
-    SeriesValue, TrackDefOwned, TrackKindOwned, TrackNum, TrackRepeat, TypeRefOwned,
+    ClockNum, ForeignOwned, FullVersionOwned, GridDefOwned, ItemsOwned, Magnitude, Ratio64, Sample,
+    Segment, SeriesValue, TrackDefOwned, TrackKindOwned, TrackNum, TrackRepeat, TypeRefOwned,
 };
 
 /// The name the track keys and the clock key hash: `ww_tape::api_root_id` of it.
@@ -54,17 +54,18 @@ fn track(
     }
 }
 
-/// A series of `channels` values of `T` at `path`, a sample every `period` ticks, each value worth `unit`.
+/// A series of `channels` values of `T` at `path`, a sample every `period` ticks, each value of type `unit` and each
+/// stored number worth `scale` of the unit's SI base unit.
 pub(crate) fn series_def<T: SeriesValue>(
     (number, clock): (u32, u32),
     path: &[&str],
     channels: u32,
-    (period, unit): (Ratio64, Option<TypeRefOwned>),
+    (period, unit, scale): (Ratio64, Option<TypeRefOwned>, Magnitude),
 ) -> TrackDefOwned {
     let grid = GridDefOwned {
         channels: UNib32(channels),
         period,
-        scale: T::SCALE,
+        scale,
         // ww_tape keeps no summaries of a series of bits
         summaries: (T::ELEMENT != <bool as SeriesValue>::ELEMENT).then(|| SeriesSummarySpec {
             base_shift: SUMMARY_BASE_SHIFT,
@@ -182,19 +183,25 @@ pub(crate) struct SeriesTable<S: 'static, T: 'static> {
     pub path: &'static [&'static str],
     /// The `exact_units` type of a value; None for a plain number or a flag.
     pub unit: Option<fn() -> TypeRefOwned>,
-    /// The unit's symbol, as a viewer writes it after a value; empty for a plain number or a flag.
+    /// What one stored number is worth in [`Self::symbol`]'s unit: the scale of the value's type, 10^-6 for the
+    /// contract's micrometres. The stored numbers are the type's own.
+    pub scale: Magnitude,
+    /// The symbol of the SI base unit the values are in once scaled, as a viewer writes it after a value with an SI
+    /// prefix of its own: "m/s", not "µm/s". Empty for a plain number or a flag.
     pub symbol: &'static str,
     pub channels: &'static [Channel<S, T>],
 }
 
 /// A series track as the recorder writes it, for a viewer to label its lanes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SeriesInfo {
     /// The track's label: its name path, dots between.
     pub label: String,
     /// Its channels' names, in order.
     pub channels: Vec<&'static str>,
-    /// The symbol of its values' unit; empty for plain numbers and flags.
+    /// What one stored number is worth in [`Self::symbol`]'s unit, as the track's grid says.
+    pub scale: Magnitude,
+    /// The symbol of its values' SI base unit, without a prefix; empty for plain numbers and flags.
     pub symbol: &'static str,
 }
 
@@ -204,6 +211,7 @@ pub fn series_tracks() -> Vec<SeriesInfo> {
         tables.iter().map(|t| SeriesInfo {
             label: t.path.join("."),
             channels: t.channels.iter().map(|(name, _)| *name).collect(),
+            scale: t.scale,
             symbol: t.symbol,
         })
     }
@@ -227,36 +235,42 @@ pub(crate) const PHYSICS: &[SeriesTable<PhysicsState, f32>] = {
         SeriesTable {
             path: &["physics", "position"],
             unit: Some(unit_of::<Position<MaybeNan>>),
+            scale: scale_of::<Position<MaybeNan>>(),
             symbol: "m",
             channels: &[("x", |s| s.x.raw()), ("y", |s| s.y.raw())],
         },
         SeriesTable {
             path: &["physics", "heading"],
             unit: Some(unit_of::<Angle<MaybeNan>>),
+            scale: scale_of::<Angle<MaybeNan>>(),
             symbol: "rad",
             channels: &[("yaw", |s| s.yaw.get())],
         },
         SeriesTable {
             path: &["physics", "velocity"],
             unit: Some(unit_of::<Speed<MaybeNan>>),
+            scale: scale_of::<Speed<MaybeNan>>(),
             symbol: "m/s",
             channels: &[("forward", |s| s.vx.get()), ("lateral", |s| s.vy.get())],
         },
         SeriesTable {
             path: &["physics", "yaw_rate"],
             unit: Some(unit_of::<YawRate<MaybeNan>>),
+            scale: scale_of::<YawRate<MaybeNan>>(),
             symbol: "rad/s",
             channels: &[("yaw_rate", |s| s.omega.get())],
         },
         SeriesTable {
             path: &["physics", "acceleration"],
             unit: Some(unit_of::<Acceleration<MaybeNan>>),
+            scale: scale_of::<Acceleration<MaybeNan>>(),
             symbol: "m/s²",
             channels: &[("forward", |s| s.ax.get()), ("lateral", |s| s.ay.get())],
         },
         SeriesTable {
             path: &["physics", "wheel_travel"],
             unit: Some(unit_of::<Length<PathLength, MaybeNan>>),
+            scale: scale_of::<Length<PathLength, MaybeNan>>(),
             symbol: "m",
             channels: &[
                 ("left", |s| s.encoder_left.get()),
@@ -266,18 +280,21 @@ pub(crate) const PHYSICS: &[SeriesTable<PhysicsState, f32>] = {
         SeriesTable {
             path: &["physics", "traction_use"],
             unit: Some(unit_of::<Ratio<MaybeNan>>),
+            scale: scale_of::<Ratio<MaybeNan>>(),
             symbol: "",
             channels: &[("traction_use", |s| s.traction_utilization.get())],
         },
         SeriesTable {
             path: &["physics", "lateral_g"],
             unit: Some(unit_of::<Ratio<MaybeNan>>),
+            scale: scale_of::<Ratio<MaybeNan>>(),
             symbol: "g",
             channels: &[("lateral_g", |s| s.lateral_g.get())],
         },
         SeriesTable {
             path: &["physics", "slip_angle"],
             unit: Some(unit_of::<Degrees<MaybeNan>>),
+            scale: scale_of::<Degrees<MaybeNan>>(),
             symbol: "°",
             channels: &[("slip_angle", |s| s.slip_angle.get())],
         },
@@ -291,7 +308,8 @@ pub(crate) const SENSORS: &[SeriesTable<SensorFrame, i32>] = {
         SeriesTable {
             path: &["sensors", "ranges"],
             unit: Some(unit_of::<Length<Distance>>),
-            symbol: "µm",
+            scale: scale_of::<Length<Distance>>(),
+            symbol: "m",
             channels: &[
                 ("front", |f| f.ranges.front.get()),
                 ("front_left", |f| f.ranges.front_left.get()),
@@ -303,19 +321,22 @@ pub(crate) const SENSORS: &[SeriesTable<SensorFrame, i32>] = {
         SeriesTable {
             path: &["sensors", "imu", "yaw"],
             unit: Some(unit_of::<Angle>),
-            symbol: "µrad",
+            scale: scale_of::<Angle>(),
+            symbol: "rad",
             channels: &[("yaw", |f| f.imu.yaw.get())],
         },
         SeriesTable {
             path: &["sensors", "imu", "yaw_rate"],
             unit: Some(unit_of::<YawRate>),
-            symbol: "µrad/s",
+            scale: scale_of::<YawRate>(),
+            symbol: "rad/s",
             channels: &[("yaw_rate", |f| f.imu.yaw_rate.get())],
         },
         SeriesTable {
             path: &["sensors", "imu", "acceleration"],
             unit: Some(unit_of::<Acceleration>),
-            symbol: "mm/s²",
+            scale: scale_of::<Acceleration>(),
+            symbol: "m/s²",
             channels: &[
                 ("forward", |f| f.imu.accel_long.get()),
                 ("lateral", |f| f.imu.accel_lat.get()),
@@ -324,7 +345,8 @@ pub(crate) const SENSORS: &[SeriesTable<SensorFrame, i32>] = {
         SeriesTable {
             path: &["sensors", "odometry", "travel"],
             unit: Some(unit_of::<Length<PathLength>>),
-            symbol: "µm",
+            scale: scale_of::<Length<PathLength>>(),
+            symbol: "m",
             channels: &[
                 ("left", |f| f.odometry.left.get()),
                 ("right", |f| f.odometry.right.get()),
@@ -333,7 +355,8 @@ pub(crate) const SENSORS: &[SeriesTable<SensorFrame, i32>] = {
         SeriesTable {
             path: &["sensors", "odometry", "velocity"],
             unit: Some(unit_of::<Speed>),
-            symbol: "µm/s",
+            scale: scale_of::<Speed>(),
+            symbol: "m/s",
             channels: &[
                 ("forward", |f| f.odometry.forward_speed.get()),
                 ("lateral", |f| f.odometry.lateral_speed.get()),
@@ -342,7 +365,8 @@ pub(crate) const SENSORS: &[SeriesTable<SensorFrame, i32>] = {
         SeriesTable {
             path: &["sensors", "odometry", "position"],
             unit: Some(unit_of::<Position>),
-            symbol: "µm",
+            scale: scale_of::<Position>(),
+            symbol: "m",
             channels: &[("x", |f| f.odometry.x.raw()), ("y", |f| f.odometry.y.raw())],
         },
     ]
@@ -353,6 +377,7 @@ pub(crate) const SENSOR_FLAGS: &[SeriesTable<SensorFrame, bool>] = &[
     SeriesTable {
         path: &["sensors", "walls"],
         unit: None,
+        scale: Magnitude::ONE,
         symbol: "",
         channels: &[
             ("front", |f| f.walls.front),
@@ -365,6 +390,7 @@ pub(crate) const SENSOR_FLAGS: &[SeriesTable<SensorFrame, bool>] = &[
     SeriesTable {
         path: &["sensors", "state"],
         unit: None,
+        scale: Magnitude::ONE,
         symbol: "",
         channels: &[
             ("slipping", |f| f.slipping),
@@ -378,6 +404,7 @@ pub(crate) const SENSOR_FLAGS: &[SeriesTable<SensorFrame, bool>] = &[
 pub(crate) const SENSOR_CELL: &[SeriesTable<SensorFrame, u8>] = &[SeriesTable {
     path: &["sensors", "odometry", "cell"],
     unit: None,
+    scale: Magnitude::ONE,
     symbol: "",
     channels: &[
         ("col", |f| f.odometry.cell.col),
@@ -449,31 +476,36 @@ pub(crate) const COMMAND: &[SeriesTable<CommandFields, i32>] = {
         SeriesTable {
             path: &["command", "steer"],
             unit: Some(unit_of::<Angle>),
-            symbol: "µrad",
+            scale: scale_of::<Angle>(),
+            symbol: "rad",
             channels: &[("steer", |c| c.steer)],
         },
         SeriesTable {
             path: &["command", "speed"],
             unit: Some(unit_of::<Speed>),
-            symbol: "µm/s",
+            scale: scale_of::<Speed>(),
+            symbol: "m/s",
             channels: &[("speed", |c| c.speed)],
         },
         SeriesTable {
             path: &["command", "yaw_rate"],
             unit: Some(unit_of::<YawRate>),
-            symbol: "µrad/s",
+            scale: scale_of::<YawRate>(),
+            symbol: "rad/s",
             channels: &[("yaw_rate", |c| c.yaw_rate)],
         },
         SeriesTable {
             path: &["command", "wheels"],
             unit: Some(unit_of::<Speed>),
-            symbol: "µm/s",
+            scale: scale_of::<Speed>(),
+            symbol: "m/s",
             channels: &[("left", |c| c.left), ("right", |c| c.right)],
         },
         SeriesTable {
             path: &["command", "accel"],
             unit: Some(unit_of::<Acceleration>),
-            symbol: "mm/s²",
+            scale: scale_of::<Acceleration>(),
+            symbol: "m/s²",
             channels: &[("accel", |c| c.accel)],
         },
     ]
@@ -486,7 +518,27 @@ impl<T: SeriesValue + Sample + Copy + Send + Sync + 'static> Scalar for T {}
 
 /// Units as `exact_units` names its types.
 mod units {
-    use super::{FullVersionOwned, TypeRefOwned, VersionOwned};
+    use super::{FullVersionOwned, Magnitude, TypeRefOwned, VersionOwned};
+    use exact_units::{Bounds, Fixed, FixedScale, Point, Storage};
+
+    /// A quantity type that stores a fixed scale of its unit.
+    pub(crate) trait Scaled {
+        /// What one stored number is worth in the unit: its scale marker's.
+        const SCALE: Magnitude;
+    }
+
+    impl<U, P: FixedScale, R: Storage, B: Bounds<R>> Scaled for Fixed<U, P, R, B> {
+        const SCALE: Magnitude = P::SCALE;
+    }
+
+    impl<O, F: Scaled> Scaled for Point<O, F> {
+        const SCALE: Magnitude = F::SCALE;
+    }
+
+    /// What one stored number of `T` is worth in its unit: 10^-6 for `Fixed<Speed, Micro, i32>`.
+    pub(crate) const fn scale_of<T: Scaled>() -> Magnitude {
+        T::SCALE
+    }
 
     /// The `exact_units` release the quantities come from, as Cargo.lock has it.
     const EXACT_UNITS_VERSION: (u32, u32, u32) = (0, 1, 0);

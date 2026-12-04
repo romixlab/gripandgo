@@ -114,7 +114,9 @@ mod tests {
         assert_eq!(speed.unit, "m/s");
         assert_eq!(speed.names, ["forward", "lateral"]);
         let ranges = decoders.series_look("sensors.ranges").expect("a look");
-        assert_eq!((ranges.unit.as_str(), ranges.wrap), ("µm", None));
+        assert_eq!((ranges.unit.as_str(), ranges.wrap), ("m", None));
+        let command = decoders.series_look("command.speed").expect("a look");
+        assert_eq!(command.unit, "m/s", "the contract's µm/s as its base unit");
         assert_eq!(
             decoders.series_look("solver.phase"),
             None,

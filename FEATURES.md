@@ -37,7 +37,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Each run shows from tick 0 on, over the runs before it: a viewer shows the newest run whole. A reader in the
     recording process sees the run as it is written, up to `RunRecorder::flush`.
   - Tracks: the physics state as f32 series with their exact_units unit, the sensor frame and the command as the
-    contract's integers. Phase, status and drive mode are state tracks, slipping and wall contact flagged spans.
+    contract's integers. Each series names its SI base unit (m/s, rad) and its type's scale of a stored number
+    (1e-6 for µm/s). A viewer then writes values with SI prefixes. Phase, status and drive mode are state tracks,
+    slipping and wall contact flagged spans.
     Cell, goal and run end are instants; maze, robot and summary are JSON.
   - A run the solver ends with an error is kept, closed as aborted. The same run writes the same bytes.
   - A live project (`TapeProject::create_live`) gives each run an id of its own, so an app records one setup again
@@ -45,7 +47,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - A 140 s run of the C template is 5.3 MiB. Recording costs no wall time: the phase read rides in the step's round trip.
   - Where: `crates/mm-tape/`, `crates/mm-core/src/observe.rs`, `crates/mm-cli/src/main.rs` (`run_session`).
   - Tested: `a_recorded_run_reads_back_with_every_track_at_its_exact_period`,
-    `two_recordings_of_one_run_are_the_same_bytes`, `the_runs_of_a_sweep_line_up_by_track_id`.
+    `two_recordings_of_one_run_are_the_same_bytes`, `the_runs_of_a_sweep_line_up_by_track_id`,
+    `the_series_tracks_listed_are_those_a_run_holds` (each series' scale and base unit).
     `a_run_shows_from_its_start_over_the_runs_before_it_while_it_is_written`,
     `a_live_project_takes_one_setup_again_as_a_run_of_its_own`.
     Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,

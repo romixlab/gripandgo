@@ -157,10 +157,35 @@ fn check_series(run: &RunReader, tracks: &Tracks, (steps, ticks): (u64, u64)) {
     assert_eq!(samples::<i32>(run, ranges).0.len() as u64, 5 * ticks);
     let (walls, _) = tracks.get("sensors.walls");
     assert_eq!(samples::<bool>(run, walls).0.len() as u64, 5 * ticks);
-    let (speed, _) = tracks.get("command.speed");
+    let (speed, def) = tracks.get("command.speed");
     let (speeds, _) = samples::<i32>(run, speed);
     assert_eq!(speeds.len() as u64, ticks);
     assert!(speeds.contains(&650_000), "the demo cruises at 0.65 m/s");
+    check_speed_reads_in_si(&def, 650_000);
+}
+
+/// The command speed's track is in m/s, a stored number worth 1 µm/s, so `stored` reads back in metres per second.
+fn check_speed_reads_in_si(def: &TrackDefOwned, stored: i32) {
+    let TrackKindOwned::Series(grid) = &def.kind else {
+        panic!("{} is a series", def.label);
+    };
+    assert_eq!(
+        grid.scale,
+        ww_tape::Magnitude::ratio(1, 1_000_000),
+        "1 µm/s a count"
+    );
+    let info = series_tracks()
+        .into_iter()
+        .find(|i| i.label == "command.speed")
+        .expect("listed");
+    assert_eq!((info.symbol, info.scale), ("m/s", grid.scale));
+    let read = eventfull_view::series::value_text(
+        ww_tape::Element::I32,
+        f64::from(stored),
+        grid.scale,
+        info.symbol,
+    );
+    assert_eq!(read, "0.65 m/s");
 }
 
 /// The events of a run that ended at tick `end` after `ticks` solver ticks.
@@ -474,6 +499,13 @@ fn the_series_tracks_listed_are_those_a_run_holds() {
             info.channels.len(),
             "{}",
             info.label
+        );
+        assert_eq!(grid.scale, info.scale, "{}", info.label);
+        assert!(
+            ["", "m", "m/s", "m/s²", "rad", "rad/s", "g", "°"].contains(&info.symbol),
+            "{}: {} is a unit without a prefix",
+            info.label,
+            info.symbol
         );
         let ItemsOwned::Numbers { unit, .. } = &def.items else {
             panic!("{} holds numbers", info.label);

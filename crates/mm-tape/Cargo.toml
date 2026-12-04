@@ -18,11 +18,15 @@ eventfull_core = { workspace = true, features = ["std"] }
 eventfull_store.workspace = true
 eventfull_time = { workspace = true, features = ["std"] }
 ww_tape = { workspace = true, features = ["std"] }
+# the scale markers of the contract's and the physics' quantity types
+exact_units.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 # a solver of the tests' own, served in process
 micromouse-sdk.workspace = true
+# eventfull's reader of a series value, to read a recorded value as a viewer writes it
+eventfull_view.workspace = true
 
 [lints]
 workspace = true

@@ -136,7 +136,7 @@ impl<S: 'static, T: Scalar> SeriesSet<S, T> {
                 (run.next_number(), run.clock),
                 table.path,
                 channels,
-                (period, table.unit.map(|unit| unit())),
+                (period, table.unit.map(|unit| unit()), table.scale),
             );
             let writer = run
                 .writer
