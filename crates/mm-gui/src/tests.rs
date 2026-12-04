@@ -1,6 +1,6 @@
 use crate::app::MicromouseGuiApp;
-use crate::panels::configure_dark_theme;
 use crate::recording::Recording;
+use crate::theme;
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use mm_core::physics::RobotProfile;
 use std::path::PathBuf;
@@ -44,9 +44,16 @@ fn assert_vertices_on_screen(mesh: &egui::Mesh, what: &str) {
     }
 }
 
-/// Check the triangles of the maze canvas (x > 300) and count the red wall triangles.
+/// Whether `col` is `base` shaded: opaque, its channels in `base`'s proportions.
+fn is_shade_of(col: [u8; 4], base: egui::Color32) -> bool {
+    let [r, g, b, a] = col.map(f32::from);
+    let [br, bg, bb] = [base.r(), base.g(), base.b()].map(f32::from);
+    a == 255.0 && b > 0.0 && (r / b - br / bb).abs() < 0.04 && (g / b - bg / bb).abs() < 0.04
+}
+
+/// Check the triangles of the maze canvas (x > 300) and count the wall triangles.
 fn check_canvas_triangles(mesh: &egui::Mesh) -> usize {
-    let mut red_wall_tris = 0usize;
+    let mut wall_tris = 0usize;
     for idx_tri in mesh.indices.as_chunks::<3>().0 {
         let [v0, v1, v2] =
             idx_tri.map(|i| *mesh.vertices.get(i as usize).expect("mesh index in range"));
@@ -56,29 +63,22 @@ fn check_canvas_triangles(mesh: &egui::Mesh) -> usize {
             let span_y =
                 v0.pos.y.max(v1.pos.y).max(v2.pos.y) - v0.pos.y.min(v1.pos.y).min(v2.pos.y);
             let col = v0.color.to_array();
-            // Red wall color (#F43F5E -> [244, 63, 94])
-            if col[0] > 220 && col[1] < 100 && col[2] > 70 {
-                red_wall_tris += 1;
+            if col == theme::WALL.to_array() {
+                wall_tris += 1;
             }
-            // CAD shaded blue/cyan triangles must NEVER span more than the robot chassis (~40 px)!
-            let is_cad_tint = col[0] < 90
-                && col[1] > 60
-                && col[2] > 85
-                && col[3] == 255
-                && !(col[0] == 20 && col[1] == 30 && col[2] == 48);
+            // the robot's shaded CAD triangles never span more than its chassis (~40 px)
             assert!(
-                !(is_cad_tint && span_y > 80.0),
-                "Detected oversized teal/cyan triangle ({span_x:.1}x{span_y:.1} px, color={col:?})!"
+                !(is_shade_of(col, theme::ROBOT) && span_y > 80.0),
+                "Detected oversized robot triangle ({span_x:.1}x{span_y:.1} px, color={col:?})!"
             );
         }
     }
-    red_wall_tris
+    wall_tris
 }
 
 #[test]
 fn verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls() {
     let ctx = egui::Context::default();
-    configure_dark_theme(&ctx);
     // A root without presets: the built-in demo runs in this process. A solver preset would start this
     // test binary as its solver host, which it cannot be.
     let recording = Recording::temporary().unwrap();
@@ -104,16 +104,16 @@ fn verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls() {
         "Expected tessellated primitives"
     );
 
-    let mut red_wall_tris = 0usize;
+    let mut wall_tris = 0usize;
     for prim in &final_primitives {
         if let egui::epaint::Primitive::Mesh(ref mesh) = prim.primitive {
             assert_vertices_on_screen(mesh, "default robot");
-            red_wall_tris += check_canvas_triangles(mesh);
+            wall_tris += check_canvas_triangles(mesh);
         }
     }
     assert!(
-        red_wall_tris > 100,
-        "Expected >100 red maze wall triangles in canvas, got {red_wall_tris}"
+        wall_tris > 100,
+        "Expected >100 maze wall triangles in canvas, got {wall_tris}"
     );
 
     // Also test every bundled robot 3D CAD profile (.stl & .obj) across 16 yaw angles

@@ -8,12 +8,13 @@
 pub(crate) mod link;
 mod looks;
 
+use crate::theme::THEME;
 use eframe::egui_wgpu::RenderState;
 use eventfull_gpu::{GpuLanes, NoWgpu};
 use eventfull_store::Store;
 use eventfull_time::{AxisAnchor, Tick, TickSpan};
 use eventfull_timeline::surface::SurfaceProvider;
-use eventfull_timeline::theme::{Mode, Theme, install_fonts};
+use eventfull_timeline::theme::{Theme, install_fonts};
 use eventfull_timeline::widget::{Frame, Timeline};
 use eventfull_view::arrange::NarrowRuler;
 use eventfull_view::{CursorBy, LayoutOwned, ViewState, Window};
@@ -72,7 +73,7 @@ impl TimelinePanel {
             widget: None,
             render_state,
             lanes: None,
-            theme: Theme::of(Mode::Dark),
+            theme: THEME,
             shown: None,
             was_live: false,
             error: None,

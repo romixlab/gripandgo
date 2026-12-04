@@ -134,6 +134,18 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     the `timeline::link` and `timeline::looks` tests, `the_app_renders_with_its_timeline_drawn_through_wgpu`
     (headless, on llvmpipe).
   - Open: the maze view still draws from its 60 Hz `FrameSnapshot` list, not from the tape (SIM-5).
+- ✅ **GUI-7 eventfull-theme**
+  - The whole app takes eventfull's dark theme, so the side panel, maze view and playback bar look like the
+    timeline. egui's visuals come from eventfull's `Colors::DARK`: surfaces, raised fills, hairlines and ink levels.
+    The red accent marks the selection and a run playing live.
+  - eventfull's IBM Plex Sans and JetBrains Mono are egui's proportional and monospace fonts, egui's own kept for the
+    glyphs they lack.
+  - The maze view draws neutral walls on eventfull's ground. The start and goal cells, robot and sensor rays take its
+    category colours; slips and warnings take `error` and `warn`. The trail keeps its own gradients.
+  - Where: `crates/mm-gui/src/theme.rs` (the one place colours come from), `panels.rs`, `canvas.rs`.
+  - Tested: `verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls` (walls in the theme's colour),
+    `the_app_renders_with_its_timeline_drawn_through_wgpu`; `--screenshot-after-sec` runs of the demo and the C
+    template.
 
 ## CLI (`CLI`)
 

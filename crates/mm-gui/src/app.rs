@@ -1,6 +1,5 @@
 //! The app's state: the maze, robot and solver chosen, the session running and how it plays.
 
-use crate::panels::configure_dark_theme;
 use crate::picker::FilePickerModal;
 use crate::presets::{discover_algos, discover_mazes, discover_robots};
 use crate::recording::Recording;
@@ -75,7 +74,6 @@ impl MicromouseGuiApp {
         args: &[String],
         recording: Recording,
     ) -> Self {
-        configure_dark_theme(&cc.egui_ctx);
         let mut app = Self::new_in(find_simulation_root(), args, recording);
         app.timeline = TimelinePanel::new(cc.wgpu_render_state.clone());
         app

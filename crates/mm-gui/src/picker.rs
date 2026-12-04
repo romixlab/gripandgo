@@ -2,7 +2,8 @@
 
 use crate::app::{MicromouseGuiApp, NamedEntry};
 use crate::presets::discover_mazes;
-use eframe::egui::{self, Color32, RichText};
+use crate::theme::C;
+use eframe::egui::{self, RichText};
 use mm_core::cad::{CadModel, CadUnits};
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
@@ -97,7 +98,7 @@ impl MicromouseGuiApp {
                         RichText::new(modal.current_dir.to_string_lossy())
                             .monospace()
                             .size(11.5)
-                            .color(Color32::from_rgb(148, 163, 184)),
+                            .color(C.ink3),
                     );
                 });
                 ui.separator();

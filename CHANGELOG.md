@@ -24,6 +24,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Breaking: the contract's lengths name their quantity (`Length<Width>`) and odometry `x`, `y` are maze-corner points; same wire bytes.
 - The physics and sensor model carry exact_units quantities; results are unchanged (SIM-7).
 - Mazes with more than 4 goals or a side over 255 cells are rejected on load.
+- `mmsim-gui` takes eventfull's dark theme, colours and fonts throughout, so the app and its timeline look alike (GUI-7).
 
 ### Fixed
 

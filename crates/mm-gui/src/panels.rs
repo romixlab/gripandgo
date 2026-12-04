@@ -3,6 +3,7 @@
 use crate::app::{MicromouseGuiApp, NamedEntry};
 use crate::picker::{FilePickerModal, PickerPurpose};
 use crate::presets::default_algo_browse_dir;
+use crate::theme::{self, C, THEME};
 use crate::timeline::Playhead;
 use crate::timeline::link::FrameClock;
 use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Sense, Stroke, Vec2};
@@ -42,6 +43,10 @@ struct SliderChanges {
 impl MicromouseGuiApp {
     pub(crate) fn render_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = &ui.ctx().clone();
+        // the panels write in eventfull's fonts: nothing is drawn until they are bound, from the second frame on
+        if !theme::apply(ctx) {
+            return;
+        }
         if self.take_screenshot(ctx) {
             return;
         }
@@ -58,7 +63,7 @@ impl MicromouseGuiApp {
 
         // Main 2D Rendered Maze View
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(Color32::from_rgb(11, 18, 32)))
+            .frame(egui::Frame::NONE.fill(theme::CANVAS))
             .show(ui, |ui| {
                 self.draw_maze_canvas(ui);
             });
@@ -129,17 +134,20 @@ impl MicromouseGuiApp {
             .resizable(false)
             .frame(
                 egui::Frame::NONE
-                    .fill(Color32::from_rgb(18, 26, 43))
-                    .inner_margin(egui::Margin::same(14))
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(38, 52, 79))),
+                    .fill(C.surface)
+                    .inner_margin(egui::Margin::same(14)),
             )
             .show(ui, |ui| {
-                ui.label_header("Micromouse Sim");
+                ui.label(
+                    RichText::new("Micromouse Sim")
+                        .font(theme::title_font())
+                        .color(C.ink),
+                );
                 ui.add_space(2.0);
                 ui.label(
                     RichText::new("Cornering Physics & Solver Studio")
                         .size(11.5)
-                        .color(Color32::from_rgb(148, 163, 184)),
+                        .color(C.ink3),
                 );
                 ui.add_space(10.0);
 
@@ -190,7 +198,7 @@ impl MicromouseGuiApp {
                 ui.label(
                     RichText::new("Click any cell border to toggle walls.")
                         .size(11.0)
-                        .color(Color32::from_rgb(251, 191, 36)),
+                        .color(theme::EDIT),
                 );
                 if ui.small_button("Save…").clicked() {
                     self.picker = Some(FilePickerModal {
@@ -221,23 +229,11 @@ impl MicromouseGuiApp {
             self.selected_maze_idx = usize::MAX;
             self.rebuild_simulation(false);
         }
-        let edit_btn = egui::Button::new(
-            RichText::new(if self.edit_walls_mode {
-                "Done Editing"
-            } else {
-                "Edit Walls"
-            })
-            .color(if self.edit_walls_mode {
-                Color32::from_rgb(16, 24, 39)
-            } else {
-                Color32::from_rgb(226, 232, 240)
-            }),
-        )
-        .fill(if self.edit_walls_mode {
-            Color32::from_rgb(251, 191, 36)
+        let edit_btn = if self.edit_walls_mode {
+            egui::Button::new(RichText::new("Done Editing").color(C.on_accent)).fill(theme::EDIT)
         } else {
-            Color32::from_rgb(38, 52, 79)
-        });
+            egui::Button::new("Edit Walls")
+        };
         if ui.add(edit_btn).clicked() {
             self.edit_walls_mode = !self.edit_walls_mode;
             if self.edit_walls_mode {
@@ -283,7 +279,7 @@ impl MicromouseGuiApp {
                 self.cad.height_m * 1000.0
             ))
             .size(11.0)
-            .color(Color32::from_rgb(125, 211, 252)),
+            .color(C.ink3),
         );
         ui.add_space(4.0);
         if ui
@@ -439,13 +435,7 @@ impl MicromouseGuiApp {
 
     /// The status line, the metrics and the tyre grip bar of frame `f`.
     fn telemetry(&self, ui: &mut egui::Ui, f: &FrameSnapshot) {
-        let status_color = if f.is_slipping {
-            Color32::from_rgb(251, 113, 133)
-        } else if self.session.first_goal_time_s.is_some() {
-            Color32::from_rgb(52, 211, 153)
-        } else {
-            Color32::from_rgb(56, 189, 248)
-        };
+        let status_color = if f.is_slipping { C.error } else { C.ink };
 
         ui.label(
             RichText::new(&f.status_text)
@@ -508,17 +498,13 @@ impl MicromouseGuiApp {
             return;
         };
         ui.add_space(8.0);
-        egui::Frame::NONE
-            .fill(Color32::from_rgb(30, 58, 138))
-            .corner_radius(CornerRadius::same(6))
-            .inner_margin(egui::Margin::same(8))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    let text = format!("Building and starting {solver}…");
-                    ui.label(RichText::new(text).size(11.0).color(Color32::WHITE));
-                });
+        note_frame(C.raised, C.line).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                let text = format!("Building and starting {solver}…");
+                ui.label(RichText::new(text).size(11.0).color(C.ink2));
             });
+        });
     }
 
     fn show_banner(&self, ui: &mut egui::Ui) {
@@ -526,18 +512,14 @@ impl MicromouseGuiApp {
             return;
         };
         ui.add_space(8.0);
-        let bg = if is_err {
-            Color32::from_rgb(127, 29, 29)
+        let (fill, ink) = if is_err {
+            (C.error_bg, C.error)
         } else {
-            Color32::from_rgb(6, 78, 59)
+            (C.raised, C.ink2)
         };
-        egui::Frame::NONE
-            .fill(bg)
-            .corner_radius(CornerRadius::same(6))
-            .inner_margin(egui::Margin::same(8))
-            .show(ui, |ui| {
-                ui.label(RichText::new(msg).size(11.0).color(Color32::WHITE));
-            });
+        note_frame(fill, if is_err { C.error } else { C.line }).show(ui, |ui| {
+            ui.label(RichText::new(msg).size(11.0).color(ink));
+        });
     }
 
     /// Bottom Playback & Timeline Bar
@@ -546,20 +528,15 @@ impl MicromouseGuiApp {
             .exact_size(54.0)
             .frame(
                 egui::Frame::NONE
-                    .fill(Color32::from_rgb(18, 26, 43))
-                    .inner_margin(egui::Margin::symmetric(16, 10))
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(38, 52, 79))),
+                    .fill(C.surface)
+                    .inner_margin(egui::Margin::symmetric(16, 10)),
             )
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     self.transport_buttons(ui);
 
                     ui.add_space(10.0);
-                    ui.label(
-                        RichText::new("Speed:")
-                            .size(12.0)
-                            .color(Color32::from_rgb(148, 163, 184)),
-                    );
+                    ui.label(RichText::new("Speed:").size(12.0).color(C.ink3));
                     for &(spd, lbl) in &SPEED_PRESETS {
                         let active = (self.playback_speed - spd).abs() < 0.01;
                         if ui.selectable_label(active, lbl).clicked() {
@@ -600,23 +577,13 @@ impl MicromouseGuiApp {
         } else {
             "▶  Play"
         };
-        let play_fill = if self.playing {
-            Color32::from_rgb(245, 158, 11)
+        // the accent marks a run playing live, as it marks Live on the timeline
+        let play = if self.playing {
+            egui::Button::new(RichText::new(play_label).color(C.on_accent)).fill(C.accent)
         } else {
-            Color32::from_rgb(16, 185, 129)
+            egui::Button::new(RichText::new(play_label).color(C.ink))
         };
-        if ui
-            .add_sized(
-                [96.0, 32.0],
-                egui::Button::new(
-                    RichText::new(play_label)
-                        .strong()
-                        .color(Color32::from_rgb(10, 15, 28)),
-                )
-                .fill(play_fill),
-            )
-            .clicked()
-        {
+        if ui.add_sized([96.0, 32.0], play).clicked() {
             if self.session.is_finished() && self.scrub_frame.is_none() {
                 self.rebuild_simulation(true);
             } else {
@@ -678,7 +645,7 @@ impl MicromouseGuiApp {
             RichText::new(format!("{cur_t:.1}s / {max_t:.1}s"))
                 .monospace()
                 .size(11.5)
-                .color(Color32::from_rgb(148, 163, 184)),
+                .color(C.ink3),
         );
     }
 }
@@ -708,19 +675,15 @@ fn preset_combo(
 /// The tyre grip load of frame `f` as a bar, red while slipping.
 fn grip_bar(ui: &mut egui::Ui, f: &FrameSnapshot) {
     let grip_frac = f.traction_utilization.clamp(0.0, 1.0);
-    let bar_col = if f.is_slipping {
-        Color32::from_rgb(244, 63, 94)
+    let (bar_col, text_col) = if f.is_slipping {
+        (C.error, C.error)
     } else if f.traction_utilization > 0.75 {
-        Color32::from_rgb(251, 191, 36)
+        (C.warn, C.warn)
     } else {
-        Color32::from_rgb(16, 185, 129)
+        (C.ink3, C.ink2)
     };
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("Tire Grip Load")
-                .size(11.0)
-                .color(Color32::from_rgb(148, 163, 184)),
-        );
+        ui.label(RichText::new("Tire Grip Load").size(11.0).color(C.ink3));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let right_txt = if f.is_slipping {
                 format!("SLIPPING ({:.0}%)", f.traction_utilization * 100.0)
@@ -731,37 +694,21 @@ fn grip_bar(ui: &mut egui::Ui, f: &FrameSnapshot) {
                 RichText::new(right_txt)
                     .size(11.0)
                     .monospace()
-                    .strong()
-                    .color(bar_col),
+                    .color(text_col),
             );
         });
     });
     let (bar_rect, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 10.0), Sense::hover());
-    ui.painter()
-        .rect_filled(bar_rect, 5.0, Color32::from_rgb(13, 20, 34));
+    let corner = THEME.sizes.corner_px;
+    ui.painter().rect_filled(bar_rect, corner, C.raised);
     if grip_frac > 0.005 {
         let fill_w = (bar_rect.width() * grip_frac).max(6.0);
         let fill_rect = Rect::from_min_size(
             bar_rect.min,
             Vec2::new(fill_w.min(bar_rect.width()), bar_rect.height()),
         );
-        ui.painter().rect_filled(fill_rect, 5.0, bar_col);
-    }
-}
-
-trait UiHeaderExt {
-    fn label_header(&mut self, text: &str);
-}
-
-impl UiHeaderExt for egui::Ui {
-    fn label_header(&mut self, text: &str) {
-        self.label(
-            RichText::new(text)
-                .size(18.0)
-                .strong()
-                .color(Color32::from_rgb(248, 250, 252)),
-        );
+        ui.painter().rect_filled(fill_rect, corner, bar_col);
     }
 }
 
@@ -794,45 +741,29 @@ fn save_screenshot(path: &Path, image: &egui::ColorImage) {
 
 pub(crate) fn card_frame(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::NONE
-        .fill(Color32::from_rgb(26, 37, 58))
-        .corner_radius(CornerRadius::same(8))
+        .fill(C.bg)
+        .corner_radius(CornerRadius::same(THEME.sizes.corner_px as u8))
         .inner_margin(egui::Margin::same(10))
-        .stroke(Stroke::new(1.0, Color32::from_rgb(45, 62, 92)))
+        .stroke(Stroke::new(THEME.sizes.hairline_px, C.line))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(title)
-                    .size(12.5)
-                    .strong()
-                    .color(Color32::from_rgb(203, 213, 225)),
-            );
+            ui.label(RichText::new(title).font(THEME.caption_font()).color(C.ink));
             ui.add_space(5.0);
             add_contents(ui);
         });
 }
 
 pub(crate) fn metric_row(ui: &mut egui::Ui, key: &str, val: &str) {
-    ui.label(
-        RichText::new(key)
-            .size(11.5)
-            .color(Color32::from_rgb(148, 163, 184)),
-    );
-    ui.label(
-        RichText::new(val)
-            .size(11.5)
-            .monospace()
-            .color(Color32::from_rgb(241, 245, 249)),
-    );
+    ui.label(RichText::new(key).size(11.5).color(C.ink3));
+    ui.label(RichText::new(val).size(11.5).monospace().color(C.ink));
     ui.end_row();
 }
 
-pub(crate) fn configure_dark_theme(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = Color32::from_rgb(20, 29, 47);
-    visuals.panel_fill = Color32::from_rgb(18, 26, 43);
-    visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(30, 41, 59);
-    visuals.widgets.inactive.bg_fill = Color32::from_rgb(38, 52, 79);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(51, 70, 105);
-    visuals.widgets.active.bg_fill = Color32::from_rgb(56, 189, 248);
-    ctx.set_visuals(visuals);
+/// The frame of a note under the cards: the solver being started, the banner.
+fn note_frame(fill: Color32, stroke: Color32) -> egui::Frame {
+    egui::Frame::NONE
+        .fill(fill)
+        .corner_radius(CornerRadius::same(THEME.sizes.corner_px as u8))
+        .inner_margin(egui::Margin::same(8))
+        .stroke(Stroke::new(THEME.sizes.hairline_px, stroke))
 }

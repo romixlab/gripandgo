@@ -9,6 +9,7 @@ mod recording;
 mod session;
 #[cfg(test)]
 mod tests;
+mod theme;
 mod timeline;
 mod worker;
 

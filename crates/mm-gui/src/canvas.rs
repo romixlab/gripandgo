@@ -1,6 +1,7 @@
 //! The maze canvas: floor, cells, trail ribbon, walls, the mouse with its sensor rays, and the wall editor.
 
 use crate::app::MicromouseGuiApp;
+use crate::theme::{self, C, THEME};
 use crate::timeline::link::FrameClock;
 use eframe::egui::{
     self, Color32, FontId, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
@@ -63,7 +64,7 @@ impl MicromouseGuiApp {
             view.world_to_screen(0.0, arena_h_m),
             view.world_to_screen(arena_w_m, 0.0),
         );
-        painter.rect_filled(floor_rect, 4.0, Color32::from_rgb(20, 30, 48));
+        painter.rect_filled(floor_rect, THEME.sizes.corner_px, theme::FLOOR);
 
         // 2. Cell grid + Start / Goal cells
         draw_cells(&painter, &view, maze);
@@ -89,7 +90,7 @@ impl MicromouseGuiApp {
                     ],
                     Stroke::new(
                         (maze.wall_thickness_m * scale * 1.6).max(5.0),
-                        Color32::from_rgba_unmultiplied(251, 191, 36, 190),
+                        theme::EDIT.gamma_multiply(0.75),
                     ),
                 );
                 if response.clicked_by(PointerButton::Primary) {
@@ -176,37 +177,29 @@ fn draw_cells(painter: &egui::Painter, view: &CanvasView, maze: &Maze) {
             );
 
             if (c, r) == maze.start {
-                painter.rect_filled(
-                    cell_rect.shrink(1.0),
-                    2.0,
-                    Color32::from_rgba_unmultiplied(16, 185, 129, 48),
-                );
+                painter.rect_filled(cell_rect.shrink(1.0), 2.0, theme::START_FILL);
                 painter.text(
                     cell_rect.center(),
                     egui::Align2::CENTER_CENTER,
                     "S",
                     FontId::proportional((cell_px * 0.36).clamp(10.0, 22.0)),
-                    Color32::from_rgb(110, 231, 183),
+                    theme::START,
                 );
             } else if maze.is_goal(c, r) {
-                painter.rect_filled(
-                    cell_rect.shrink(1.0),
-                    2.0,
-                    Color32::from_rgba_unmultiplied(245, 158, 11, 55),
-                );
+                painter.rect_filled(cell_rect.shrink(1.0), 2.0, theme::GOAL_FILL);
                 painter.text(
                     cell_rect.center(),
                     egui::Align2::CENTER_CENTER,
                     "G",
                     FontId::proportional((cell_px * 0.34).clamp(10.0, 20.0)),
-                    Color32::from_rgb(253, 224, 71),
+                    theme::GOAL,
                 );
             }
 
             painter.rect_stroke(
                 cell_rect,
                 0.0,
-                Stroke::new(0.8, Color32::from_rgba_unmultiplied(51, 65, 85, 110)),
+                Stroke::new(THEME.sizes.hairline_px, theme::GRID),
                 StrokeKind::Inside,
             );
         }
@@ -262,9 +255,6 @@ fn draw_trail(
     }
 }
 
-/// The colour of what the timeline points at on the trail: its selection and the time under its pointer.
-const TIMELINE_MARK: Color32 = Color32::from_rgb(250, 250, 250);
-
 /// Draw the stretch of trail a timeline selection holds, over the trail: a thin bright line along it.
 fn draw_selected_stretch(
     painter: &egui::Painter,
@@ -280,7 +270,7 @@ fn draw_selected_stretch(
             .last()
             .is_none_or(|(last, _)| (*last - p).length_sq() >= 1.0)
         {
-            pts.push((p, TIMELINE_MARK));
+            pts.push((p, theme::TIMELINE_MARK));
         }
     }
     if pts.len() >= 2 {
@@ -292,7 +282,7 @@ fn draw_selected_stretch(
 fn draw_skim_marker(painter: &egui::Painter, view: &CanvasView, maze: &Maze, at: &FrameSnapshot) {
     let centre = view.world_to_screen(at.x_m, at.y_m);
     let radius = (maze.cell_size_m * view.scale * 0.18).clamp(5.0, 14.0);
-    let stroke = Stroke::new(2.0, TIMELINE_MARK);
+    let stroke = Stroke::new(2.0, theme::TIMELINE_MARK);
     painter.circle_stroke(centre, radius, stroke);
     let (sy, cy) = at.yaw_rad.sin_cos();
     let reach_m = 1.6 * radius / view.scale;
@@ -302,7 +292,6 @@ fn draw_skim_marker(painter: &egui::Painter, view: &CanvasView, maze: &Maze, at:
 
 /// Draw the maze walls and corner posts, at least a few pixels wide at any zoom.
 fn draw_walls_and_posts(painter: &egui::Painter, view: &CanvasView, maze: &Maze) {
-    let wall_col = Color32::from_rgb(244, 63, 94);
     for rect in maze.all_wall_rects() {
         let mut r_px = Rect::from_two_pos(
             view.world_to_screen(rect.min_x, rect.max_y),
@@ -318,10 +307,9 @@ fn draw_walls_and_posts(painter: &egui::Painter, view: &CanvasView, maze: &Maze)
             r_px.min.y = cy - 1.25;
             r_px.max.y = cy + 1.25;
         }
-        painter.rect_filled(r_px, 0.5, wall_col);
+        painter.rect_filled(r_px, 0.5, theme::WALL);
     }
     let ht = 0.5 * maze.wall_thickness_m;
-    let post_col = Color32::from_rgb(253, 164, 175);
     for pr in 0..=maze.height {
         for pc in 0..=maze.width {
             if maze.post_exists(pc, pr) {
@@ -341,7 +329,7 @@ fn draw_walls_and_posts(painter: &egui::Painter, view: &CanvasView, maze: &Maze)
                     p_rect.min.y = cy - 1.5;
                     p_rect.max.y = cy + 1.5;
                 }
-                painter.rect_filled(p_rect, 0.5, post_col);
+                painter.rect_filled(p_rect, 0.5, theme::POST);
             }
         }
     }
@@ -360,11 +348,8 @@ fn draw_mouse(
         for ray in &cur.rays {
             let a = view.world_to_screen(ray.origin[0], ray.origin[1]);
             let b = view.world_to_screen(ray.hit[0], ray.hit[1]);
-            painter.line_segment(
-                [a, b],
-                Stroke::new(1.2, Color32::from_rgba_unmultiplied(56, 189, 248, 130)),
-            );
-            painter.circle_filled(b, 2.4, Color32::from_rgb(56, 189, 248));
+            painter.line_segment([a, b], Stroke::new(1.2, theme::RAY.gamma_multiply(0.5)));
+            painter.circle_filled(b, 2.4, theme::RAY);
         }
     }
 
@@ -374,18 +359,15 @@ fn draw_mouse(
     if cur.is_slipping {
         let center_px = view.world_to_screen(cur.x_m, cur.y_m);
         let halo_r = 0.62 * cad.length_m * scale;
-        painter.circle_stroke(
-            center_px,
-            halo_r,
-            Stroke::new(2.2, Color32::from_rgba_unmultiplied(251, 113, 133, 210)),
-        );
+        painter.circle_stroke(center_px, halo_r, Stroke::new(2.2, theme::SLIP));
     }
 
-    let base_rgb: [f32; 3] = if cur.is_slipping {
-        [251.0, 146.0, 60.0]
+    let base = if cur.is_slipping {
+        theme::ROBOT_SLIPPING
     } else {
-        [56.0, 189.0, 248.0]
+        theme::ROBOT
     };
+    let base_rgb = [base.r(), base.g(), base.b()].map(f32::from);
 
     // Render 3D-shaded CAD triangles via hardware `egui::Mesh` (zero epaint miter/feather
     // spikes regardless of triangle aspect ratio or screen-space winding!)
@@ -425,7 +407,7 @@ fn draw_mouse(
         })
         .collect();
     if hull_pts.len() >= 3 {
-        let outline_stroke = Stroke::new(1.3, Color32::from_rgb(241, 245, 249));
+        let outline_stroke = Stroke::new(1.3, theme::ROBOT_OUTLINE);
         for (&a, &b) in hull_pts.iter().zip(hull_pts.iter().cycle().skip(1)) {
             painter.line_segment([a, b], outline_stroke);
         }
@@ -436,10 +418,7 @@ fn draw_mouse(
         cur.x_m + 0.52 * cad.length_m * cy,
         cur.y_m + 0.52 * cad.length_m * sy,
     );
-    painter.line_segment(
-        [c_px, nose_px],
-        Stroke::new(2.2, Color32::from_rgb(255, 255, 255)),
-    );
+    painter.line_segment([c_px, nose_px], Stroke::new(2.2, theme::ROBOT_OUTLINE));
 }
 
 fn build_smooth_ribbon_mesh(pts: &[(Pos2, Color32)], width: f32, alpha_scale: f32) -> egui::Mesh {
@@ -516,11 +495,12 @@ fn draw_trail_legend(painter: &egui::Painter, rect: Rect, mode: TrailColorMode) 
         Pos2::new(rect.right() - box_w - 14.0, rect.top() + 12.0),
         Vec2::new(box_w, box_h),
     );
-    painter.rect_filled(r, 6.0, Color32::from_rgba_unmultiplied(15, 23, 42, 215));
+    let corner = THEME.sizes.corner_px;
+    painter.rect_filled(r, corner, C.raised);
     painter.rect_stroke(
         r,
-        6.0,
-        Stroke::new(1.0, Color32::from_rgb(45, 62, 92)),
+        corner,
+        Stroke::new(THEME.sizes.hairline_px, C.line),
         StrokeKind::Inside,
     );
 
@@ -534,14 +514,14 @@ fn draw_trail_legend(painter: &egui::Painter, rect: Rect, mode: TrailColorMode) 
         egui::Align2::LEFT_CENTER,
         left_lbl,
         FontId::proportional(10.5),
-        Color32::from_rgb(148, 163, 184),
+        C.ink3,
     );
     painter.text(
         Pos2::new(r.right() - 8.0, r.top() + 10.0),
         egui::Align2::RIGHT_CENTER,
         right_lbl,
         FontId::proportional(10.5),
-        Color32::from_rgb(148, 163, 184),
+        C.ink3,
     );
 
     let bar_y = r.bottom() - 10.0;
