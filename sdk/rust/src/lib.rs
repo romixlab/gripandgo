@@ -117,19 +117,19 @@ impl Default for MmCommand {
 impl MmCommand {
     pub fn with_status(mut self, status: &str) -> Self {
         self.status_text = [0u8; 64];
-        let bytes = status.as_bytes();
-        let len = bytes.len().min(63);
-        self.status_text[..len].copy_from_slice(&bytes[..len]);
+        // The last byte stays 0 so C readers always find the terminator.
+        for (dst, &src) in self.status_text.iter_mut().take(63).zip(status.as_bytes()) {
+            *dst = src;
+        }
         self
     }
 
     pub fn status_str(&self) -> &str {
-        let end = self
-            .status_text
-            .iter()
-            .position(|&b| b == 0)
-            .unwrap_or(self.status_text.len());
-        core::str::from_utf8(&self.status_text[..end]).unwrap_or("")
+        let text = match self.status_text.iter().position(|&b| b == 0) {
+            Some(end) => self.status_text.split_at(end).0,
+            None => &self.status_text,
+        };
+        core::str::from_utf8(text).unwrap_or("")
     }
 
     /// Accelerate along `steer_angle_deg` (relative to heading, +left / -right)
@@ -302,18 +302,21 @@ int main(void) {
             .split_whitespace()
             .map(|s| s.parse::<usize>().unwrap())
             .collect();
+        let [config_size, sensor_size, command_size] = sizes[..] else {
+            panic!("expected 3 sizes from the C program, got {sizes:?}");
+        };
         assert_eq!(
-            sizes[0],
+            config_size,
             core::mem::size_of::<MmConfig>(),
             "MmConfig size mismatch"
         );
         assert_eq!(
-            sizes[1],
+            sensor_size,
             core::mem::size_of::<MmSensorReading>(),
             "MmSensorReading size mismatch"
         );
         assert_eq!(
-            sizes[2],
+            command_size,
             core::mem::size_of::<MmCommand>(),
             "MmCommand size mismatch"
         );
