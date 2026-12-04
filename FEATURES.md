@@ -97,9 +97,10 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - eframe and egui 0.36 on wgpu, the version eventfull's timeline needs.
   - Where: `crates/mm-gui/src/main.rs` (`App::ui`, `Panel`).
   - Tested: `verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls`; a `--screenshot-after-sec` run.
-- 🐛 **GUI-4 algo-argument-ignored**
-  - `mmsim-gui --algo PATH` starts with that solver selected.
-  - Bug: the solver list with the new entry is built and dropped, so the last preset runs (`crates/mm-gui/src/app.rs` `new_in`).
+- ✅ **GUI-4 algo-argument-ignored**
+  - `mmsim-gui --algo PATH` starts with that solver selected: the solver list gets its entry.
+  - Where: `crates/mm-gui/src/app.rs` (`new_in`).
+  - Tested: `the_algo_argument_selects_that_solver`.
 - 🐛 **GUI-5 solver-launch-blocks-ui**
   - `mmsim-gui` builds and starts the selected solver when a run starts.
   - Bug: the build (gcc, g++ or cargo) and the process start run on the UI thread, so the window freezes until they

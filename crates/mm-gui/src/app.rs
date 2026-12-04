@@ -83,7 +83,7 @@ impl MicromouseGuiApp {
 
         let maze_presets = discover_mazes(&root_dir);
         let robot_presets = discover_robots(&root_dir);
-        let algo_presets = discover_algos(&root_dir);
+        let mut algo_presets = discover_algos(&root_dir);
 
         let mut selected_maze_idx = 0usize;
         let mut maze = maze_presets
@@ -141,8 +141,7 @@ impl MicromouseGuiApp {
                         .and_then(|s| s.to_str())
                         .unwrap_or("Custom Solver")
                         .to_owned();
-                    let mut presets_tmp = algo_presets.clone();
-                    presets_tmp.push(NamedEntry {
+                    algo_presets.push(NamedEntry {
                         label,
                         path: Some(p),
                     });

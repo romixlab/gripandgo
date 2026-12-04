@@ -142,6 +142,24 @@ fn verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls() {
 }
 
 #[test]
+fn the_algo_argument_selects_that_solver() {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let template = manifest.join("../../examples/c_template/template.c");
+    let args = [
+        "mmsim-gui".to_owned(),
+        "--algo".to_owned(),
+        template.display().to_string(),
+    ];
+    let app = MicromouseGuiApp::new_in(manifest, &args, Recording::temporary().unwrap());
+    let selected = app.algo_presets.get(app.selected_algo_idx);
+    assert_eq!(
+        selected.and_then(|e| e.path.as_deref()),
+        Some(template.as_path()),
+        "the solver --algo names is the one selected"
+    );
+}
+
+#[test]
 fn every_run_the_app_plays_is_a_run_of_its_tape() {
     let dir = std::env::temp_dir().join(format!("mm_gui_app_tape_{}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();
