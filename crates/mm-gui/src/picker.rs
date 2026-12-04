@@ -25,6 +25,52 @@ pub(crate) struct FilePickerModal {
     pub(crate) title: &'static str,
 }
 
+impl FilePickerModal {
+    /// The entries of the current folder, folders first: a click opens a folder or picks a file of the picker's
+    /// extensions; the file picked to load, if any.
+    fn list_dir(&mut self, ui: &mut egui::Ui) -> Option<PathBuf> {
+        let rd = fs::read_dir(&self.current_dir).ok()?;
+        let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        entries.sort_by(|a, b| {
+            b.is_dir()
+                .cmp(&a.is_dir())
+                .then_with(|| a.file_name().cmp(&b.file_name()))
+        });
+
+        let mut chosen = None;
+        for path in entries {
+            let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            if fname.starts_with('.') {
+                continue;
+            }
+            if path.is_dir() {
+                if ui
+                    .selectable_label(false, format!("📁  {fname}/"))
+                    .clicked()
+                {
+                    self.current_dir = path;
+                }
+                continue;
+            }
+            let ext = path
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if self.extensions.contains(&ext.as_str())
+                && ui.selectable_label(false, format!("📄  {fname}")).clicked()
+            {
+                if self.purpose == PickerPurpose::SaveMaze {
+                    self.save_filename = fname.to_owned();
+                } else {
+                    chosen = Some(path);
+                }
+            }
+        }
+        chosen
+    }
+}
+
 impl MicromouseGuiApp {
     pub(crate) fn show_file_picker_modal(&mut self, ctx: &egui::Context) {
         let Some(mut modal) = self.picker.take() else {
@@ -59,46 +105,8 @@ impl MicromouseGuiApp {
                 egui::ScrollArea::vertical()
                     .max_height(260.0)
                     .show(ui, |ui| {
-                        if let Ok(rd) = fs::read_dir(&modal.current_dir) {
-                            let mut entries: Vec<PathBuf> =
-                                rd.flatten().map(|e| e.path()).collect();
-                            entries.sort_by(|a, b| {
-                                b.is_dir()
-                                    .cmp(&a.is_dir())
-                                    .then_with(|| a.file_name().cmp(&b.file_name()))
-                            });
-
-                            for path in entries {
-                                let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                                if fname.starts_with('.') {
-                                    continue;
-                                }
-                                if path.is_dir() {
-                                    if ui
-                                        .selectable_label(false, format!("📁  {fname}/"))
-                                        .clicked()
-                                    {
-                                        modal.current_dir = path;
-                                    }
-                                } else {
-                                    let ext = path
-                                        .extension()
-                                        .and_then(|s| s.to_str())
-                                        .unwrap_or("")
-                                        .to_ascii_lowercase();
-                                    if modal.extensions.contains(&ext.as_str())
-                                        && ui
-                                            .selectable_label(false, format!("📄  {fname}"))
-                                            .clicked()
-                                    {
-                                        if modal.purpose == PickerPurpose::SaveMaze {
-                                            modal.save_filename = fname.to_owned();
-                                        } else {
-                                            chosen_path = Some(path);
-                                        }
-                                    }
-                                }
-                            }
+                        if let Some(path) = modal.list_dir(ui) {
+                            chosen_path = Some(path);
                         }
                     });
 

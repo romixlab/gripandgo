@@ -540,27 +540,38 @@ fn nearest_editable_wall(maze: &Maze, wx: f32, wy: f32) -> Option<WallEdge> {
         return None;
     }
     // Skip locked outer perimeter walls
-    if (col == 0 && dir == CardinalDir::West)
-        || (col + 1 == maze.width && dir == CardinalDir::East)
-        || (row == 0 && dir == CardinalDir::South)
-        || (row + 1 == maze.height && dir == CardinalDir::North)
-    {
+    if on_perimeter(maze, (col, row), dir) {
         return None;
     }
 
-    let x0 = col as f32 * cs;
-    let y0 = row as f32 * cs;
-    let seg = match dir {
-        CardinalDir::North => ((x0, y0 + cs), (x0 + cs, y0 + cs)),
-        CardinalDir::South => ((x0, y0), (x0 + cs, y0)),
-        CardinalDir::East => ((x0 + cs, y0), (x0 + cs, y0 + cs)),
-        CardinalDir::West => ((x0, y0), (x0, y0 + cs)),
-    };
+    let (p0, p1) = wall_segment((col, row), cs, dir);
     Some(WallEdge {
         col,
         row,
         dir,
-        p0: seg.0,
-        p1: seg.1,
+        p0,
+        p1,
     })
+}
+
+/// Whether the `dir` side of cell `(col, row)` is on the maze's outer wall.
+fn on_perimeter(maze: &Maze, (col, row): (u32, u32), dir: CardinalDir) -> bool {
+    match dir {
+        CardinalDir::West => col == 0,
+        CardinalDir::East => col + 1 == maze.width,
+        CardinalDir::South => row == 0,
+        CardinalDir::North => row + 1 == maze.height,
+    }
+}
+
+/// The end points in meters of the `dir` side of cell `(col, row)`, cells `cs` wide.
+fn wall_segment((col, row): (u32, u32), cs: f32, dir: CardinalDir) -> ((f32, f32), (f32, f32)) {
+    let x0 = col as f32 * cs;
+    let y0 = row as f32 * cs;
+    match dir {
+        CardinalDir::North => ((x0, y0 + cs), (x0 + cs, y0 + cs)),
+        CardinalDir::South => ((x0, y0), (x0 + cs, y0)),
+        CardinalDir::East => ((x0 + cs, y0), (x0 + cs, y0 + cs)),
+        CardinalDir::West => ((x0, y0), (x0, y0 + cs)),
+    }
 }
