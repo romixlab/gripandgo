@@ -43,7 +43,6 @@ impl MicromouseSolver for Echo {
 }
 
 fn config(maze_width: u8) -> ConfigOwned {
-    let zero = mm_api::Length::bounded(0);
     ConfigOwned {
         maze_width,
         maze_height: 16,
@@ -53,10 +52,10 @@ fn config(maze_width: u8) -> ConfigOwned {
         start: Cell { col: 0, row: 0 },
         goals: vec![Cell { col: 7, row: 7 }],
         robot: Robot {
-            length: zero,
-            width: zero,
-            wheel_track: zero,
-            wheelbase: zero,
+            length: mm_api::Length::bounded(0),
+            width: mm_api::Length::bounded(0),
+            wheel_track: mm_api::Length::bounded(0),
+            wheelbase: mm_api::Length::bounded(0),
             mass: mm_api::Mass::bounded(100_000),
             mu_static: mm_api::Friction::bounded(1_000),
             mu_kinetic: mm_api::Friction::bounded(800),
@@ -66,6 +65,8 @@ fn config(maze_width: u8) -> ConfigOwned {
 
 fn frame(tick: u32) -> SensorFrame {
     let zero = mm_api::Length::bounded(0);
+    let travelled = mm_api::Length::bounded(0);
+    let corner = mm_api::Position::from_raw(0);
     SensorFrame {
         tick,
         time: mm_api::Time::bounded(u64::from(tick) * 20_000),
@@ -90,12 +91,12 @@ fn frame(tick: u32) -> SensorFrame {
             accel_lat: mm_api::Acceleration::bounded(0),
         },
         odometry: Odometry {
-            left: zero,
-            right: zero,
+            left: travelled,
+            right: travelled,
             forward_speed: Speed::bounded(0),
             lateral_speed: Speed::bounded(0),
-            x: zero,
-            y: zero,
+            x: corner,
+            y: corner,
             cell: Cell { col: 0, row: 0 },
         },
         slipping: false,

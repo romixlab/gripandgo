@@ -17,6 +17,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mmsim-gui` runs on eframe and egui 0.36 with the wgpu renderer instead of glow (GUI-2).
 - Breaking: C ABI version 2 carries fixed-point integers (`front_um`, `speed_um_per_s`); version 1 solvers no longer load.
 - Breaking: a Rust solver is a binary calling `micromouse_sdk::run`; `export_solver!` and `cdylib` solvers are gone.
+- Breaking: the contract's lengths name their quantity (`Length<Width>`) and odometry `x`, `y` are maze-corner points; same wire bytes.
 - Mazes with more than 4 goals or a side over 255 cells are rejected on load.
 
 ### Fixed

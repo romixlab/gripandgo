@@ -19,10 +19,13 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The solver contract as a wire_weaver API with `ww_si` fixed-point quantities.
   - The solver serves `init`, `step` and its state; the simulator calls `step` each sensor tick and waits for the answer.
   - Each loaded solver runs in a process of its own over a local socket; the built-in demo and tests run in process.
+  - Lengths name their quantity (`Length<Width>`, `Length<Distance>`); odometry positions are points from the maze's
+    corner (`Position`). The wire carries the same integers.
   - Where: `crates/mm_api/src/lib.rs`, `sdk/rust/`, `crates/mm-core/src/solver/`, `crates/mm-launch/`,
     `crates/mm-solver-host/`; described in `docs/contract.md`.
   - Tested: `in_process_step_roundtrip`, `a_hung_solver_times_out`,
-    `c_and_cpp_templates_run_through_the_solver_host`, the ABI layout test.
+    `c_and_cpp_templates_run_through_the_solver_host`, the ABI layout test,
+    `quantities_and_points_are_their_integers_on_the_wire`.
 - 📋 **SIM-5 tape-recording**
   - Runs recorded at full rate as eventfull runs on ww_tape: series, state, span and instant tracks, one project per sweep.
   - Open: everything; replaces the 60 Hz `FrameSnapshot` list and the JSON replay.

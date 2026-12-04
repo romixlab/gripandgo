@@ -50,7 +50,7 @@ A `Command` says what the wheels do until the next tick:
 
 ### Units and fixed-point numbers
 
-Every number in the contract is a fixed-point integer whose unit and step are part of its type. A length, for example, is `Length = Fixed<Meter, Micro, i32>`: an `i32` that counts micrometres. A range of 0.15 m crosses the contract as the integer 150 000. The types come from `ww_si`, wire_weaver's set of physical units, built on the `exact_units` crate.
+Every number in the contract is a fixed-point integer whose unit and step are part of its type. A speed, for example, is `Speed = Fixed<units::Speed, Micro, i32>`: an `i32` that counts micrometres per second. A speed of 0.7 m/s crosses the contract as the integer 700 000. The types come from `ww_si`, wire_weaver's set of physical units, built on the `exact_units` crate.
 
 | Quantity | Step | Range |
 |---|---|---|
@@ -63,9 +63,29 @@ Every number in the contract is a fixed-point integer whose unit and step are pa
 | Mass | 1 mg | 4 294 kg |
 | Friction coefficient | 0.001 | 0 to 65.535 |
 
-The simulator computes in floats and converts at the edge of the contract. It rounds to the nearest step, and a tie goes to the even neighbour. A solver therefore sees the same integers on every machine and in every language.
+### What a length measures
+
+A length also says what it measures. `Length<Q> = Fixed<Of<Q, Meter>, Micro, i32>` counts micrometres of the quantity `Q`, so the robot's width and its length are different types, and the compiler refuses one where the other belongs. The quantities come from the tree of `exact_units`, where `Width`, `Distance` and the rest are children of a plain length. Two are declared in `mm_api` itself with `quantity!`: `BodyLength`, a length from nose to tail, and `Thickness`.
+
+| Field | Quantity | What it is |
+|---|---|---|
+| `Robot::length` | `BodyLength` | The chassis from nose to tail |
+| `Robot::width`, `Robot::wheel_track` | `Width` | Lengths across the chassis |
+| `Robot::wheelbase` | `Distance` | From one axle to the other |
+| `Config::cell_size` | `Distance` | From one post's centre to the next |
+| `Config::wall_thickness` | `Thickness` | A wall from one face to the other |
+| `Ranges` | `Distance` | From a sensor to the wall it sees |
+| `Odometry::left`, `Odometry::right` | `PathLength` | How far each wheel rolled along its path |
+
+The odometry's `x` and `y` are positions, not lengths. A position is a `Point` of `exact_units`, `Position = Point<MazeCorner, Fixed<Meter, Micro, i32>>`: a point measured from the origin `MazeCorner`, the maze's south-west corner. The difference of two positions is a length, and two positions do not add up. Where the corner lies is known only to a run, so a position does not convert to another origin.
 
 Positions use the maze's frame. The origin is the south-west corner of cell (0, 0), x points east and y points north. Heading 0 points east, and angles grow counter-clockwise.
+
+On the wire each of them is the same integer as a plain `i32`. The quantity and the origin live only in the types.
+
+### Rounding at the edge
+
+The simulator computes in floats and converts at the edge of the contract. It rounds to the nearest step, and a tie goes to the even neighbour. A solver therefore sees the same integers on every machine and in every language.
 
 ## Where a solver runs
 
@@ -202,7 +222,7 @@ fn main() -> Result<(), RunError> {
 }
 ```
 
-The values are the contract's `Fixed` types. `Speed::bounded(700_000)` is 700 000 µm/s, and `frame.ranges.front.get()` is the front range in micrometres. To compute in metres, convert with `exact_units`: `Fixed::<units::Speed, One, f32>::try_new(0.7)` and then `to_rounded::<Micro, i32>(Rounding::NearestEven)` gives the contract's speed. The template shows both directions.
+The values are the contract's `Fixed` types. `Speed::bounded(700_000)` is 700 000 µm/s, and `frame.ranges.front.get()` is the front range in micrometres. A position is a `Point`: `frame.odometry.x.raw()` is the robot's distance east of the maze's corner in micrometres. To compute in metres, convert with `exact_units`: `Fixed::<units::Speed, One, f32>::try_new(0.7)` and then `to_rounded::<Micro, i32>(Rounding::NearestEven)` gives the contract's speed. The template shows both directions.
 
 `phase` and `target` are trait methods with defaults; override them to report the solver's state.
 

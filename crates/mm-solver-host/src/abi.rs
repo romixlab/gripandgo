@@ -205,8 +205,8 @@ impl From<&SensorFrame> for MmSensorFrame {
                 right_um: o.right.get(),
                 forward_speed_um_per_s: o.forward_speed.get(),
                 lateral_speed_um_per_s: o.lateral_speed.get(),
-                x_um: o.x.get(),
-                y_um: o.y.get(),
+                x_um: o.x.raw(),
+                y_um: o.y.raw(),
                 cell: cell(o.cell),
             },
         }

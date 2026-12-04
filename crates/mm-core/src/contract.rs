@@ -11,7 +11,8 @@ use crate::sim::SimSettings;
 use mm_api::ww_si::prefix::{Kilo, One};
 use mm_api::ww_si::{Fixed, FixedScale, Rounding, Storage, Unit, units};
 use mm_api::{
-    Cell, Command, ConfigOwned, GOALS_MAX, Imu, Odometry, Ranges, Robot, SensorFrame, Walls,
+    Cell, Command, ConfigOwned, GOALS_MAX, Imu, Odometry, Position, Ranges, Robot, SensorFrame,
+    Walls,
 };
 
 /// How a float becomes a whole number of a contract type's steps.
@@ -175,8 +176,8 @@ pub fn frame(r: &SensorReading) -> Result<SensorFrame, ConvertError> {
             right: quantize("odometry right", r.encoder_right_m)?,
             forward_speed: quantize("forward_speed", r.forward_speed_mps)?,
             lateral_speed: quantize("lateral_speed", r.lateral_speed_mps)?,
-            x: quantize("x", r.x_m)?,
-            y: quantize("y", r.y_m)?,
+            x: Position::new(quantize("x", r.x_m)?),
+            y: Position::new(quantize("y", r.y_m)?),
             cell: cell("cell col", "cell row", (r.col, r.row))?,
         },
         slipping: r.slipping,
@@ -219,11 +220,11 @@ pub fn drive(command: &Command) -> Option<Drive> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mm_api::{Length, Speed};
+    use mm_api::{Distance, Length, Speed};
 
     #[test]
     fn rounds_to_the_nearest_micrometre() {
-        let x: Length = quantize("x", 0.123_456_7).unwrap();
+        let x: Length<Distance> = quantize("x", 0.123_456_7).unwrap();
         assert_eq!(x.get(), 123_457);
         let v: Speed = quantize("v", -0.65).unwrap();
         assert_eq!(v.get(), -650_000);

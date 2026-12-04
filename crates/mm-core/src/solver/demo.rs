@@ -2,12 +2,12 @@
 
 use micromouse_sdk::MicromouseSolver;
 use mm_api::{
-    Acceleration, Angle, Command, ConfigOwned, Length, Phase, ReplyOwned, SensorFrame, SolverFault,
-    Speed, YawRate,
+    Acceleration, Angle, Command, ConfigOwned, Distance, Length, Phase, ReplyOwned, SensorFrame,
+    SolverFault, Speed, YawRate,
 };
 
 /// Open corridor ahead: more free range than this.
-const FRONT_FREE: Length = Length::bounded(85_000);
+const FRONT_FREE: Length<Distance> = Length::bounded(85_000);
 /// Cruising speed, 0.65 m/s.
 const CRUISE: Speed = Speed::bounded(650_000);
 const CRUISE_ACCEL: Acceleration = Acceleration::bounded(4_500);

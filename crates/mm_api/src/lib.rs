@@ -5,18 +5,33 @@
 //! [`Micromouse::init`] with the run's [Config]. A host observes the solver's own state through [Solver].
 //!
 //! Every number carries its unit, step and storage in its type ([`exact_units`](ww_si::exact_units) through `ww_si`):
-//! lengths in µm, speeds in µm/s, angles in µrad. On the wire each is exactly its integer.
+//! lengths in µm, speeds in µm/s, angles in µrad. A length also names its quantity ([Length]), and a position in the
+//! maze its origin ([Position]). On the wire each is exactly its integer.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
-use ww_si::Fixed;
 use ww_si::prefix::{Micro, Milli};
-use ww_si::units;
+use ww_si::units::{self, Meter, Of};
+use ww_si::{Fixed, Offset, Point, quantities};
 
 pub use ww_si;
+pub use ww_si::quantities::{Distance, PathLength, Width};
 
-/// A length or a position along an axis: ±2 147 m in steps of 1 µm.
-pub type Length = Fixed<units::Meter, Micro, i32>;
+/// A length that measures the quantity `Q`: ±2 147 m in steps of 1 µm.
+///
+/// The quantity says what the length is. A [Width] is a length across, a [Distance] one between two points, a
+/// [`PathLength`] one along a path, a [`BodyLength`] one from nose to tail. All are micrometres on the wire, yet one
+/// is not taken for another:
+///
+/// ```compile_fail
+/// use mm_api::{BodyLength, Length, Width};
+///
+/// let width: Length<Width> = Length::bounded(76_000);
+/// let _: Length<BodyLength> = width;
+/// ```
+pub type Length<Q> = Fixed<Of<Q, Meter>, Micro, i32>;
+/// A position along an axis of the maze, from its south-west corner: ±2 147 m in steps of 1 µm.
+pub type Position = Point<MazeCorner, Fixed<Meter, Micro, i32>>;
 /// A speed: ±2 147 m/s in steps of 1 µm/s.
 pub type Speed = Fixed<units::Speed, Micro, i32>;
 /// An acceleration: ±2 147 km/s² in steps of 1 mm/s².
@@ -33,6 +48,31 @@ pub type Period = Fixed<units::Second, Micro, u32>;
 pub type Mass = Fixed<units::Gram, Milli, u32>;
 /// A friction coefficient: 0 to 65.535 in steps of 0.001.
 pub type Friction = Fixed<units::Ratio, Milli, u16>;
+
+ww_si::quantity! {
+    /// A body's length along its direction of travel, nose to tail: not its width.
+    pub struct BodyLength: quantities::Length;
+    /// A wall's or a plate's extent through it, from face to face.
+    pub struct Thickness: quantities::Length;
+}
+
+/// The maze's south-west corner: the zero of [`MazeCorner`], which only a run knows where it lies.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct MazeCornerZero;
+
+impl ww_si::Reference for MazeCornerZero {
+    const ID: ww_si::MarkerId<'static> = ww_si::MarkerId {
+        crate_name: "mm_api",
+        name: "MazeCornerZero",
+    };
+    const NAME: &'static str = "the maze's south-west corner";
+    const HOW: ww_si::ReferenceHow = ww_si::ReferenceHow::RunTime;
+}
+
+ww_si::origin! {
+    /// The origin of [Position]: the maze's south-west corner, in metres.
+    pub struct MazeCorner { unit: Meter, symbol: "m from the maze corner", offset: Offset::ZERO, reference: MazeCornerZero }
+}
 
 /// A micromouse, as its solver serves it.
 #[ww_api_root]
@@ -82,8 +122,9 @@ pub struct Config<'i> {
     /// Cells from south to north.
     pub maze_height: u8,
     /// From one post's centre to the next.
-    pub cell_size: Length,
-    pub wall_thickness: Length,
+    pub cell_size: Length<Distance>,
+    /// A wall's thickness, from one face to the other.
+    pub wall_thickness: Length<Thickness>,
     /// Time between two [steps](Micromouse::step).
     pub step_period: Period,
     pub start: Cell,
@@ -100,13 +141,13 @@ pub struct Config<'i> {
 )]
 pub struct Robot {
     /// Chassis length, nose to tail.
-    pub length: Length,
+    pub length: Length<BodyLength>,
     /// Chassis width.
-    pub width: Length,
+    pub width: Length<Width>,
     /// Between the wheels' contact patches, across.
-    pub wheel_track: Length,
+    pub wheel_track: Length<Width>,
     /// Between the axles, along.
-    pub wheelbase: Length,
+    pub wheelbase: Length<Distance>,
     pub mass: Mass,
     /// The tyres' static friction coefficient.
     pub mu_static: Friction,
@@ -148,15 +189,15 @@ pub struct SensorFrame {
 )]
 pub struct Ranges {
     /// Straight ahead.
-    pub front: Length,
+    pub front: Length<Distance>,
     /// 45° to the left.
-    pub front_left: Length,
+    pub front_left: Length<Distance>,
     /// 45° to the right.
-    pub front_right: Length,
+    pub front_right: Length<Distance>,
     /// 90° to the left.
-    pub left: Length,
+    pub left: Length<Distance>,
     /// 90° to the right.
-    pub right: Length,
+    pub right: Length<Distance>,
 }
 
 /// Walls of the current cell the rangefinders see.
@@ -197,15 +238,17 @@ pub struct Imu {
 )]
 pub struct Odometry {
     /// Distance the left wheel rolled since [init](Micromouse::init).
-    pub left: Length,
+    pub left: Length<PathLength>,
     /// Distance the right wheel rolled.
-    pub right: Length,
+    pub right: Length<PathLength>,
     /// Along the chassis, forward positive.
     pub forward_speed: Speed,
     /// Across the chassis, left positive.
     pub lateral_speed: Speed,
-    pub x: Length,
-    pub y: Length,
+    /// East of the maze's south-west corner.
+    pub x: Position,
+    /// North of the maze's south-west corner.
+    pub y: Position,
     /// The cell the pose is in.
     pub cell: Cell,
 }
@@ -285,4 +328,47 @@ pub enum Phase {
     SpeedRun,
     /// The run is over.
     Done,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [Odometry] as plain integers: the layout its fields had before they named their quantities.
+    #[derive_shrink_wrap(borrowed, derive(Debug, PartialEq))]
+    struct PlainOdometry {
+        left: i32,
+        right: i32,
+        forward_speed: i32,
+        lateral_speed: i32,
+        x: i32,
+        y: i32,
+        cell: Cell,
+    }
+
+    #[test]
+    fn quantities_and_points_are_their_integers_on_the_wire() {
+        let typed = Odometry {
+            left: Length::bounded(1_250_000),
+            right: Length::bounded(-3),
+            forward_speed: Speed::bounded(700_000),
+            lateral_speed: Speed::bounded(-12),
+            x: Position::from_raw(90_000),
+            y: Position::from_raw(2_790_000),
+            cell: Cell { col: 0, row: 15 },
+        };
+        let plain = PlainOdometry {
+            left: 1_250_000,
+            right: -3,
+            forward_speed: 700_000,
+            lateral_speed: -12,
+            x: 90_000,
+            y: 2_790_000,
+            cell: Cell { col: 0, row: 15 },
+        };
+        let (mut a, mut b) = ([0u8; 64], [0u8; 64]);
+        let typed_bytes = typed.to_ww_bytes(&mut a).unwrap();
+        assert_eq!(typed_bytes, plain.to_ww_bytes(&mut b).unwrap());
+        assert_eq!(Odometry::from_ww_bytes(typed_bytes).unwrap(), typed);
+    }
 }
