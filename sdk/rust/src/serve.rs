@@ -51,19 +51,22 @@ fn make(solver: SharedSolver) -> impl Fn(&Connection) -> SolverBackend {
 
 /// Serves `solver` in this process at the in-process `path` until `shutdown` completes.
 ///
-/// A client in the same process connects with `in_process_path(path)`.
-pub async fn serve_in_process(
+/// `path` is listened on when this returns, before the future runs: a client in the same process may connect with
+/// `in_process_path(path)` at once.
+pub fn serve_in_process<S: Future<Output = ()>>(
     solver: SharedSolver,
     path: &str,
-    shutdown: impl Future<Output = ()>,
-) {
+    shutdown: S,
+) -> impl Future<Output = ()> + use<S> {
     let listener = InProcessListener::new(path, MESSAGE_LEN_MAX);
-    match Server::new(TokioClock::new())
-        .serve(link(), listener, make(solver), shutdown)
-        .await
-    {
-        Ok(()) => {}
-        Err(never) => match never {},
+    async move {
+        match Server::new(TokioClock::new())
+            .serve(link(), listener, make(solver), shutdown)
+            .await
+        {
+            Ok(()) => {}
+            Err(never) => match never {},
+        }
     }
 }
 

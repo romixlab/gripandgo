@@ -124,14 +124,12 @@ impl SolverLink {
             IN_PROCESS_SERIAL.fetch_add(1, Ordering::Relaxed)
         );
         let (stop, stopped) = oneshot::channel::<()>();
-        let served = path.clone();
-        server.spawn(async move {
-            micromouse_sdk::serve_in_process(solver, &served, async {
-                // a dropped sender stops the server as well
-                stopped.await.ok();
-            })
-            .await;
+        // listened on from here, so the client below finds the path
+        let serving = micromouse_sdk::serve_in_process(solver, &path, async {
+            // a dropped sender stops the server as well
+            stopped.await.ok();
         });
+        server.spawn(serving);
         let connect = Client::config(|c| c.in_process_path(path.clone())).connect();
         Self::connected(runtime("mmsim-solver")?, connect, Some((stop, server)))
     }

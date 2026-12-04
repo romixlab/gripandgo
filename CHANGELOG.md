@@ -23,6 +23,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- An in-process solver, the built-in demo among them, no longer fails now and then to connect when a run starts.
 - A physics rate that is no number is refused when the run starts instead of hanging it.
 - Solver ticks fall exactly on every 20th physics step; late in a run one could come a step late.
 - A robot profile with a NaN value is refused on load.

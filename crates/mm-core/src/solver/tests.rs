@@ -168,3 +168,11 @@ fn a_hung_solver_times_out() {
     assert!(matches!(link.step(frame(0)), Err(SolverError::Call(_))));
     assert!(started.elapsed() < Duration::from_millis(CALL_TIME_MS_MAX + 400));
 }
+
+#[test]
+fn an_in_process_solver_takes_a_connection_at_once() {
+    // the client connects right after the server is spawned: the path must be listened on by then
+    for _ in 0..50 {
+        SolverLink::in_process(Echo { phase: Phase::Idle }).unwrap();
+    }
+}
