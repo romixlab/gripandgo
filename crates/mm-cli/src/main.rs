@@ -34,8 +34,8 @@ enum CliTrailMode {
 impl From<CliTrailMode> for TrailColorMode {
     fn from(v: CliTrailMode) -> Self {
         match v {
-            CliTrailMode::Progress => TrailColorMode::RunProgress,
-            CliTrailMode::Speed => TrailColorMode::SpeedAndGrip,
+            CliTrailMode::Progress => Self::RunProgress,
+            CliTrailMode::Speed => Self::SpeedAndGrip,
         }
     }
 }
@@ -58,10 +58,10 @@ enum CliWallDir {
 impl From<CliWallDir> for CardinalDir {
     fn from(d: CliWallDir) -> Self {
         match d {
-            CliWallDir::North => CardinalDir::North,
-            CliWallDir::East => CardinalDir::East,
-            CliWallDir::South => CardinalDir::South,
-            CliWallDir::West => CardinalDir::West,
+            CliWallDir::North => Self::North,
+            CliWallDir::East => Self::East,
+            CliWallDir::South => Self::South,
+            CliWallDir::West => Self::West,
         }
     }
 }
@@ -74,7 +74,7 @@ enum Commands {
         #[arg(short, long)]
         maze: Option<String>,
 
-        /// Generate an on-the-fly solvable maze of size WxH (e.g. `16x16` or `8x8`) instead of loading a file
+        /// Generate an on-the-fly solvable maze of size `WxH` (e.g. `16x16` or `8x8`) instead of loading a file
         #[arg(long)]
         gen_maze: Option<String>,
 
@@ -261,7 +261,7 @@ enum MazeCommands {
 
 #[derive(Subcommand)]
 enum CadCommands {
-    /// Inspect dimensions, volume, CoM, rotational inertia I_zz, and 2D hull of a 3D CAD file
+    /// Inspect dimensions, volume, `CoM`, rotational inertia `I_zz`, and 2D hull of a 3D CAD file
     Info {
         cad: PathBuf,
         #[arg(long, default_value_t = 95.0)]
@@ -299,7 +299,7 @@ enum AlgoCommands {
 fn main() {
     let cli = Cli::parse();
     if let Err(err) = run_cli(cli) {
-        eprintln!("Error: {}", err);
+        eprintln!("Error: {err}");
         std::process::exit(1);
     }
 }
@@ -492,7 +492,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 for &ms in &mus {
                     let mk = (ms * kinetic_ratio).clamp(0.04, ms * 0.95);
                     let profile = RobotProfile {
-                        name: format!("{:.0}g_mu{:.2}", mg, ms),
+                        name: format!("{mg:.0}g_mu{ms:.2}"),
                         mass_kg: (mg / 1000.0).max(0.010),
                         mu_static: ms,
                         mu_kinetic: mk,
@@ -516,7 +516,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     let sum = sim.run_to_completion(stop_on_first_goal);
                     let goal_str = sum
                         .first_goal_time_s
-                        .map(|t| format!("{:.2}", t))
+                        .map(|t| format!("{t:.2}"))
                         .unwrap_or_else(|| "   --".into());
                     println!(
                         "{:>8.1} | {:>6.2} | {:>6.2} | {:>7} | {:>9} | {:>9.2} | {:>8.2} | {:>6.1}% | {:>5}",
@@ -660,10 +660,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     model.com_offset_m[1] * 1000.0,
                     model.com_offset_m[2] * 1000.0
                 );
-                println!(
-                    "  Yaw Inertia I_zz : {:.3e} kg*m^2 (at {:.1} g)",
-                    izz, mass_g
-                );
+                println!("  Yaw Inertia I_zz : {izz:.3e} kg*m^2 (at {mass_g:.1} g)");
                 println!(
                     "  2D Hull Vertices : {} convex polygon vertices",
                     model.footprint_hull.len()
@@ -748,7 +745,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
         } => {
             let txt = fs::read_to_string(&replay).map_err(|e| e.to_string())?;
             let rec: ReplayRecording =
-                serde_json::from_str(&txt).map_err(|e| format!("Invalid replay JSON: {}", e))?;
+                serde_json::from_str(&txt).map_err(|e| format!("Invalid replay JSON: {e}"))?;
             print_summary(&rec.summary, &rec.cad);
 
             let up_to = at_time.map(|t| {
@@ -783,12 +780,7 @@ fn parse_dims(spec: &str) -> Result<(u32, u32), String> {
     let w = parts
         .next()
         .and_then(|s| s.parse::<u32>().ok())
-        .ok_or_else(|| {
-            format!(
-                "Invalid maze dimensions '{}', expected WxH (e.g. 16x16)",
-                spec
-            )
-        })?;
+        .ok_or_else(|| format!("Invalid maze dimensions '{spec}', expected WxH (e.g. 16x16)"))?;
     let h = parts
         .next()
         .and_then(|s| s.parse::<u32>().ok())
@@ -820,11 +812,11 @@ fn resolve_maze(root: &Path, spec: Option<&str>) -> Result<Maze, String> {
             if in_assets.exists() {
                 return Maze::load_from_path(&in_assets);
             }
-            let with_ext = mazes_dir.join(format!("{}.maze", s));
+            let with_ext = mazes_dir.join(format!("{s}.maze"));
             if with_ext.exists() {
                 return Maze::load_from_path(&with_ext);
             }
-            Err(format!("Could not find maze '{}'", s))
+            Err(format!("Could not find maze '{s}'"))
         }
     }
 }
@@ -845,13 +837,13 @@ fn resolve_robot(root: &Path, spec: Option<&str>) -> Result<(RobotProfile, CadMo
                 PathBuf::from(s),
                 root.join(s),
                 models_dir.join(s),
-                models_dir.join(format!("{}.toml", s)),
+                models_dir.join(format!("{s}.toml")),
             ] {
                 if candidate.exists() {
                     return RobotProfile::load_toml(&candidate);
                 }
             }
-            Err(format!("Could not find robot profile '{}'", s))
+            Err(format!("Could not find robot profile '{s}'"))
         }
     }
 }
@@ -863,7 +855,7 @@ fn resolve_solver(
 ) -> Result<(String, Box<dyn MicromouseSolver>), String> {
     if spec.eq_ignore_ascii_case("builtin") {
         return Ok((
-            "Built-in Demo (Corridor Cruiser)".to_string(),
+            "Built-in Demo (Corridor Cruiser)".to_owned(),
             Box::new(BuiltinDemoSolver::new()),
         ));
     }
@@ -876,13 +868,12 @@ fn resolve_solver(
     for c in candidates {
         if c.exists() {
             let plugin = DynamicPluginSolver::load_any(&c, sdk_root)?;
-            let name = plugin.display_name().to_string();
+            let name = plugin.display_name().to_owned();
             return Ok((name, Box::new(plugin)));
         }
     }
     Err(format!(
-        "Could not locate solver '{}'. Pass a path to .c, .cpp, Cargo.toml, .so, or 'builtin'.",
-        spec
+        "Could not locate solver '{spec}'. Pass a path to .c, .cpp, Cargo.toml, .so, or 'builtin'."
     ))
 }
 
@@ -940,7 +931,7 @@ fn print_summary(s: &RunSummary, cad: &CadModel) {
                 s.first_goal_time_s.unwrap_or(0.0)
             )
         } else {
-            "NO".to_string()
+            "NO".to_owned()
         }
     );
     println!("  Total Sim Time : {:.2} s", s.total_sim_time_s);

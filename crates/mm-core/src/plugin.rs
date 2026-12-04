@@ -81,7 +81,7 @@ impl DynamicPluginSolver {
         })?;
 
         let c_path = CString::new(unique_so.to_string_lossy().as_bytes())
-            .map_err(|_| "Invalid path bytes for dlopen".to_string())?;
+            .map_err(|_| "Invalid path bytes for dlopen".to_owned())?;
 
         unsafe {
             // Clear previous errors
@@ -90,7 +90,7 @@ impl DynamicPluginSolver {
             if handle.is_null() {
                 let err_ptr = libc::dlerror();
                 let msg = if err_ptr.is_null() {
-                    "unknown dlopen error".to_string()
+                    "unknown dlopen error".to_owned()
                 } else {
                     CStr::from_ptr(err_ptr).to_string_lossy().into_owned()
                 };
@@ -109,8 +109,7 @@ impl DynamicPluginSolver {
                 if v != MM_ABI_VERSION {
                     libc::dlclose(handle);
                     return Err(format!(
-                        "Plugin ABI version mismatch: expected {}, got {}",
-                        MM_ABI_VERSION, v
+                        "Plugin ABI version mismatch: expected {MM_ABI_VERSION}, got {v}"
                     ));
                 }
             }
@@ -133,24 +132,24 @@ impl DynamicPluginSolver {
 
             let sym_name = CString::new("mm_algorithm_name").unwrap();
             let name_ptr = libc::dlsym(handle, sym_name.as_ptr());
-            let name = if !name_ptr.is_null() {
-                let name_fn: AlgoNameFn = std::mem::transmute(name_ptr);
-                let s_ptr = name_fn();
-                if !s_ptr.is_null() {
-                    CStr::from_ptr(s_ptr).to_string_lossy().into_owned()
-                } else {
-                    orig_path
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("Plugin")
-                        .to_string()
-                }
-            } else {
+            let name = if name_ptr.is_null() {
                 orig_path
                     .file_name()
                     .and_then(|s| s.to_str())
                     .unwrap_or("Plugin")
-                    .to_string()
+                    .to_owned()
+            } else {
+                let name_fn: AlgoNameFn = std::mem::transmute(name_ptr);
+                let s_ptr = name_fn();
+                if s_ptr.is_null() {
+                    orig_path
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Plugin")
+                        .to_owned()
+                } else {
+                    CStr::from_ptr(s_ptr).to_string_lossy().into_owned()
+                }
             };
 
             Ok(Self {
@@ -168,12 +167,12 @@ impl DynamicPluginSolver {
 impl MicromouseSolver for DynamicPluginSolver {
     fn init(&mut self, config: &MmConfig) {
         unsafe {
-            (self.init_fn)(config as *const MmConfig);
+            (self.init_fn)(std::ptr::from_ref::<MmConfig>(config));
         }
     }
 
     fn step(&mut self, sensors: &MmSensorReading) -> MmCommand {
-        unsafe { (self.step_fn)(sensors as *const MmSensorReading) }
+        unsafe { (self.step_fn)(std::ptr::from_ref::<MmSensorReading>(sensors)) }
     }
 }
 
@@ -249,7 +248,7 @@ fn compile_c_or_cpp(src: &Path, sdk_root: &Path, is_cpp: bool) -> Result<PathBuf
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
 
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("solver");
-    let out_so = out_dir.join(format!("lib{}.so", stem));
+    let out_so = out_dir.join(format!("lib{stem}.so"));
 
     let compiler = if is_cpp { "g++" } else { "gcc" };
     let mut cmd = Command::new(compiler);
@@ -268,10 +267,10 @@ fn compile_c_or_cpp(src: &Path, sdk_root: &Path, is_cpp: bool) -> Result<PathBuf
 
     let output = cmd
         .output()
-        .map_err(|e| format!("Failed to invoke `{}`: {}", compiler, e))?;
+        .map_err(|e| format!("Failed to invoke `{compiler}`: {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("{} compilation failed:\n{}", compiler, stderr));
+        return Err(format!("{compiler} compilation failed:\n{stderr}"));
     }
     Ok(out_so)
 }
@@ -282,19 +281,19 @@ fn compile_rust_crate(cargo_toml: &Path) -> Result<PathBuf, String> {
         .args(["build", "--release", "--offline", "--manifest-path"])
         .arg(cargo_toml)
         .output()
-        .map_err(|e| format!("Failed to invoke `cargo`: {}", e))?;
+        .map_err(|e| format!("Failed to invoke `cargo`: {e}"))?;
 
     if !out.status.success() {
         out = Command::new("cargo")
             .args(["build", "--release", "--manifest-path"])
             .arg(cargo_toml)
             .output()
-            .map_err(|e| format!("Failed to invoke `cargo`: {}", e))?;
+            .map_err(|e| format!("Failed to invoke `cargo`: {e}"))?;
     }
 
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("Cargo build failed:\n{}", stderr));
+        return Err(format!("Cargo build failed:\n{stderr}"));
     }
 
     let manifest_text = fs::read_to_string(cargo_toml).map_err(|e| e.to_string())?;
@@ -303,14 +302,14 @@ fn compile_rust_crate(cargo_toml: &Path) -> Result<PathBuf, String> {
         .get("package")
         .and_then(|p| p.get("name"))
         .and_then(|n| n.as_str())
-        .ok_or_else(|| "Missing [package].name in Cargo.toml".to_string())?;
+        .ok_or_else(|| "Missing [package].name in Cargo.toml".to_owned())?;
     let lib_stem = val
         .get("lib")
         .and_then(|l| l.get("name"))
         .and_then(|n| n.as_str())
-        .map(|s| s.to_string())
+        .map(|s| s.to_owned())
         .unwrap_or_else(|| pkg_name.replace('-', "_"));
-    let so_filename = format!("lib{}.so", lib_stem);
+    let so_filename = format!("lib{lib_stem}.so");
 
     // Locate target/release/lib<name>.so in crate dir or parent workspace dir
     let crate_dir = cargo_toml.parent().unwrap_or_else(|| Path::new("."));

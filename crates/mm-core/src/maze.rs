@@ -76,7 +76,7 @@ impl Maze {
         let w = width.max(2);
         let h = height.max(2);
         let mut maze = Self {
-            name: format!("Custom {}x{}", w, h),
+            name: format!("Custom {w}x{h}"),
             width: w,
             height: h,
             cell_size_m: 0.18,
@@ -94,7 +94,7 @@ impl Maze {
     }
 
     pub fn default_center_goals(width: u32, height: u32) -> Vec<(u32, u32)> {
-        if width >= 4 && height >= 4 && width % 2 == 0 && height % 2 == 0 {
+        if width >= 4 && height >= 4 && width.is_multiple_of(2) && height.is_multiple_of(2) {
             let cx = width / 2 - 1;
             let cy = height / 2 - 1;
             vec![(cx, cy), (cx + 1, cy), (cx, cy + 1), (cx + 1, cy + 1)]
@@ -240,7 +240,7 @@ impl Maze {
         let w = width.clamp(4, 64);
         let h = height.clamp(4, 64);
         let mut maze = Self {
-            name: format!("Generated {}x{} (#{})", w, h, seed),
+            name: format!("Generated {w}x{h} (#{seed})"),
             width: w,
             height: h,
             cell_size_m: 0.18,
@@ -354,9 +354,9 @@ impl Maze {
 
         let mut maze = match ext.as_str() {
             "json" => serde_json::from_str::<Self>(&text)
-                .map_err(|e| format!("Invalid JSON maze: {}", e))?,
+                .map_err(|e| format!("Invalid JSON maze: {e}"))?,
             "toml" => {
-                toml::from_str::<Self>(&text).map_err(|e| format!("Invalid TOML maze: {}", e))?
+                toml::from_str::<Self>(&text).map_err(|e| format!("Invalid TOML maze: {e}"))?
             }
             _ => Self::from_ascii(&text, &default_name)?,
         };
@@ -440,7 +440,7 @@ impl Maze {
 
     /// Parse standard Micromouse ASCII maze (`+---+` / `|   |`).
     pub fn from_ascii(text: &str, fallback_name: &str) -> Result<Self, String> {
-        let mut name = fallback_name.to_string();
+        let mut name = fallback_name.to_owned();
         let mut cell_size_m = 0.18f32;
         let mut wall_thickness_m = 0.012f32;
         let mut grid_lines: Vec<&str> = Vec::new();
@@ -451,7 +451,7 @@ impl Maze {
             if let Some(comment) = t.strip_prefix('#') {
                 let c = comment.trim();
                 if let Some(n) = c.strip_prefix("name:") {
-                    name = n.trim().to_string();
+                    name = n.trim().to_owned();
                 } else if c.contains("cell_size_m:") {
                     for part in c.split(',') {
                         let part = part.trim();
@@ -473,7 +473,7 @@ impl Maze {
             }
         }
 
-        if grid_lines.len() < 3 || grid_lines.len() % 2 == 0 {
+        if grid_lines.len() < 3 || grid_lines.len().is_multiple_of(2) {
             return Err(format!(
                 "ASCII maze expected 2*H + 1 non-empty lines, got {}",
                 grid_lines.len()
@@ -482,10 +482,9 @@ impl Maze {
 
         let height = ((grid_lines.len() - 1) / 2) as u32;
         let top_len = grid_lines[0].len();
-        if top_len < 5 || (top_len - 1) % 4 != 0 {
+        if top_len < 5 || !(top_len - 1).is_multiple_of(4) {
             return Err(format!(
-                "ASCII maze top border length {} is not 4*W + 1",
-                top_len
+                "ASCII maze top border length {top_len} is not 4*W + 1"
             ));
         }
         let width = ((top_len - 1) / 4) as u32;
@@ -535,10 +534,8 @@ impl Maze {
                             maze.start = (col, row);
                             found_start = true;
                         }
-                        'G' | 'g' => {
-                            if !maze.is_goal(col, row) {
-                                maze.goals.push((col, row));
-                            }
+                        'G' | 'g' if !maze.is_goal(col, row) => {
+                            maze.goals.push((col, row));
                         }
                         _ => {}
                     }

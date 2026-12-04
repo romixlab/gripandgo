@@ -52,7 +52,7 @@ fn default_max_wheel_speed() -> f32 {
 impl Default for RobotProfile {
     fn default() -> Self {
         Self {
-            name: "Classic Micromouse (95g)".to_string(),
+            name: "Classic Micromouse (95g)".to_owned(),
             cad_file: None,
             cad_units: CadUnits::Auto,
             mass_kg: 0.095,
@@ -129,7 +129,7 @@ pub struct PhysicsState {
 
     /// Body-frame longitudinal acceleration in m/s^2.
     pub ax_mps2: f32,
-    /// Body-frame lateral acceleration (including centripetal v_x * omega) in m/s^2.
+    /// Body-frame lateral acceleration (including centripetal `v_x` * omega) in m/s^2.
     pub ay_mps2: f32,
 
     pub encoder_left_m: f32,
@@ -137,7 +137,7 @@ pub struct PhysicsState {
 
     /// Ratio of demanded horizontal tire force to maximum static friction limit.
     pub traction_utilization: f32,
-    /// Lateral acceleration expressed in G's (|a_lat| / 9.81).
+    /// Lateral acceleration expressed in G's (|`a_lat`| / 9.81).
     pub lateral_g: f32,
     /// Chassis sideslip angle atan2(vy, |vx|) in degrees.
     pub slip_angle_deg: f32,
@@ -173,7 +173,7 @@ impl PhysicsState {
     }
 
     pub fn speed_mps(&self) -> f32 {
-        (self.vx_mps * self.vx_mps + self.vy_mps * self.vy_mps).sqrt()
+        self.vx_mps.hypot(self.vy_mps)
     }
 }
 
@@ -221,7 +221,7 @@ pub fn step_vehicle_physics(
         MmDriveMode::Wheels => {
             let vl = cmd.left_speed_mps.clamp(-max_speed, max_speed);
             let vr = cmd.right_speed_mps.clamp(-max_speed, max_speed);
-            let v_tgt = 0.5 * (vl + vr);
+            let v_tgt = f32::midpoint(vl, vr);
             let omega = ((vr - vl) / track).clamp(-28.0, 28.0);
             (v_tgt, omega)
         }
@@ -370,7 +370,7 @@ pub fn step_vehicle_physics(
             state.x_m += mtv[0];
             state.y_m += mtv[1];
 
-            let n_len = (mtv[0] * mtv[0] + mtv[1] * mtv[1]).sqrt();
+            let n_len = mtv[0].hypot(mtv[1]);
             if n_len > 1e-7 {
                 let nx = mtv[0] / n_len;
                 let ny = mtv[1] / n_len;
@@ -456,8 +456,8 @@ fn convex_poly_vs_aabb_mtv(poly: &[[f32; 2]], rect: &ObstacleRect) -> Option<([f
 
     poly_cx /= poly.len() as f32;
     poly_cy /= poly.len() as f32;
-    let rect_cx = 0.5 * (rect.min_x + rect.max_x);
-    let rect_cy = 0.5 * (rect.min_y + rect.max_y);
+    let rect_cx = f32::midpoint(rect.min_x, rect.max_x);
+    let rect_cy = f32::midpoint(rect.min_y, rect.max_y);
 
     let rect_pts = [
         [rect.min_x, rect.min_y],
@@ -470,7 +470,7 @@ fn convex_poly_vs_aabb_mtv(poly: &[[f32; 2]], rect: &ObstacleRect) -> Option<([f
     let mut best_axis = [0.0f32, 0.0f32];
 
     let mut test_axis = |ax: f32, ay: f32| -> bool {
-        let len = (ax * ax + ay * ay).sqrt();
+        let len = ax.hypot(ay);
         if len < 1e-7 {
             return true;
         }

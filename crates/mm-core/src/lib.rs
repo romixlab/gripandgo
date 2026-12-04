@@ -126,9 +126,7 @@ mod tests {
         // Heavy low-grip mouse must slip significantly more and achieve less heading change
         assert!(
             slick_slipped > grip_slipped + 100,
-            "Expected low-grip heavy mouse to break traction ({} vs {})",
-            slick_slipped,
-            grip_slipped
+            "Expected low-grip heavy mouse to break traction ({slick_slipped} vs {grip_slipped})"
         );
         assert!(s_slick.slip_angle_deg.abs() > 5.0);
     }

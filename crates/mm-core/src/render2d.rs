@@ -41,7 +41,7 @@ pub fn render_run_png(
     let mut pix = vec![0u8; w * h * 4];
 
     // Dark slate arena background (#0F172A)
-    for px in pix.chunks_exact_mut(4) {
+    for px in pix.as_chunks_mut::<4>().0 {
         px.copy_from_slice(&[15, 23, 42, 255]);
     }
 
@@ -306,18 +306,15 @@ pub fn render_run_svg(
             let cs_px = maze.cell_size_m * scale;
             if (c, r) == maze.start {
                 svg.push_str(&format!(
-                    "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"#10b981\" fill-opacity=\"0.22\"/>\n",
-                    px0, py0, cs_px, cs_px
+                    "<rect x=\"{px0:.1}\" y=\"{py0:.1}\" width=\"{cs_px:.1}\" height=\"{cs_px:.1}\" fill=\"#10b981\" fill-opacity=\"0.22\"/>\n"
                 ));
             } else if maze.is_goal(c, r) {
                 svg.push_str(&format!(
-                    "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"#f59e0b\" fill-opacity=\"0.25\"/>\n",
-                    px0, py0, cs_px, cs_px
+                    "<rect x=\"{px0:.1}\" y=\"{py0:.1}\" width=\"{cs_px:.1}\" height=\"{cs_px:.1}\" fill=\"#f59e0b\" fill-opacity=\"0.25\"/>\n"
                 ));
             }
             svg.push_str(&format!(
-                "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"none\" stroke=\"#26354d\" stroke-width=\"0.8\"/>\n",
-                px0, py0, cs_px, cs_px
+                "<rect x=\"{px0:.1}\" y=\"{py0:.1}\" width=\"{cs_px:.1}\" height=\"{cs_px:.1}\" fill=\"none\" stroke=\"#26354d\" stroke-width=\"0.8\"/>\n"
             ));
         }
     }
@@ -375,7 +372,7 @@ pub fn render_run_svg(
             let wx = cur.x_m + p[0] * cy - p[1] * sy;
             let wy = cur.y_m + p[0] * sy + p[1] * cy;
             let (px, py) = to_px(wx, wy);
-            pts_str.push_str(&format!("{:.2},{:.2} ", px, py));
+            pts_str.push_str(&format!("{px:.2},{py:.2} "));
         }
         let fill_hex = if cur.is_slipping {
             "#fb923c"
@@ -449,7 +446,7 @@ fn draw_line(
 ) {
     let dx = x1 - x0;
     let dy = y1 - y0;
-    let len = (dx * dx + dy * dy).sqrt();
+    let len = dx.hypot(dy);
     let half = (0.5 * thickness).max(0.6);
     let min_x = (x0.min(x1) - half - 1.0).floor().max(0.0) as i32;
     let max_x = (x0.max(x1) + half + 1.0).ceil().min(w as f32 - 1.0) as i32;
@@ -461,12 +458,12 @@ fn draw_line(
             let fx = px as f32 + 0.5;
             let fy = py as f32 + 0.5;
             let dist = if len < 1e-4 {
-                ((fx - x0).powi(2) + (fy - y0).powi(2)).sqrt()
+                (fx - x0).hypot(fy - y0)
             } else {
                 let t = (((fx - x0) * dx + (fy - y0) * dy) / (len * len)).clamp(0.0, 1.0);
                 let cx = x0 + t * dx;
                 let cy = y0 + t * dy;
-                ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt()
+                (fx - cx).hypot(fy - cy)
             };
             if dist <= half + 0.7 {
                 let aa = (half + 0.7 - dist).clamp(0.0, 1.0);

@@ -168,7 +168,7 @@ impl MicromouseGuiApp {
                         .file_name()
                         .and_then(|s| s.to_str())
                         .unwrap_or("Custom Solver")
-                        .to_string();
+                        .to_owned();
                     let mut presets_tmp = algo_presets.clone();
                     presets_tmp.push(NamedEntry {
                         label,
@@ -492,7 +492,7 @@ impl MicromouseGuiApp {
                                     self.picker = Some(FilePickerModal {
                                         purpose: PickerPurpose::SaveMaze,
                                         current_dir: self.root_dir.join("assets").join("mazes"),
-                                        save_filename: "custom_16x16.maze".to_string(),
+                                        save_filename: "custom_16x16.maze".to_owned(),
                                         extensions: &["maze", "toml", "json"],
                                         title: "Save Custom Maze",
                                     });
@@ -714,7 +714,7 @@ impl MicromouseGuiApp {
                                     let goal_txt = self
                                         .session
                                         .first_goal_time_s
-                                        .map(|t| format!("{:.2} s", t))
+                                        .map(|t| format!("{t:.2} s"))
                                         .unwrap_or_else(|| "Searching...".into());
                                     metric_row(ui, "First Goal", &goal_txt);
                                     metric_row(ui, "Speed", &format!("{:.2} m/s", f.speed_mps));
@@ -950,7 +950,7 @@ impl MicromouseGuiApp {
                             };
                         }
                         ui.label(
-                            RichText::new(format!("{:.1}s / {:.1}s", cur_t, max_t))
+                            RichText::new(format!("{cur_t:.1}s / {max_t:.1}s"))
                                 .monospace()
                                 .size(11.5)
                                 .color(Color32::from_rgb(148, 163, 184)),
@@ -1340,7 +1340,7 @@ impl MicromouseGuiApp {
                                 }
                                 if path.is_dir() {
                                     if ui
-                                        .selectable_label(false, format!("📁  {}/", fname))
+                                        .selectable_label(false, format!("📁  {fname}/"))
                                         .clicked()
                                     {
                                         modal.current_dir = path;
@@ -1351,16 +1351,15 @@ impl MicromouseGuiApp {
                                         .and_then(|s| s.to_str())
                                         .unwrap_or("")
                                         .to_ascii_lowercase();
-                                    if modal.extensions.contains(&ext.as_str()) {
-                                        if ui
-                                            .selectable_label(false, format!("📄  {}", fname))
+                                    if modal.extensions.contains(&ext.as_str())
+                                        && ui
+                                            .selectable_label(false, format!("📄  {fname}"))
                                             .clicked()
-                                        {
-                                            if modal.purpose == PickerPurpose::SaveMaze {
-                                                modal.save_filename = fname.to_string();
-                                            } else {
-                                                chosen_path = Some(path);
-                                            }
+                                    {
+                                        if modal.purpose == PickerPurpose::SaveMaze {
+                                            modal.save_filename = fname.to_owned();
+                                        } else {
+                                            chosen_path = Some(path);
                                         }
                                     }
                                 }
@@ -1454,7 +1453,7 @@ impl MicromouseGuiApp {
                     .file_name()
                     .and_then(|s| s.to_str())
                     .unwrap_or("Custom Solver")
-                    .to_string();
+                    .to_owned();
                 self.algo_presets.push(NamedEntry {
                     label: lbl,
                     path: Some(path),
@@ -1787,7 +1786,7 @@ fn discover_algos(root: &Path) -> Vec<NamedEntry> {
                     p.is_dir()
                         && !p
                             .file_name()
-                            .map_or(true, |n| n.to_string_lossy().starts_with('.'))
+                            .is_none_or(|n| n.to_string_lossy().starts_with('.'))
                 })
                 .collect();
             dirs.sort();
@@ -1795,7 +1794,7 @@ fn discover_algos(root: &Path) -> Vec<NamedEntry> {
                 if let Some(entry) = find_solver_entry(&dir) {
                     let dir_name = dir.file_name().unwrap().to_string_lossy().into_owned();
                     out.push(NamedEntry {
-                        label: format!("{} (private)", dir_name),
+                        label: format!("{dir_name} (private)"),
                         path: Some(entry),
                     });
                 }
@@ -1821,7 +1820,7 @@ fn discover_algos(root: &Path) -> Vec<NamedEntry> {
     for (lbl, p) in templates {
         if p.exists() {
             out.push(NamedEntry {
-                label: lbl.to_string(),
+                label: lbl.to_owned(),
                 path: Some(p),
             });
         }
@@ -1829,7 +1828,7 @@ fn discover_algos(root: &Path) -> Vec<NamedEntry> {
 
     // 3. Always-available zero-file fallback
     out.push(NamedEntry {
-        label: "Built-in Demo (no mapping)".to_string(),
+        label: "Built-in Demo (no mapping)".to_owned(),
         path: None,
     });
     out
@@ -1844,7 +1843,7 @@ fn instantiate_solver(
         if let Some(ref p) = entry.path {
             match DynamicPluginSolver::load_any(p, sdk_dir) {
                 Ok(plugin) => {
-                    let name = plugin.display_name().to_string();
+                    let name = plugin.display_name().to_owned();
                     return (name, Box::new(plugin), None);
                 }
                 Err(e) => {
@@ -1927,7 +1926,7 @@ mod tests {
                 }
 
                 // Check every triangle in the right-hand maze canvas (x > 300)
-                for idx_tri in mesh.indices.chunks_exact(3) {
+                for idx_tri in mesh.indices.as_chunks::<3>().0 {
                     let v0 = mesh.vertices[idx_tri[0] as usize];
                     let v1 = mesh.vertices[idx_tri[1] as usize];
                     let v2 = mesh.vertices[idx_tri[2] as usize];
@@ -1947,20 +1946,16 @@ mod tests {
                             && col[2] > 85
                             && col[3] == 255
                             && !(col[0] == 20 && col[1] == 30 && col[2] == 48);
-                        if is_cad_tint && span_y > 80.0 {
-                            panic!(
-                                "Detected oversized teal/cyan triangle ({:.1}x{:.1} px, color={:?})!",
-                                span_x, span_y, col
-                            );
-                        }
+                        assert!(!(is_cad_tint && span_y > 80.0),
+                            "Detected oversized teal/cyan triangle ({span_x:.1}x{span_y:.1} px, color={col:?})!"
+                        )
                     }
                 }
             }
         }
         assert!(
             red_wall_tris > 100,
-            "Expected >100 red maze wall triangles in canvas, got {}",
-            red_wall_tris
+            "Expected >100 red maze wall triangles in canvas, got {red_wall_tris}"
         );
 
         // Also test every bundled robot 3D CAD profile (.stl & .obj) across 16 yaw angles

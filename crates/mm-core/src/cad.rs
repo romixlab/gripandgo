@@ -17,9 +17,9 @@ pub enum CadUnits {
 impl CadUnits {
     pub fn scale_for_extent(self, raw_max_span: f32) -> f32 {
         match self {
-            CadUnits::Millimeters => 0.001,
-            CadUnits::Meters => 1.0,
-            CadUnits::Auto => {
+            Self::Millimeters => 0.001,
+            Self::Meters => 1.0,
+            Self::Auto => {
                 // Micromice are ~50mm..200mm; if raw coordinates exceed 0.5, the CAD is in mm.
                 if raw_max_span > 0.5 {
                     0.001
@@ -63,7 +63,7 @@ pub struct CadModel {
     pub volume_m3: f32,
     /// Center of mass offset relative to geometric footprint center (meters).
     pub com_offset_m: [f32; 3],
-    /// Unit-mass yaw moment of inertia (I_zz / mass_kg) in m^2.
+    /// Unit-mass yaw moment of inertia (`I_zz` / `mass_kg`) in m^2.
     pub unit_izz_m2: f32,
     /// Counter-clockwise 2D convex hull in body frame (+X forward, +Y left) for collisions.
     pub footprint_hull: Vec<[f32; 2]>,
@@ -72,7 +72,7 @@ pub struct CadModel {
 }
 
 impl CadModel {
-    /// Compute rotational moment of inertia I_zz (kg * m^2) for a given robot mass.
+    /// Compute rotational moment of inertia `I_zz` (kg * m^2) for a given robot mass.
     pub fn yaw_inertia_kgm2(&self, mass_kg: f32) -> f32 {
         (self.unit_izz_m2 * mass_kg).max(1e-6)
     }
@@ -90,7 +90,7 @@ impl CadModel {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("model")
-            .to_string();
+            .to_owned();
 
         let tris = match ext.as_str() {
             "obj" => parse_obj(&bytes)?,
@@ -108,7 +108,7 @@ impl CadModel {
     pub fn default_classic_chassis() -> Self {
         let tris = generate_parametric_mouse_tris(94.0, 74.0, 28.0, true);
         Self::from_triangles(
-            "classic_builtin.stl".to_string(),
+            "classic_builtin.stl".to_owned(),
             &tris,
             CadUnits::Millimeters,
         )
@@ -121,7 +121,7 @@ impl CadModel {
         units: CadUnits,
     ) -> Result<Self, String> {
         if raw_tris.is_empty() {
-            return Err(format!("CAD model '{}' contains 0 triangles", source_name));
+            return Err(format!("CAD model '{source_name}' contains 0 triangles"));
         }
 
         let mut min = [f32::INFINITY; 3];
@@ -141,8 +141,8 @@ impl CadModel {
         let max_span = span_x.max(span_y).max(span_z);
         let scale = units.scale_for_extent(max_span);
 
-        let mid_x = 0.5 * (min[0] + max[0]);
-        let mid_y = 0.5 * (min[1] + max[1]);
+        let mid_x = f32::midpoint(min[0], max[0]);
+        let mid_y = f32::midpoint(min[1], max[1]);
         let min_z = min[2];
 
         // Scale and center XY around (0, 0), shift Z base to 0.
@@ -378,7 +378,7 @@ pub fn parse_stl(bytes: &[u8]) -> Result<Vec<Tri3D>, String> {
         }
     }
     let text = std::str::from_utf8(bytes)
-        .map_err(|_| "File is neither a valid Binary STL nor UTF-8 ASCII STL".to_string())?;
+        .map_err(|_| "File is neither a valid Binary STL nor UTF-8 ASCII STL".to_owned())?;
     let ascii = parse_ascii_stl(text)?;
     if !ascii.is_empty() {
         return Ok(ascii);
@@ -389,7 +389,7 @@ pub fn parse_stl(bytes: &[u8]) -> Result<Vec<Tri3D>, String> {
             return parse_binary_stl(bytes, tri_count);
         }
     }
-    Err("No triangles found in STL file".to_string())
+    Err("No triangles found in STL file".to_owned())
 }
 
 fn parse_binary_stl(bytes: &[u8], tri_count: usize) -> Result<Vec<Tri3D>, String> {
@@ -455,7 +455,7 @@ fn parse_ascii_stl(text: &str) -> Result<Vec<Tri3D>, String> {
 /// Parse Wavefront `.obj` meshes (triangulates polygons with >= 3 vertices).
 pub fn parse_obj(bytes: &[u8]) -> Result<Vec<Tri3D>, String> {
     let text = std::str::from_utf8(bytes)
-        .map_err(|_| "Wavefront OBJ file is not valid UTF-8".to_string())?;
+        .map_err(|_| "Wavefront OBJ file is not valid UTF-8".to_owned())?;
     let mut vertices: Vec<[f32; 3]> = Vec::new();
     let mut tris: Vec<Tri3D> = Vec::new();
 
@@ -508,7 +508,7 @@ pub fn parse_obj(bytes: &[u8]) -> Result<Vec<Tri3D>, String> {
     }
 
     if tris.is_empty() {
-        return Err("No faces found in OBJ file".to_string());
+        return Err("No faces found in OBJ file".to_owned());
     }
     Ok(tris)
 }
@@ -721,7 +721,7 @@ pub fn encode_binary_stl(header_title: &str, tris: &[Tri3D]) -> Vec<u8> {
 
 /// Write triangles to Wavefront `.obj` text.
 pub fn encode_obj(comment: &str, tris: &[Tri3D]) -> String {
-    let mut s = format!("# {}\n", comment);
+    let mut s = format!("# {comment}\n");
     for t in tris {
         for v in [t.v0, t.v1, t.v2] {
             s.push_str(&format!("v {:.4} {:.4} {:.4}\n", v[0], v[1], v[2]));

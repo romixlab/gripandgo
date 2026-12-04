@@ -324,7 +324,7 @@ impl SimulationSession {
             self.physics_step_count += 1;
             self.sim_time_s = (self.physics_step_count as f32) * dt_phys;
 
-            let ds = ((self.state.x_m - prev_x).powi(2) + (self.state.y_m - prev_y).powi(2)).sqrt();
+            let ds = (self.state.x_m - prev_x).hypot(self.state.y_m - prev_y);
             self.total_distance_m += ds;
 
             let spd = self.state.speed_mps();
@@ -350,8 +350,7 @@ impl SimulationSession {
             let (col, row) = self.maze.world_to_cell(self.state.x_m, self.state.y_m);
             if self.first_goal_time_s.is_none() && self.maze.is_goal(col, row) {
                 let (gcx, gcy) = self.maze.cell_center_m(col, row);
-                let dist_center =
-                    ((self.state.x_m - gcx).powi(2) + (self.state.y_m - gcy).powi(2)).sqrt();
+                let dist_center = (self.state.x_m - gcx).hypot(self.state.y_m - gcy);
                 if dist_center < self.maze.cell_size_m * 0.42 {
                     self.first_goal_time_s = Some(self.sim_time_s);
                 }
@@ -415,7 +414,7 @@ impl SimulationSession {
             wall_contact: self.state.wall_contact,
             collision_count: self.state.collision_count,
             rays: self.last_rays,
-            status_text: self.last_cmd.status_str().to_string(),
+            status_text: self.last_cmd.status_str().to_owned(),
         });
     }
 
