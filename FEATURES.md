@@ -35,7 +35,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     period of exactly 1 ms, the sensor and command series one of exactly 20 ms.
   - Track identities depend on names alone, so the runs of a sweep line up.
   - Each run shows from tick 0 on, over the runs before it: a viewer shows the newest run whole. A reader in the
-    recording process sees the run as it is written, up to `RunRecorder::flush`.
+    recording process sees the run as it is written, up to `RunRecorder::flush`. Each flush moves the run's live
+    edge (`RecordedRun::covered`, eventfull's `Store::covered`) to the newest step flushed.
   - Tracks: the physics state as f32 series with their exact_units unit, the sensor frame and the command as the
     contract's integers. Each series names its SI base unit (m/s, rad) and its type's scale of a stored number
     (1e-6 for µm/s). A viewer then writes values with SI prefixes. Phase, status and drive mode are state tracks,
@@ -73,6 +74,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,
     and a recorded 140 s C template run and 4-point sweep, read back.
     `every_step_reads_back_as_the_session_had_it`, `a_run_reads_back_while_it_is_written`,
+    `the_live_edge_is_the_newest_step_flushed`,
     `a_step_is_the_tick_the_recorder_writes_and_back`, `every_typed_track_round_trips_through_a_tape`,
     `the_runs_bundles_name_the_fields_of_every_typed_track`.
 - 📋 **SIM-6 sensor-resolution**
@@ -193,7 +195,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     slipping and wall-contact spans, and the cells entered and goals reached by name.
   - The maze view draws from the tape at 1 kHz: the robot, rays, readouts and trail at any physics step. Time links
     both ways on the `sim` clock. A cursor put on the timeline pauses the run and stays at its tick; the view shows
-    the step at or before it. While live, the cursor is the newest step's tick. Step moves to the next sensor
+    the step at or before it. While live, the cursor and the maze view stand at the tape's live edge, the tick up to
+    which every track is written, so every lane holds a value at the cursor. Step moves to the next sensor
     tick (20 ms at 50 Hz); Shift+Step and the scrubber move one physics step (1 ms). Step's tooltip says both and names the keys. As in a video editor, L steps forward and J
     back a sensor tick, Shift+L and Shift+J one physics step, and K plays and pauses; no shortcut acts while a text
     field has focus.
@@ -205,7 +208,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `every_run_the_app_plays_is_a_run_of_its_tape`, `a_temporary_project_goes_with_its_folder_when_it_closes`,
     the `timeline::link` and `timeline::looks` tests, `the_app_renders_with_its_timeline_drawn_through_wgpu`
     (headless, on llvmpipe, paused at an arbitrary tick), `a_cursor_at_any_tick_shows_the_robot_of_that_tick`,
-    `the_live_cursor_is_the_newest_tick_the_view_follows`,
+    `the_live_cursor_is_the_covered_edge_the_maze_view_shows`, `while_live_every_lane_holds_a_value_at_the_cursor`,
     `a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one`,
     `a_step_moves_to_the_next_sensor_tick_along_the_tape_then_the_run_takes_it`,
     `l_and_j_step_a_sensor_tick_shift_a_physics_step_and_k_plays`, `a_key_typed_into_a_text_field_does_not_step`.

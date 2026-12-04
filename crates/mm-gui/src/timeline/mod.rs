@@ -1,9 +1,9 @@
 //! The eventfull timeline under the maze view, over the app's tape, its time linked to the trail.
 //!
 //! The timeline and the trail share time on the `sim` clock ([link]). The app puts the timeline's cursor at the frame
-//! it shows and keeps the run's newest tick in view while it plays live; a cursor the person puts on the timeline
-//! scrubs the maze view to the frame there. The canvas reads the time under the pointer on the timeline and the
-//! timeline's selection, and marks them on the trail.
+//! it shows and keeps the cursor in view while the run plays live, at the tape's live edge; a cursor the person puts on
+//! the timeline scrubs the maze view to the frame there. The canvas reads the time under the pointer on the timeline
+//! and the timeline's selection, and marks them on the trail.
 
 pub(crate) mod link;
 mod looks;
@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 /// The seconds of the run the timeline shows at first.
 const WINDOW_S: f64 = 10.0;
-/// Where the newest tick stands while the run plays live: a fraction of the window from its start.
+/// Where the live cursor stands while the run plays live: a fraction of the window from its start.
 const FOLLOW_PLACE: f64 = 0.9;
 /// The timeline panel's height at first, and the least it takes.
 const PANEL_PT: f32 = 300.0;
@@ -31,11 +31,11 @@ const PANEL_MIN_PT: f32 = 120.0;
 /// Where the app's playhead is.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Playhead {
-    /// The time of the frame the maze view shows.
+    /// The time of the frame the maze view shows; the tape's live edge while the run plays live.
     pub(crate) at: Tick,
-    /// The run's newest tick.
+    /// The run's newest tick: the end of the run the timeline draws.
     pub(crate) end: Tick,
-    /// The run plays live: the newest tick is kept in view.
+    /// The run plays live: the cursor is kept in view.
     pub(crate) live: bool,
 }
 
@@ -89,6 +89,12 @@ impl TimelinePanel {
     #[cfg(test)]
     pub(crate) fn view_mut(&mut self) -> &mut ViewState {
         &mut self.view
+    }
+
+    /// The timeline widget, once made, for a test to read its lanes.
+    #[cfg(test)]
+    pub(crate) fn widget_mut(&mut self) -> Option<&mut Timeline> {
+        self.widget.as_mut()
     }
 
     /// The span selected on the timeline.
@@ -178,8 +184,8 @@ impl TimelinePanel {
         Some(by_person)
     }
 
-    /// The cursor at the playhead when it moved, and the run's newest tick in view while it plays live: follow takes
-    /// the view again each time play goes live.
+    /// The cursor at the playhead when it moved, and kept in view while the run plays live: follow takes the view
+    /// again each time play goes live.
     fn follow(&mut self, playhead: Playhead) {
         if playhead.live
             && !self.was_live
@@ -193,7 +199,7 @@ impl TimelinePanel {
             self.shown = Some(playhead.at);
         }
         if playhead.live
-            && let Err(e) = self.view.follow_to(playhead.end)
+            && let Err(e) = self.view.follow_to(playhead.at)
         {
             self.error = Some(e.to_string());
         }

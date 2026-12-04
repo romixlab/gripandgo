@@ -5,6 +5,8 @@ use crate::theme;
 use crate::timeline::link::Place;
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use eventfull_time::Tick;
+use eventfull_timeline::surface::Body;
+use eventfull_view::series::CursorSample;
 use mm_core::physics::RobotProfile;
 use mm_core::sim::SimulationSession;
 use mm_core::solver::SolverLink;
@@ -469,21 +471,120 @@ fn a_cursor_at_any_tick_shows_the_robot_of_that_tick() {
     );
 }
 
+/// The tape's live edge: the tick up to which the recorder has written every track of the run shown.
+fn covered(app: &MicromouseGuiApp) -> Option<Tick> {
+    let store = app.recording.store()?;
+    let clock = mm_tape::sim_clock().expect("a constant clock").key();
+    store.covered(app.recording.shown()?, clock)
+}
+
+/// The tick of the step the maze view shows.
+fn shown_tick(app: &MicromouseGuiApp) -> Option<Tick> {
+    let step = app.shown.robot()?.step;
+    Some(tick_of(i64::try_from(step).expect("a short run")))
+}
+
 #[test]
-fn the_live_cursor_is_the_newest_tick_the_view_follows() {
+fn the_live_cursor_is_the_covered_edge_the_maze_view_shows() {
     let mut app = demo_app();
     app.playing = true;
-    for (seconds, newest) in [(0.5, 500), (0.25, 750)] {
+    for (seconds, newest) in [(0.5, 500), (0.25, 750), (0.013, 763)] {
         app.advance(seconds);
         app.sync_shown();
         let head = app.playhead();
         assert!(head.live, "the run plays live");
         assert_eq!(app.session.physics_steps(), newest);
         let newest_step = i64::try_from(newest).expect("a short run");
-        assert_eq!(head.end, tick_of(newest_step), "the newest tick in view");
-        assert_eq!(head.at, head.end, "the cursor on the newest tick");
-        assert_eq!(app.shown.robot().map(|r| r.step), Some(newest));
+        assert_eq!(
+            head.end,
+            tick_of(newest_step),
+            "the run drawn to its newest tick"
+        );
+        assert_eq!(
+            Some(head.at),
+            covered(&app),
+            "the cursor at the covered edge"
+        );
+        assert_eq!(
+            shown_tick(&app),
+            Some(head.at),
+            "the maze view at the cursor"
+        );
     }
+}
+
+/// Frames a live run plays in the headless app, a display frame apart.
+const LIVE_FRAMES: u32 = 40;
+/// How long a frame's lanes take to lay out at most.
+const LAYOUT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+/// A window tall enough for a timeline panel of every lane, and that panel's height.
+const TALL_H: f32 = 4000.0;
+const TIMELINE_TALL_H: f32 = 3600.0;
+
+#[test]
+fn while_live_every_lane_holds_a_value_at_the_cursor() {
+    let mut app = demo_app();
+    app.playing = true;
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(Vec2::new(SCREEN_W, TALL_H))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(|ui, app: &mut MicromouseGuiApp| app.render_ui(ui), app);
+    // a timeline panel tall enough for every lane, as if the person dragged its edge up
+    let panel = egui::containers::panel::PanelState {
+        outer_rect: Rect::from_min_max(
+            Pos2::new(0.0, TALL_H - TIMELINE_TALL_H),
+            Pos2::new(SCREEN_W, TALL_H),
+        ),
+    };
+    harness
+        .ctx
+        .data_mut(|d| d.insert_persisted(egui::Id::new("timeline"), panel));
+    let mut read = std::collections::BTreeSet::new();
+    let mut settled = 0;
+    for _ in 0..LIVE_FRAMES {
+        harness.step();
+        let app = harness.state_mut();
+        let head = app.playhead();
+        assert!(head.live, "the run plays live");
+        let edge = covered(app).expect("the run is written up to an edge");
+        assert!(head.at <= edge, "the live cursor never passes the edge");
+        assert_eq!(head.at, edge, "the live cursor at the edge");
+        assert_eq!(
+            shown_tick(app),
+            Some(head.at),
+            "the maze view at the cursor"
+        );
+        let Some(timeline) = app.timeline.widget_mut() else {
+            continue;
+        };
+        // the first settle may take the list of the frame before; the second waits for this frame's
+        if !(0..2).any(|_| timeline.settle(LAYOUT_WAIT)) {
+            continue;
+        }
+        settled += 1;
+        for facts in timeline.tracks().facts() {
+            let Some(Body::Series(lane)) = timeline.body(facts.id) else {
+                continue;
+            };
+            let cursor = lane.cursor.as_ref().expect("the cursor in view");
+            assert_eq!(cursor.tick, head.at, "{}: the frame's cursor", facts.label);
+            let texts: Vec<&str> = lane.list(cursor.texts).collect();
+            assert!(
+                cursor.at != CursorSample::NoData && texts.iter().all(|t| !t.contains("no data")),
+                "{} at {:?}: {:?} {texts:?}",
+                facts.label,
+                head.at,
+                cursor.at
+            );
+            read.insert(facts.label.clone());
+        }
+    }
+    assert!(settled >= LIVE_FRAMES / 2, "{settled} frames laid out");
+    let series: std::collections::BTreeSet<String> = mm_tape::series_tracks()
+        .into_iter()
+        .map(|s| s.label)
+        .collect();
+    assert_eq!(read, series, "every series lane read at the cursor");
 }
 
 #[test]

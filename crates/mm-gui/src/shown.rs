@@ -21,6 +21,8 @@ pub(crate) struct ShownRun {
     trail: Vec<TrailPoint>,
     /// The robot at the step shown.
     robot: Option<RobotAt>,
+    /// The run's live edge as of the steps read.
+    covered: Option<Tick>,
     /// The tick of the run's first goal arrival, once there is one.
     first_goal: Option<Tick>,
 }
@@ -48,12 +50,15 @@ impl ShownRun {
         let Some(run) = &mut self.run else {
             return Ok(());
         };
+        // the edge first: the steps read after it reach at least as far
+        let covered = run.covered();
         run.read_on()?;
         let held = run.steps()?;
         let read = self.trail.len() as u64;
         if held > read {
             run.trail(read..held, &mut self.trail)?;
         }
+        self.covered = covered;
         if self.first_goal.is_none() {
             self.first_goal = run.first_goal()?;
         }
@@ -77,11 +82,11 @@ impl ShownRun {
         Ok(())
     }
 
-    /// The run's steps as read: its clock and newest step; none before its start is on the tape.
+    /// The run's steps as read: its clock, newest step and live edge; none before its start is on the tape.
     pub(crate) fn steps(&self) -> Option<Steps> {
         let clock = self.run.as_ref()?.clock();
         let newest = (self.trail.len() as u64).checked_sub(1)?;
-        Some(Steps { clock, newest })
+        Some(Steps::new(clock, newest, self.covered))
     }
 
     /// The robot at the step shown.

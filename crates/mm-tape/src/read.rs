@@ -317,6 +317,12 @@ impl RecordedRun {
         self.clock
     }
 
+    /// The run's live edge: the tick up to which its recorder in this process has written every track, as of its last
+    /// [`flush`](crate::RunRecorder::flush) ([`Store::covered`]). None for a run written elsewhere, or not flushed yet.
+    pub fn covered(&self) -> Option<Tick> {
+        self.store.covered(self.id, crate::sim_clock_key())
+    }
+
     /// Take in what the run's recorder handed over since the run was opened or last read on.
     pub fn read_on(&mut self) -> Result<(), ReadError> {
         // the writer's open frames, taken before the chains: a seal between leaves no frame out

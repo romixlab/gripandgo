@@ -735,6 +735,37 @@ fn a_run_reads_back_while_it_is_written() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The run's live edge is the newest physics step flushed: values still held back are not covered, and every track
+/// holds data up to the edge.
+#[test]
+fn the_live_edge_is_the_newest_step_flushed() {
+    let project = TapeProject::in_memory().unwrap();
+    let mut sim = session(0.1, 10.0);
+    let mut recorder = project.begin(&sim).unwrap();
+    let mut run = RecordedRun::open(project.store(), recorder.id()).unwrap();
+    let ms = |n: u64| Tick(i64::try_from(n).unwrap() * 1_000_000);
+    assert_eq!(run.covered(), None, "nothing flushed yet");
+    recorder.flush();
+    assert_eq!(run.covered(), Some(ms(0)), "the start");
+    for seconds in [0.5, 0.25, 0.37] {
+        let before = run.covered();
+        sim.advance_observed(seconds, &mut recorder).unwrap();
+        assert_eq!(run.covered(), before, "held back: not covered");
+        recorder.flush();
+        let newest = sim.physics_steps();
+        assert_eq!(run.covered(), Some(ms(newest)), "the newest step flushed");
+        run.read_on().unwrap();
+        assert_eq!(
+            run.steps().unwrap(),
+            newest + 1,
+            "every step up to the edge"
+        );
+    }
+    recorder.finish(&sim).unwrap();
+    drop(run);
+    project.close().unwrap();
+}
+
 #[test]
 fn a_step_is_the_tick_the_recorder_writes_and_back() {
     let khz = StepClock::new(1000).unwrap();

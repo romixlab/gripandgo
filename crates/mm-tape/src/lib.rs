@@ -7,7 +7,8 @@
 //!
 //! Each run is shown on the project's timeline from its start: its tracks from tick 0 on, over every run before it.
 //! A reader in the recording process, such as an eventfull timeline over [`TapeProject::store`], sees the run as it
-//! is written, up to the last [`RunRecorder::flush`].
+//! is written, up to the last [`RunRecorder::flush`]. Each flush moves the run's live edge, [`Store::covered`] on the
+//! `sim` clock, to the newest physics step flushed: every track is written up to there.
 //!
 //! The tracks run on one clock, `sim`: nanoseconds from the run's start, which counts the session's physics steps
 //! exactly. Their identities depend on their names alone, so every run of a project holds the same tracks:
@@ -339,6 +340,8 @@ struct Last {
 /// A write that fails stops the recording; [`finish`](Self::finish) says why.
 pub struct RunRecorder {
     writer: StoreWriter,
+    /// The `sim` clock, which the live edge is said on.
+    sim: Clock,
     /// The ticks of the physics steps.
     steps: StepClock,
     /// Physics steps from one solver tick to the next.
@@ -370,7 +373,8 @@ impl RunRecorder {
         let tick_period = period(physics_hz, sensor_every)?;
 
         let mut writer = store.begin_run(&run_record(session)?, options)?;
-        let clock = writer.add_clock(&sim_clock()?)?;
+        let sim = sim_clock()?;
+        let clock = writer.add_clock(&sim)?;
         let mut run = Tracks {
             writer: &mut writer,
             clock,
@@ -388,6 +392,7 @@ impl RunRecorder {
         show_from_start(store, writer.id(), &ids)?;
         let mut recorder = Self {
             writer,
+            sim,
             steps,
             sensor_every,
             physics,
@@ -551,8 +556,9 @@ impl RunRecorder {
         Ok(writer.close(how)?.id)
     }
 
-    /// Hand every series value held back to the writers, so readers in this process see the run up to now. A write
-    /// that fails stops the recording, as one during the run does.
+    /// Hand every series value held back to the writers, so readers in this process see the run up to now, and move
+    /// the run's live edge ([`Store::covered`]) to the newest step. A write that fails stops the recording, as one
+    /// during the run does.
     pub fn flush(&mut self) {
         self.record(Self::flush_series);
     }
@@ -562,14 +568,18 @@ impl RunRecorder {
         self.failed.as_ref()
     }
 
-    /// Hand every series value held back to the writers.
+    /// Hand every series value held back to the writers, then say the run is written up to the newest step: values
+    /// still held back are never covered.
     fn flush_series(&mut self) -> Result<(), TapeError> {
         self.physics.flush()?;
         self.physics_flags.flush()?;
         self.sensors.flush()?;
         self.sensor_flags.flush()?;
         self.sensor_cell.flush()?;
-        self.command.flush()
+        self.command.flush()?;
+        self.writer
+            .cover_to(&self.sim, self.steps.tick_of(self.last.step));
+        Ok(())
     }
 
     /// The end of the run at the last step recorded.
@@ -640,7 +650,7 @@ fn rates(session: &SimulationSession) -> Result<(StepClock, u64), TapeError> {
 fn show_from_start(store: &Store, run: RunId, ids: &[TrackId]) -> Result<(), TapeError> {
     let from_start = TickSpan::new(Tick(0), Tick(i64::MAX)).expect("0 comes before i64::MAX");
     let range = ClockSpan {
-        clock: sim_clock()?.key(),
+        clock: sim_clock_key(),
         span: from_start,
     };
     store.put(run, ids, Some(range), Aborted::Refuse)?;
@@ -683,15 +693,19 @@ fn period(physics_hz: u64, steps: u64) -> Result<Ratio64, TapeError> {
 
 /// The `sim` clock every track runs on: nanoseconds from the run's start, the same clock in every run.
 pub fn sim_clock() -> Result<Clock, TapeError> {
-    let root = ww_tape::api_root_id(API_ROOT);
-    let key = ww_tape::clock_key(root, &[Segment::Name("sim")], 0);
     let rate = Rate::new(Magnitude::pow10(9));
     Ok(Clock::with_tick_resolution(
-        ClockKey(key.get()),
+        sim_clock_key(),
         ClockOrigin::RunStart,
         rate,
         "sim".to_owned(),
     )?)
+}
+
+/// The key of the `sim` clock: the same in every run, from its name alone.
+fn sim_clock_key() -> ClockKey {
+    let root = ww_tape::api_root_id(API_ROOT);
+    ClockKey(ww_tape::clock_key(root, &[Segment::Name("sim")], 0).get())
 }
 
 /// The run's record: the producer and the solver contract's `Config` of the run.

@@ -1,5 +1,8 @@
 //! Time between the timeline and the maze view: ticks of the `sim` clock, nanoseconds from the run's start, and the
 //! physics steps of the run on the tape.
+//!
+//! While the run plays live, both stand at the tape's live edge: the tick up to which the recorder has written every
+//! track. The timeline's lanes hold their newest samples up to there, so every lane has a value at the cursor.
 
 use eventfull_time::Tick;
 use mm_tape::StepClock;
@@ -7,45 +10,64 @@ use mm_tape::StepClock;
 /// Where the maze view is in the run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Place {
-    /// At the run's newest step, following it while the run plays.
+    /// At the tape's live edge, following it while the run plays.
     Live,
     /// At the tick the person put the cursor at, or a replay reached: the step there is shown.
     At(Tick),
 }
 
-/// A run's steps as the tape holds them: its clock and its newest step.
+/// A run's steps as the tape holds them: its clock, its newest step and its live edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Steps {
     pub(crate) clock: StepClock,
     /// The newest step the tape holds.
     pub(crate) newest: u64,
+    /// The live edge: the tick up to which every track is written, at most the newest step's.
+    live: Tick,
 }
 
 impl Steps {
-    /// The step shown at `place`: the newest one live, else the last at or before its tick, at most the newest.
+    /// The steps of a run on `clock` whose newest step is `newest`, written up to `covered`
+    /// ([`mm_tape::RecordedRun::covered`]); the live edge is the newest step's tick where the tape says none.
+    pub(crate) fn new(clock: StepClock, newest: u64, covered: Option<Tick>) -> Self {
+        let end = clock.tick_of(newest);
+        let live = covered.unwrap_or(end);
+        debug_assert!(
+            live <= end,
+            "the edge is said after its steps are written and read"
+        );
+        Self {
+            clock,
+            newest,
+            live,
+        }
+    }
+
+    /// The step shown at `place`: the one at the live edge live, else the last at or before its tick, at most the
+    /// newest.
     pub(crate) fn step(self, place: Place) -> u64 {
         match place {
-            Place::Live => self.newest,
+            Place::Live => self.clock.step_at(self.live),
             Place::At(t) => self.clock.step_at(t).min(self.newest),
         }
     }
 
-    /// The tick of the timeline's cursor at `place`: the newest step's live, else the place's own.
+    /// The tick of the timeline's cursor at `place`: the live edge live, else the place's own.
     pub(crate) fn tick(self, place: Place) -> Tick {
         match place {
-            Place::Live => self.clock.tick_of(self.newest),
+            Place::Live => self.live,
             Place::At(t) => t,
         }
     }
 
-    /// The place `seconds` of the run after `place`, replayed: live once at or past the newest step's tick.
+    /// The place `seconds` of the run after `place`, replayed: live once at or past the live edge.
     pub(crate) fn played(self, place: Place, seconds: f64) -> Place {
         let Place::At(t) = place else {
             return Place::Live;
         };
         // a replay moves a few seconds a frame at most: far inside i64's nanoseconds
         let to = Tick(t.0.saturating_add((seconds * 1e9).round() as i64));
-        if to >= self.clock.tick_of(self.newest) {
+        if to >= self.live {
             Place::Live
         } else {
             Place::At(to)
@@ -75,12 +97,9 @@ mod tests {
         Tick(ms * 1_000_000)
     }
 
-    /// A run at 1 kHz physics whose newest step is 3000, 3 s from its start.
+    /// A run at 1 kHz physics whose newest step is 3000, 3 s from its start, written up to it.
     fn steps() -> Steps {
-        Steps {
-            clock: StepClock::new(1000).expect("1 kHz"),
-            newest: 3000,
-        }
+        Steps::new(StepClock::new(1000).expect("1 kHz"), 3000, Some(ms(3000)))
     }
 
     #[test]
@@ -105,19 +124,32 @@ mod tests {
     }
 
     #[test]
-    fn live_is_the_newest_step_and_its_tick() {
+    fn live_is_the_live_edge_never_past_it() {
         let s = steps();
         assert_eq!(s.step(Place::Live), 3000);
-        assert_eq!(s.tick(Place::Live), ms(3000), "the newest step's tick");
-        let odd = Steps {
-            clock: StepClock::new(600).expect("600 Hz"),
-            newest: 1,
-        };
+        assert_eq!(s.tick(Place::Live), ms(3000), "the edge");
+        let clock = StepClock::new(1000).expect("1 kHz");
+        let behind = Steps::new(clock, 3000, Some(ms(2990)));
+        assert_eq!(
+            behind.tick(Place::Live),
+            ms(2990),
+            "the edge, not the newest"
+        );
+        assert_eq!(behind.step(Place::Live), 2990, "the step at the edge");
+        assert_eq!(
+            behind.played(Place::At(ms(2980)), 0.015),
+            Place::Live,
+            "live at the edge"
+        );
+        let unsaid = Steps::new(clock, 3000, None);
+        assert_eq!(unsaid.tick(Place::Live), ms(3000), "none said: the newest");
+        let odd = Steps::new(StepClock::new(600).expect("600 Hz"), 1, None);
         assert_eq!(
             odd.tick(Place::Live),
             Tick(1_666_666),
             "floored, as the tape writes it"
         );
+        assert_eq!(odd.step(Place::Live), 1);
     }
 
     #[test]
@@ -135,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn a_replay_goes_live_at_the_newest_step() {
+    fn a_replay_goes_live_at_the_live_edge() {
         let s = steps();
         assert_eq!(s.played(Place::At(ms(1000)), 0.25), Place::At(ms(1250)));
         assert_eq!(s.played(Place::At(ms(2900)), 0.1), Place::Live);
