@@ -55,6 +55,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - A fresh build no longer fails in eventfull_view's build script with "no checkout of exact_units".
 - Resizing a timeline lane at the end of its group no longer moves the group to the top (GUI-3).
 - `mmsim-gui` builds and starts a solver in the background; the window no longer freezes meanwhile (GUI-5).
+- `mmsim-gui --algo PATH` shows a listed solver's name, or a crate's name instead of "Cargo.toml" (GUI-4).
 
 ## [0.1.0] - 2026-12-03
 

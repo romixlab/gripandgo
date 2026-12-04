@@ -1,4 +1,5 @@
 use crate::app::MicromouseGuiApp;
+use crate::presets::select_solver;
 use crate::recording::Recording;
 use crate::theme;
 use crate::timeline::link::Place;
@@ -223,6 +224,33 @@ fn the_solver_list_offers_the_builtins_and_builds_only_the_templates() {
     );
 }
 
+#[test]
+fn a_solver_path_takes_its_listed_name_or_its_crate_name() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut entries = crate::presets::discover_algos(&repo);
+    let listed = entries.len();
+    let spec = |p: &str| repo.join(p).display().to_string();
+
+    let template = select_solver(&mut entries, &spec("examples/c_template/template.c"));
+    assert_eq!(entries.len(), listed, "a listed solver is not listed twice");
+    assert_eq!(
+        entries.get(template).map(|e| e.label.as_str()),
+        Some("C11 SDK Template")
+    );
+
+    let reference = select_solver(&mut entries, &spec("examples/reference_rust/Cargo.toml"));
+    assert_eq!(
+        entries.get(reference).map(|e| e.label.as_str()),
+        Some("reference_rust"),
+        "a crate goes by its directory's name, not Cargo.toml"
+    );
+    let again = select_solver(&mut entries, &spec("examples/reference_rust"));
+    assert_eq!(again, reference, "the crate's directory is the same solver");
+    let source = select_solver(&mut entries, &spec("examples/reference_rust/src/main.rs"));
+    assert_eq!(source, reference, "and so is a source file of the crate");
+    assert_eq!(entries.len(), listed + 1);
+}
+
 /// The longest a test waits for a solver to be built and started, in seconds.
 const START_TIME_S_MAX: u64 = 60;
 
@@ -344,7 +372,10 @@ fn the_app_renders_with_its_timeline_drawn_through_wgpu() {
     app.timeline = crate::timeline::TimelinePanel::new(Some(render_state));
     app.playing = false;
     app.advance(3.0);
-    assert_eq!(app.banner_message, None, "the first built-in solver runs and records");
+    assert_eq!(
+        app.banner_message, None,
+        "the first built-in solver runs and records"
+    );
     app.sync_shown();
     app.cursor_put(Tick(2_345_678_901));
     let second = |s: i64| eventfull_time::Tick(s * 1_000_000_000);

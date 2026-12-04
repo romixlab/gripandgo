@@ -204,12 +204,39 @@ pub(crate) fn select_solver(entries: &mut Vec<SolverEntry>, spec: &str) -> usize
     {
         return idx;
     }
-    let path = PathBuf::from(spec);
-    let label = path
+    select_solver_file(entries, PathBuf::from(spec))
+}
+
+/// Selects the solver at `path`, adding an entry named after its file or crate when it is not listed; its index.
+pub(crate) fn select_solver_file(entries: &mut Vec<SolverEntry>, path: PathBuf) -> usize {
+    let solver = solver_file(&path);
+    let listed = entries.iter().position(|e| match &e.source {
+        SolverSource::File(p) => solver_file(p) == solver,
+        SolverSource::Builtin(_) => false,
+    });
+    if let Some(idx) = listed {
+        return idx;
+    }
+    let label = solver
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("Custom Solver")
         .to_owned();
     entries.push(SolverEntry::file(label, path));
     entries.len() - 1
+}
+
+/// What the solver at `path` is, the same for every path to it: a C or C++ source or library, or a Rust crate's
+/// directory for its `Cargo.toml`, its directory or a source file in it.
+fn solver_file(path: &Path) -> PathBuf {
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let crate_dir = if path.file_name().is_some_and(|n| n == "Cargo.toml") {
+        path.parent()
+    } else if path.extension().is_some_and(|e| e == "rs") {
+        // the crate cargo builds for a source file, as `mm_launch::build` finds it
+        path.ancestors().find(|d| d.join("Cargo.toml").is_file())
+    } else {
+        None
+    };
+    crate_dir.map_or(path.clone(), Path::to_path_buf)
 }

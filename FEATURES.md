@@ -148,8 +148,10 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls`; a `--screenshot-after-sec` run.
 - ✅ **GUI-4 algo-argument-ignored**
   - `mmsim-gui --algo PATH` starts with that solver selected: the solver list gets its entry.
-  - Where: `crates/mm-gui/src/app.rs` (`new_in`).
-  - Tested: `the_algo_argument_selects_that_solver`.
+  - A solver already listed is selected under its listed name, from `--algo` or Load alike. A new entry for a Rust
+    crate takes the crate directory's name, not `Cargo.toml`.
+  - Where: `crates/mm-gui/src/app.rs` (`new_in`), `presets.rs` (`select_solver`, `solver_file`).
+  - Tested: `the_algo_argument_selects_that_solver`, `a_solver_path_takes_its_listed_name_or_its_crate_name`.
 - ✅ **GUI-5 solver-launch-blocks-ui**
   - `mmsim-gui` builds and starts the selected solver (gcc, g++ or cargo) on a worker thread when a run starts. The
     window keeps drawing and shows the solver being built, then installs its session; a failure shows in the banner.
