@@ -18,6 +18,8 @@ micromouse-sdk.workspace = true
 
 [dev-dependencies]
 mm-core.workspace = true
+# starts the solver's program, to compare its runs with the solver served in process
+mm-launch.workspace = true
 
 [lints]
 workspace = true

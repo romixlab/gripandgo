@@ -117,6 +117,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `examples/reference_rust/`.
   - Tested: `it_solves_the_apec_classic_maze`, `it_solves_a_random_maze` (search reaches the goal, the fast run
     is faster than the first arrival); all four bundled mazes with all three robots and 15 generated mazes by hand.
+    `the_run_in_process_is_the_run_of_the_program`: a whole run served in process equals the run of the program.
+    The summary, the answer at every tick and the pose at every physics step are the same.
 - ✅ **SDK-6 builtin-solvers**
   - The reference solver and the demo are built into `mmsim` and `mmsim-gui`: ready at once, with no build step.
     `micromouse-sdk`'s in-process server serves each in the simulator's process. The simulator calls it over the
