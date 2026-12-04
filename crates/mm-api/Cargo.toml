@@ -1,0 +1,26 @@
+[package]
+name = "mm-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+description = "The micromouse's wire_weaver API: what a solver serves and the simulator or a real robot calls"
+
+# Wire version of the API: link setup decides on its line, `#[since]` names its revisions
+[package.metadata.wire_weaver]
+wire = "w1.0"
+
+[features]
+# build against std instead of no_std
+std = ["ww_api/std", "ww_si/std"]
+
+[dependencies]
+ww_api.workspace = true
+# the quantity groups the API uses
+ww_si = { workspace = true, features = ["time", "mechanical", "angle", "dimensionless", "counting"] }
+
+[lints]
+workspace = true

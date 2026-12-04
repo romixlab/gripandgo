@@ -15,9 +15,12 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - ✅ **SIM-3 rangefinders**
   - Five raycast rangefinders at the sensor rate, with wall flags, IMU, encoders and odometry in the sensor packet.
   - Where: `crates/mm-core/src/sensor.rs`.
-- 📋 **SIM-4 wire-weaver-contract**
-  - The solver contract and the mouse's telemetry as a wire_weaver API with `ww_si` quantities, in process or over IPC.
-  - Open: the API crate, the transports, C and C++ solvers through it.
+- 🚧 **SIM-4 wire-weaver-contract**
+  - The solver contract as a wire_weaver API with `ww_si` fixed-point quantities: the solver serves `init`, `step` and its
+    state, the simulator calls them each sensor tick.
+  - Where: `crates/mm-api/src/lib.rs`.
+  - Open: the solver server in the SDK, the simulator's client, in-process and local socket transports, C and C++
+    solvers through a solver host.
 - 📋 **SIM-5 tape-recording**
   - Runs recorded at full rate as eventfull runs on ww_tape: series, state, span and instant tracks, one project per sweep.
   - Open: everything; replaces the 60 Hz `FrameSnapshot` list and the JSON replay.

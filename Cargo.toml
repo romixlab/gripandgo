@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
   "sdk/rust",
+  "crates/mm-api",
   "crates/mm-core",
   "crates/mm-cli",
   "crates/mm-gui",
@@ -31,6 +32,9 @@ eframe = { version = "0.36", default-features = false, features = [
 ] }
 egui = { version = "0.36", default-features = false, features = ["default_fonts"] }
 micromouse-sdk = { path = "sdk/rust" }
+# wire_weaver by git, pinned by Cargo.lock (`cargo update -p ww_api` moves it)
+ww_api = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false }
 mm-core = { path = "crates/mm-core" }
 
 [workspace.lints.rust]
