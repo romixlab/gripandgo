@@ -28,6 +28,8 @@ pub type Angle<B = Unbounded> = Fixed<units::Radian, One, f32, B>;
 pub type Degrees<B = Unbounded> = Fixed<units::Degree, One, f32, B>;
 /// A yaw rate, in rad/s.
 pub type YawRate<B = Unbounded> = Fixed<units::AngularVelocity, One, f32, B>;
+/// A yaw acceleration, in rad/s².
+pub type YawAccel<B = Unbounded> = Fixed<units::AngularAcceleration, One, f32, B>;
 /// A time or a time step, in seconds.
 pub type Time<B = Unbounded> = Fixed<units::Second, One, f32, B>;
 /// A mass, in kilograms.

@@ -5,7 +5,7 @@ use crate::cad::{CadModel, CadUnits};
 use crate::maze::{Maze, ObstacleRect, saturating_i32};
 use crate::quantity::{
     Acceleration, Angle, Degrees, Distance, Force, Length, Mass, MaybeNan, PathLength, Position,
-    Ratio, Speed, Time, Width, YawRate, of_number,
+    Ratio, Speed, Time, Width, YawAccel, YawRate, of_number,
 };
 use exact_units::Fixed;
 use serde::{Deserialize, Serialize};
@@ -338,10 +338,12 @@ pub fn step_vehicle_physics(
     let fy_req = mass * (body.vx * body.omega - body.vy / tau_lat);
 
     let tau_omega = 0.025f32;
-    let max_ang_accel = (cmd_accel_cap / (0.65 * track)).clamp(18.0, 58.0);
-    let max_yaw_torque = (motor_cap * track).min(izz * max_ang_accel);
+    // The command's acceleration caps each wheel's rim acceleration: wheels at ±accel turn the body at 2 accel / track.
+    let max_ang_accel = motor_yaw_accel_max(of_number(motor_cap), wheel_track, izz)
+        .get()
+        .min(2.0 * cmd_accel_cap / track);
     let alpha_req = ((omega_cmd - body.omega) / tau_omega).clamp(-max_ang_accel, max_ang_accel);
-    let tz_req = (izz * alpha_req).clamp(-max_yaw_torque, max_yaw_torque);
+    let tz_req = izz * alpha_req;
     let f_yaw_equiv = tz_req.abs() / (0.5 * track);
 
     // 5. Combined Traction Circle (Longitudinal + Lateral + Differential Yaw Shear)
@@ -426,6 +428,18 @@ pub fn step_vehicle_physics(
         state.collision_count += 1;
     }
     state.prev_in_contact = hit_any;
+}
+
+/// The fastest the motors change the yaw rate of a body with yaw inertia `izz_kgm2`.
+///
+/// `motor_force` is the drive of both wheels, half at each. Pushing the wheels in opposite directions makes a
+/// couple of `motor_force * track / 2`; the yaw acceleration is that torque over the inertia.
+pub(crate) fn motor_yaw_accel_max(
+    motor_force: Force,
+    track: Length<Width>,
+    izz_kgm2: f32,
+) -> YawAccel {
+    of_number(0.5 * motor_force.get() * track.get() / izz_kgm2.max(1e-6))
 }
 
 /// Target forward speed and yaw rate that `cmd` asks for.

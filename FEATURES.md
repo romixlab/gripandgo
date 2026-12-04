@@ -73,6 +73,17 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `crates/mm-core/src/quantity.rs`, `physics.rs`, `sensor.rs`, `contract.rs`.
   - Tested: the workspace tests, `a_physics_rate_that_is_no_number_is_refused`; runs of the C, C++ and built-in
     solvers give byte-identical CSV, replay and summary.
+- ✅ **SIM-8 yaw-acceleration-limit**
+  - The yaw acceleration has two bounds, and the lower one holds. The motors' force, half at each wheel, makes a
+    couple of `max_motor_force_n * track / 2` across the track, and the body's yaw inertia turns that into the
+    motor bound. The command's `accel` caps each wheel's rim acceleration, which bounds the yaw acceleration at
+    `2 * accel / track`.
+  - The bundled profiles' motor bounds: classic mouse 610 rad/s², featherweight racer 1234 rad/s², heavy prototype
+    272 rad/s². At an `accel` of 5 m/s² the command bound is 138 to 176 rad/s²; a fixed 18 to 58 rad/s² clamp held
+    before.
+  - Where: `crates/mm-core/src/physics.rs` (`motor_yaw_accel_max`, `step_vehicle_physics`).
+  - Tested: `the_yaw_acceleration_limit_follows_motor_force_track_and_inertia`,
+    `a_spin_reaches_its_yaw_rate_sooner_than_the_old_58_rad_per_s2_cap_allowed`.
 
 ## Solvers (`SDK`)
 

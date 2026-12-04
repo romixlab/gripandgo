@@ -22,6 +22,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- Breaking: yaw acceleration is bounded by motor force, track, inertia and the command's `accel`, not 18-58 rad/s² (SIM-8).
 - Breaking: tape series carry SI base units and per-count scales: viewers show "650 mm/s", not "650000 µm/s" (SIM-5).
 - `mmsim-gui` runs on eframe and egui 0.36 with the wgpu renderer instead of glow (GUI-2).
 - Breaking: C ABI version 2 carries fixed-point integers (`front_um`, `speed_um_per_s`); version 1 solvers no longer load.

@@ -46,8 +46,12 @@ mod tests {
         CadModel, CadUnits, encode_binary_stl, encode_obj, generate_parametric_mouse_tris,
     };
     use crate::maze::Maze;
-    use crate::physics::{Drive, PhysicsState, RobotProfile, step_vehicle_physics};
-    use crate::quantity::{Acceleration, Angle, Mass, Position, Ratio, Speed, Time};
+    use crate::physics::{
+        Drive, PhysicsState, RobotProfile, motor_yaw_accel_max, step_vehicle_physics,
+    };
+    use crate::quantity::{
+        Acceleration, Angle, Force, Length, Mass, Position, Ratio, Speed, Time, YawRate,
+    };
     use crate::sim::{SimSettings, SimulationSession};
     use crate::solver::{BUILTIN_DEMO_NAME, SolverLink};
     use exact_units::Fixed;
@@ -171,6 +175,48 @@ mod tests {
             "Expected low-grip heavy mouse to break traction ({slick_slipped} vs {grip_slipped})"
         );
         assert!(s_slick.slip_angle.get().abs() > 5.0);
+    }
+
+    #[test]
+    fn the_yaw_acceleration_limit_follows_motor_force_track_and_inertia() {
+        let yaw_accel = |force_n: f32, track_m: f32, izz_kgm2: f32| {
+            motor_yaw_accel_max(Force::bounded(force_n), Length::bounded(track_m), izz_kgm2).get()
+        };
+        // 1.35 N across a 63.6 mm track is a couple of 0.0429 N m; over 1.133e-4 kg m² that is 378.9 rad/s².
+        let classic = yaw_accel(1.35, 0.0636, 1.133e-4);
+        assert!((classic - 378.9).abs() < 0.5, "{classic} rad/s²");
+        assert!((yaw_accel(2.7, 0.0636, 1.133e-4) - 2.0 * classic).abs() < 0.5);
+        assert!((yaw_accel(1.35, 0.1272, 1.133e-4) - 2.0 * classic).abs() < 0.5);
+        assert!((yaw_accel(1.35, 0.0636, 2.266e-4) - 0.5 * classic).abs() < 0.5);
+    }
+
+    #[test]
+    fn a_spin_reaches_its_yaw_rate_sooner_than_the_old_58_rad_per_s2_cap_allowed() {
+        let maze = Maze::empty_enclosed(8, 8);
+        let cad = CadModel::default_classic_chassis();
+        let profile = RobotProfile::default();
+        let start = Position::bounded(0.72);
+        let mut state = PhysicsState::new_at_pose(start, start, Angle::bounded(0.0));
+        let target_rad_per_s = 10.0;
+        let cmd = Drive::Twist {
+            speed: Speed::bounded(0.0),
+            yaw_rate: YawRate::bounded(target_rad_per_s),
+            accel: Acceleration::bounded(5.0),
+        };
+        let dt = Time::bounded(0.001);
+        let mut steps = 0u32;
+        while state.omega.get() < 0.9 * target_rad_per_s && steps < 1000 {
+            step_vehicle_physics(&mut state, &profile, &cad, &maze, &cmd, dt);
+            steps += 1;
+        }
+        // At 58 rad/s² reaching 9 rad/s takes at least 155 ms.
+        let old_cap_ms = 0.9 * target_rad_per_s / 58.0 * 1000.0;
+        let reached_ms = steps as f32;
+        assert!(
+            reached_ms < 0.6 * old_cap_ms,
+            "9 rad/s after {reached_ms} ms; the old cap needed {old_cap_ms} ms"
+        );
+        assert!(!state.is_slipping, "a spin on the spot keeps its grip");
     }
 
     #[test]
