@@ -345,40 +345,7 @@ impl SimulationSession {
             self.physics_step_count += 1;
             self.sim_time_s = (self.physics_step_count as f32) * dt_phys;
 
-            let (x, y) = (self.state.x.raw(), self.state.y.raw());
-            let ds = (x - prev_x).hypot(y - prev_y);
-            self.total_distance_m += ds;
-
-            let spd = self.state.speed().get();
-            if spd > self.peak_speed_mps {
-                self.peak_speed_mps = spd;
-            }
-            let lateral_g = self.state.lateral_g.get();
-            if lateral_g > self.peak_lateral_g {
-                self.peak_lateral_g = lateral_g;
-            }
-            let slip_angle = self.state.slip_angle.get().abs();
-            if slip_angle > self.peak_slip_angle_deg {
-                self.peak_slip_angle_deg = slip_angle;
-            }
-            if spd > 0.05 {
-                self.moving_steps += 1;
-                if self.state.is_slipping {
-                    self.slipping_steps += 1;
-                }
-            }
-            if self.state.wall_contact {
-                self.wall_contact_latch = true;
-            }
-
-            let (col, row) = self.maze.world_to_cell(x, y);
-            if self.first_goal_time_s.is_none() && self.maze.is_goal(col, row) {
-                let (gcx, gcy) = self.maze.cell_center_m(col, row);
-                let dist_center = (x - gcx).hypot(y - gcy);
-                if dist_center < self.maze.cell_size_m * 0.42 {
-                    self.first_goal_time_s = Some(self.sim_time_s);
-                }
-            }
+            let spd = self.tally_step(prev_x, prev_y);
 
             if self.last_drive == Drive::Stop && spd < 0.025 {
                 self.solver_completed = true;
@@ -400,6 +367,45 @@ impl SimulationSession {
             }
         }
         Ok(())
+    }
+
+    /// Adds the physics step just taken, from `prev_x`, `prev_y`, to the run's statistics; returns the speed now.
+    fn tally_step(&mut self, prev_x: f32, prev_y: f32) -> f32 {
+        let (x, y) = (self.state.x.raw(), self.state.y.raw());
+        let ds = (x - prev_x).hypot(y - prev_y);
+        self.total_distance_m += ds;
+
+        let spd = self.state.speed().get();
+        if spd > self.peak_speed_mps {
+            self.peak_speed_mps = spd;
+        }
+        let lateral_g = self.state.lateral_g.get();
+        if lateral_g > self.peak_lateral_g {
+            self.peak_lateral_g = lateral_g;
+        }
+        let slip_angle = self.state.slip_angle.get().abs();
+        if slip_angle > self.peak_slip_angle_deg {
+            self.peak_slip_angle_deg = slip_angle;
+        }
+        if spd > 0.05 {
+            self.moving_steps += 1;
+            if self.state.is_slipping {
+                self.slipping_steps += 1;
+            }
+        }
+        if self.state.wall_contact {
+            self.wall_contact_latch = true;
+        }
+
+        let (col, row) = self.maze.world_to_cell(x, y);
+        if self.first_goal_time_s.is_none() && self.maze.is_goal(col, row) {
+            let (gcx, gcy) = self.maze.cell_center_m(col, row);
+            let dist_center = (x - gcx).hypot(y - gcy);
+            if dist_center < self.maze.cell_size_m * 0.42 {
+                self.first_goal_time_s = Some(self.sim_time_s);
+            }
+        }
+        spd
     }
 
     /// Advance exactly one sensor/controller cycle (e.g. 20 ms at 50 Hz).

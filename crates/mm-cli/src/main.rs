@@ -483,18 +483,7 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
         resolve_robot(root, None)?.1
     };
 
-    let masses: Vec<f32> = masses_g
-        .split(',')
-        .filter_map(|s| s.trim().parse::<f32>().ok())
-        .collect();
-    let mus: Vec<f32> = mu_statics
-        .split(',')
-        .filter_map(|s| s.trim().parse::<f32>().ok())
-        .collect();
-
-    if masses.is_empty() || mus.is_empty() {
-        return Err("Provide at least one mass and one mu_static value".into());
-    }
+    let (masses, mus) = sweep_points(&masses_g, &mu_statics)?;
 
     println!(
         "=== Physics & Cornering Sweep on '{}' (Algo: {}) ===",
@@ -534,37 +523,7 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
                 .run_to_completion(stop_on_first_goal)
                 .map_err(|e| error_chain(&e))?;
             solver = Some(sim.into_solver());
-            let goal_str = sum
-                .first_goal_time_s
-                .map(|t| format!("{t:.2}"))
-                .unwrap_or_else(|| "   --".into());
-            println!(
-                "{:>8.1} | {:>6.2} | {:>6.2} | {:>7} | {:>9} | {:>9.2} | {:>8.2} | {:>6.1}% | {:>5}",
-                mg,
-                ms,
-                mk,
-                if sum.goal_reached { "YES" } else { "NO" },
-                goal_str,
-                sum.total_sim_time_s,
-                sum.peak_lateral_g,
-                sum.slip_fraction * 100.0,
-                sum.collision_count
-            );
-            writeln!(
-                csv_rows,
-                "{:.1},{:.3},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.2},{}",
-                mg,
-                ms,
-                mk,
-                sum.goal_reached,
-                sum.first_goal_time_s.unwrap_or(-1.0),
-                sum.total_sim_time_s,
-                sum.peak_speed_mps,
-                sum.peak_lateral_g,
-                sum.slip_fraction * 100.0,
-                sum.collision_count
-            )
-            .map_err(|e| format!("Failed to format the sweep CSV: {e}"))?;
+            report_sweep_run(&mut csv_rows, [mg, ms, mk], &sum)?;
         }
     }
 
@@ -803,6 +762,63 @@ fn run_replay(args: ReplayArgs) -> Result<(), String> {
         println!("Rendered replay SVG -> {}", p.display());
     }
     Ok(())
+}
+
+/// The masses in grams and the static friction coefficients a sweep runs, from their comma-separated lists.
+fn sweep_points(masses_g: &str, mu_statics: &str) -> Result<(Vec<f32>, Vec<f32>), String> {
+    let masses: Vec<f32> = masses_g
+        .split(',')
+        .filter_map(|s| s.trim().parse::<f32>().ok())
+        .collect();
+    let mus: Vec<f32> = mu_statics
+        .split(',')
+        .filter_map(|s| s.trim().parse::<f32>().ok())
+        .collect();
+
+    if masses.is_empty() || mus.is_empty() {
+        return Err("Provide at least one mass and one mu_static value".into());
+    }
+    Ok((masses, mus))
+}
+
+/// Prints one sweep run's row and adds it to `csv_rows`: the run's mass in grams, static and kinetic friction, then
+/// its summary.
+fn report_sweep_run(
+    csv_rows: &mut String,
+    [mg, ms, mk]: [f32; 3],
+    sum: &RunSummary,
+) -> Result<(), String> {
+    let goal_str = sum
+        .first_goal_time_s
+        .map(|t| format!("{t:.2}"))
+        .unwrap_or_else(|| "   --".into());
+    println!(
+        "{:>8.1} | {:>6.2} | {:>6.2} | {:>7} | {:>9} | {:>9.2} | {:>8.2} | {:>6.1}% | {:>5}",
+        mg,
+        ms,
+        mk,
+        if sum.goal_reached { "YES" } else { "NO" },
+        goal_str,
+        sum.total_sim_time_s,
+        sum.peak_lateral_g,
+        sum.slip_fraction * 100.0,
+        sum.collision_count
+    );
+    writeln!(
+        csv_rows,
+        "{:.1},{:.3},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.2},{}",
+        mg,
+        ms,
+        mk,
+        sum.goal_reached,
+        sum.first_goal_time_s.unwrap_or(-1.0),
+        sum.total_sim_time_s,
+        sum.peak_speed_mps,
+        sum.peak_lateral_g,
+        sum.slip_fraction * 100.0,
+        sum.collision_count
+    )
+    .map_err(|e| format!("Failed to format the sweep CSV: {e}"))
 }
 
 /// The robot of one sweep run: `mass_g` grams, static friction `mu_static`, kinetic friction that share of it.
