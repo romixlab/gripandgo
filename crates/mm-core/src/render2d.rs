@@ -57,7 +57,16 @@ pub fn render_run_png(
     // Maze floor (#162033)
     let p_sw = to_px(0.0, 0.0);
     let p_ne = to_px(arena_w_m, arena_h_m);
-    fill_rect(&mut pix, w, h, p_sw[0], p_ne[1], p_ne[0], p_sw[1], [22, 32, 51, 255]);
+    fill_rect(
+        &mut pix,
+        w,
+        h,
+        p_sw[0],
+        p_ne[1],
+        p_ne[0],
+        p_sw[1],
+        [22, 32, 51, 255],
+    );
 
     // Subtle cell grid lines + Start / Goal highlights
     for r in 0..maze.height {
@@ -69,12 +78,50 @@ pub fn render_run_png(
             let a = to_px(x0, y1);
             let b = to_px(x1, y0);
             if (c, r) == maze.start {
-                fill_rect(&mut pix, w, h, a[0] + 1.0, a[1] + 1.0, b[0] - 1.0, b[1] - 1.0, [16, 185, 129, 48]);
+                fill_rect(
+                    &mut pix,
+                    w,
+                    h,
+                    a[0] + 1.0,
+                    a[1] + 1.0,
+                    b[0] - 1.0,
+                    b[1] - 1.0,
+                    [16, 185, 129, 48],
+                );
             } else if maze.is_goal(c, r) {
-                fill_rect(&mut pix, w, h, a[0] + 1.0, a[1] + 1.0, b[0] - 1.0, b[1] - 1.0, [245, 158, 11, 56]);
+                fill_rect(
+                    &mut pix,
+                    w,
+                    h,
+                    a[0] + 1.0,
+                    a[1] + 1.0,
+                    b[0] - 1.0,
+                    b[1] - 1.0,
+                    [245, 158, 11, 56],
+                );
             }
-            draw_line(&mut pix, w, h, a[0], a[1], b[0], a[1], 1.0, [42, 56, 82, 130]);
-            draw_line(&mut pix, w, h, a[0], a[1], a[0], b[1], 1.0, [42, 56, 82, 130]);
+            draw_line(
+                &mut pix,
+                w,
+                h,
+                a[0],
+                a[1],
+                b[0],
+                a[1],
+                1.0,
+                [42, 56, 82, 130],
+            );
+            draw_line(
+                &mut pix,
+                w,
+                h,
+                a[0],
+                a[1],
+                a[0],
+                b[1],
+                1.0,
+                [42, 56, 82, 130],
+            );
         }
     }
 
@@ -148,7 +195,17 @@ pub fn render_run_png(
             for ray in &cur.rays {
                 let a = to_px(ray.origin[0], ray.origin[1]);
                 let b = to_px(ray.hit[0], ray.hit[1]);
-                draw_line(&mut pix, w, h, a[0], a[1], b[0], b[1], 1.4, [56, 189, 248, 135]);
+                draw_line(
+                    &mut pix,
+                    w,
+                    h,
+                    a[0],
+                    a[1],
+                    b[0],
+                    b[1],
+                    1.4,
+                    [56, 189, 248, 135],
+                );
             }
         }
 
@@ -183,7 +240,17 @@ pub fn render_run_png(
             cur.x_m + 0.58 * cad.length_m * cy,
             cur.y_m + 0.58 * cad.length_m * sy,
         );
-        draw_line(&mut pix, w, h, c_px[0], c_px[1], nose_px[0], nose_px[1], 2.4, [255, 255, 255, 240]);
+        draw_line(
+            &mut pix,
+            w,
+            h,
+            c_px[0],
+            c_px[1],
+            nose_px[0],
+            nose_px[1],
+            2.4,
+            [255, 255, 255, 240],
+        );
     }
 
     let file = File::create(path)
@@ -270,7 +337,12 @@ pub fn render_run_svg(
             let f1 = &active_frames[i + 1];
             let (x0, y0) = to_px(f0.x_m, f0.y_m);
             let (x1, y1) = to_px(f1.x_m, f1.y_m);
-            let col = trail_gradient_rgba((i as f32) / denom, f1.speed_mps, f1.is_slipping, opts.trail_mode);
+            let col = trail_gradient_rgba(
+                (i as f32) / denom,
+                f1.speed_mps,
+                f1.is_slipping,
+                opts.trail_mode,
+            );
             svg.push_str(&format!(
                 "<line x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"rgb({},{},{})\" stroke-width=\"{:.2}\" stroke-opacity=\"0.92\"/>\n",
                 x0, y0, x1, y1, col[0], col[1], col[2], stroke_w
@@ -305,7 +377,11 @@ pub fn render_run_svg(
             let (px, py) = to_px(wx, wy);
             pts_str.push_str(&format!("{:.2},{:.2} ", px, py));
         }
-        let fill_hex = if cur.is_slipping { "#fb923c" } else { "#38bdf8" };
+        let fill_hex = if cur.is_slipping {
+            "#fb923c"
+        } else {
+            "#38bdf8"
+        };
         svg.push_str(&format!(
             "<polygon points=\"{}\" fill=\"{}\" stroke=\"#f8fafc\" stroke-width=\"1.5\"/>\n",
             pts_str.trim(),

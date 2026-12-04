@@ -40,11 +40,11 @@ pub fn sample_sensors(
 
     // Sensor mount offsets in robot body frame (+X forward, +Y left) and local ray angles
     let mounts: [([f32; 2], f32); 5] = [
-        ([hl, 0.0], 0.0),                                   // Front
-        ([hl * 0.75, hw * 0.72], std::f32::consts::FRAC_PI_4),  // Front-Left (+45 deg)
+        ([hl, 0.0], 0.0),                                        // Front
+        ([hl * 0.75, hw * 0.72], std::f32::consts::FRAC_PI_4),   // Front-Left (+45 deg)
         ([hl * 0.75, -hw * 0.72], -std::f32::consts::FRAC_PI_4), // Front-Right (-45 deg)
-        ([hl * 0.18, hw], std::f32::consts::FRAC_PI_2),     // Left (+90 deg)
-        ([hl * 0.18, -hw], -std::f32::consts::FRAC_PI_2),   // Right (-90 deg)
+        ([hl * 0.18, hw], std::f32::consts::FRAC_PI_2),          // Left (+90 deg)
+        ([hl * 0.18, -hw], -std::f32::consts::FRAC_PI_2),        // Right (-90 deg)
     ];
 
     let (sy, cy) = state.yaw_rad.sin_cos();

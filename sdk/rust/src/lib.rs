@@ -134,7 +134,12 @@ impl MmCommand {
 
     /// Accelerate along `steer_angle_deg` (relative to heading, +left / -right)
     /// toward `target_speed_mps` with max acceleration `max_accel_mps2`.
-    pub fn vector(steer_angle_deg: f32, target_speed_mps: f32, max_accel_mps2: f32, status: &str) -> Self {
+    pub fn vector(
+        steer_angle_deg: f32,
+        target_speed_mps: f32,
+        max_accel_mps2: f32,
+        status: &str,
+    ) -> Self {
         Self {
             mode: MmDriveMode::Vector as u32,
             steer_angle_deg,
@@ -146,7 +151,12 @@ impl MmCommand {
     }
 
     /// Drive with chassis forward velocity `target_speed_mps` and angular yaw rate `angular_vel_dps`.
-    pub fn twist(target_speed_mps: f32, angular_vel_dps: f32, max_accel_mps2: f32, status: &str) -> Self {
+    pub fn twist(
+        target_speed_mps: f32,
+        angular_vel_dps: f32,
+        max_accel_mps2: f32,
+        status: &str,
+    ) -> Self {
         Self {
             mode: MmDriveMode::Twist as u32,
             target_speed_mps,
@@ -158,7 +168,12 @@ impl MmCommand {
     }
 
     /// Drive left and right wheels independently in m/s.
-    pub fn wheels(left_speed_mps: f32, right_speed_mps: f32, max_accel_mps2: f32, status: &str) -> Self {
+    pub fn wheels(
+        left_speed_mps: f32,
+        right_speed_mps: f32,
+        max_accel_mps2: f32,
+        status: &str,
+    ) -> Self {
         Self {
             mode: MmDriveMode::Wheels as u32,
             left_speed_mps,
@@ -277,13 +292,20 @@ int main(void) {
             .split_whitespace()
             .map(|s| s.parse::<usize>().unwrap())
             .collect();
-        assert_eq!(sizes[0], core::mem::size_of::<MmConfig>(), "MmConfig size mismatch");
+        assert_eq!(
+            sizes[0],
+            core::mem::size_of::<MmConfig>(),
+            "MmConfig size mismatch"
+        );
         assert_eq!(
             sizes[1],
             core::mem::size_of::<MmSensorReading>(),
             "MmSensorReading size mismatch"
         );
-        assert_eq!(sizes[2], core::mem::size_of::<MmCommand>(), "MmCommand size mismatch");
+        assert_eq!(
+            sizes[2],
+            core::mem::size_of::<MmCommand>(),
+            "MmCommand size mismatch"
+        );
     }
 }
-

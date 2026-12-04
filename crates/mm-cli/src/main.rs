@@ -8,9 +8,7 @@ use mm_core::maze::{CardinalDir, Maze};
 use mm_core::physics::RobotProfile;
 use mm_core::plugin::{compile_if_needed, BuiltinDemoSolver, DynamicPluginSolver};
 use mm_core::render2d::{render_run_png, render_run_svg, RenderOptions};
-use mm_core::sim::{
-    ReplayRecording, RunSummary, SimSettings, SimulationSession, TrailColorMode,
-};
+use mm_core::sim::{ReplayRecording, RunSummary, SimSettings, SimulationSession, TrailColorMode};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -367,14 +365,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 trail_record_hz: 60.0,
             };
 
-            let mut session = SimulationSession::new(
-                maze_obj,
-                profile,
-                cad_model,
-                settings,
-                algo_name,
-                solver,
-            );
+            let mut session =
+                SimulationSession::new(maze_obj, profile, cad_model, settings, algo_name, solver);
             let summary = session.run_to_completion(stop_on_first_goal);
 
             let render_opts = RenderOptions {
@@ -682,8 +674,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 tapered,
                 output,
             } => {
-                let tris =
-                    generate_parametric_mouse_tris(length_mm, width_mm, height_mm, tapered);
+                let tris = generate_parametric_mouse_tris(length_mm, width_mm, height_mm, tapered);
                 if let Some(p) = output.parent() {
                     if !p.as_os_str().is_empty() {
                         let _ = fs::create_dir_all(p);
@@ -712,33 +703,39 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             }
         },
 
-        Commands::Algo { action } => match action {
-            AlgoCommands::List => {
-                println!("Bundled SDK Starter Templates (non-solving demos — bring your own algorithm!):");
-                println!("  - builtin                                    (Built-in Demo: corridor cruiser, no mapping)");
-                println!("  - examples/c_template/template.c             (C11 SDK starter template)");
-                println!("  - examples/cpp_template/template.cpp         (C++20 SDK starter template)");
-                println!("  - examples/rust_template/Cargo.toml          (Rust SDK starter template)");
-                println!();
-                println!("Run your own solver from anywhere: mmsim run --algo /path/to/my_solver.c");
-                println!("Scaffold a new one:                 mmsim algo init --lang <c|cpp|rust> ./my_solver");
+        Commands::Algo { action } => {
+            match action {
+                AlgoCommands::List => {
+                    println!("Bundled SDK Starter Templates (non-solving demos — bring your own algorithm!):");
+                    println!("  - builtin                                    (Built-in Demo: corridor cruiser, no mapping)");
+                    println!(
+                        "  - examples/c_template/template.c             (C11 SDK starter template)"
+                    );
+                    println!("  - examples/cpp_template/template.cpp         (C++20 SDK starter template)");
+                    println!("  - examples/rust_template/Cargo.toml          (Rust SDK starter template)");
+                    println!();
+                    println!(
+                        "Run your own solver from anywhere: mmsim run --algo /path/to/my_solver.c"
+                    );
+                    println!("Scaffold a new one:                 mmsim algo init --lang <c|cpp|rust> ./my_solver");
+                }
+                AlgoCommands::Build { path } => {
+                    let resolved = if path.exists() {
+                        path
+                    } else {
+                        root.join(&path)
+                    };
+                    let so = compile_if_needed(&resolved, &sdk_root)?;
+                    let plugin = DynamicPluginSolver::load_any(&so, &sdk_root)?;
+                    println!("Successfully built & verified C-ABI solver plugin!");
+                    println!("  Algorithm Name : {}", plugin.display_name());
+                    println!("  Shared Library : {}", plugin.so_path().display());
+                }
+                AlgoCommands::Init { lang, target_dir } => {
+                    scaffold_algorithm(&root, lang, &target_dir)?;
+                }
             }
-            AlgoCommands::Build { path } => {
-                let resolved = if path.exists() {
-                    path
-                } else {
-                    root.join(&path)
-                };
-                let so = compile_if_needed(&resolved, &sdk_root)?;
-                let plugin = DynamicPluginSolver::load_any(&so, &sdk_root)?;
-                println!("Successfully built & verified C-ABI solver plugin!");
-                println!("  Algorithm Name : {}", plugin.display_name());
-                println!("  Shared Library : {}", plugin.so_path().display());
-            }
-            AlgoCommands::Init { lang, target_dir } => {
-                scaffold_algorithm(&root, lang, &target_dir)?;
-            }
-        },
+        }
 
         Commands::Replay {
             replay,
@@ -784,7 +781,12 @@ fn parse_dims(spec: &str) -> Result<(u32, u32), String> {
     let w = parts
         .next()
         .and_then(|s| s.parse::<u32>().ok())
-        .ok_or_else(|| format!("Invalid maze dimensions '{}', expected WxH (e.g. 16x16)", spec))?;
+        .ok_or_else(|| {
+            format!(
+                "Invalid maze dimensions '{}', expected WxH (e.g. 16x16)",
+                spec
+            )
+        })?;
     let h = parts
         .next()
         .and_then(|s| s.parse::<u32>().ok())
@@ -931,7 +933,10 @@ fn print_summary(s: &RunSummary, cad: &CadModel) {
     println!(
         "  Goal Reached   : {}",
         if s.goal_reached {
-            format!("YES (first goal arrival at {:.2} s)", s.first_goal_time_s.unwrap_or(0.0))
+            format!(
+                "YES (first goal arrival at {:.2} s)",
+                s.first_goal_time_s.unwrap_or(0.0)
+            )
         } else {
             "NO".to_string()
         }
@@ -939,15 +944,21 @@ fn print_summary(s: &RunSummary, cad: &CadModel) {
     println!("  Total Sim Time : {:.2} s", s.total_sim_time_s);
     println!("  Distance Driven: {:.2} m", s.total_distance_m);
     println!("  Peak Speed     : {:.2} m/s", s.peak_speed_mps);
-    println!("  Peak Cornering : {:.2} G (max slip angle {:.1} deg)", s.peak_lateral_g, s.peak_slip_angle_deg);
-    println!("  Traction Slip  : {:.1}% of active travel", s.slip_fraction * 100.0);
+    println!(
+        "  Peak Cornering : {:.2} G (max slip angle {:.1} deg)",
+        s.peak_lateral_g, s.peak_slip_angle_deg
+    );
+    println!(
+        "  Traction Slip  : {:.1}% of active travel",
+        s.slip_fraction * 100.0
+    );
     println!("  Wall Collisions: {}", s.collision_count);
 }
 
 fn scaffold_algorithm(root: &Path, lang: CliLang, target_dir: &Path) -> Result<(), String> {
     fs::create_dir_all(target_dir).map_err(|e| e.to_string())?;
-    let sdk_c = fs::canonicalize(root.join("sdk").join("c"))
-        .unwrap_or_else(|_| root.join("sdk").join("c"));
+    let sdk_c =
+        fs::canonicalize(root.join("sdk").join("c")).unwrap_or_else(|_| root.join("sdk").join("c"));
     let sdk_rust = fs::canonicalize(root.join("sdk").join("rust"))
         .unwrap_or_else(|_| root.join("sdk").join("rust"));
 

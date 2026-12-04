@@ -107,8 +107,12 @@ impl CadModel {
     /// Construct a default classic Micromouse chassis if no external CAD file is provided.
     pub fn default_classic_chassis() -> Self {
         let tris = generate_parametric_mouse_tris(94.0, 74.0, 28.0, true);
-        Self::from_triangles("classic_builtin.stl".to_string(), &tris, CadUnits::Millimeters)
-            .expect("valid builtin CAD")
+        Self::from_triangles(
+            "classic_builtin.stl".to_string(),
+            &tris,
+            CadUnits::Millimeters,
+        )
+        .expect("valid builtin CAD")
     }
 
     pub fn from_triangles(
@@ -176,8 +180,7 @@ impl CadModel {
             let b = [t.v1[0] as f64, t.v1[1] as f64, t.v1[2] as f64];
             let c = [t.v2[0] as f64, t.v2[1] as f64, t.v2[2] as f64];
 
-            let v_tet = (a[0] * (b[1] * c[2] - b[2] * c[1])
-                - a[1] * (b[0] * c[2] - b[2] * c[0])
+            let v_tet = (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
                 + a[2] * (b[0] * c[1] - b[1] * c[0]))
                 / 6.0;
             signed_vol += v_tet;
@@ -214,12 +217,12 @@ impl CadModel {
             // Parallel-axis shift to CoM
             let raw_unit_izz = (r2_xy_acc * sign / vol) - ((cx * cx + cy * cy) as f64);
             let fallback_izz = ((length_m * length_m + width_m * width_m) / 12.0) as f64;
-            let clean_izz = if raw_unit_izz > fallback_izz * 0.1 && raw_unit_izz < fallback_izz * 4.0
-            {
-                raw_unit_izz as f32
-            } else {
-                fallback_izz as f32
-            };
+            let clean_izz =
+                if raw_unit_izz > fallback_izz * 0.1 && raw_unit_izz < fallback_izz * 4.0 {
+                    raw_unit_izz as f32
+                } else {
+                    fallback_izz as f32
+                };
             (vol as f32, [cx, cy, cz.max(0.002)], clean_izz)
         } else {
             // Fallback for non-watertight surface CAD shells
@@ -306,7 +309,12 @@ fn normalize3(v: [f32; 3]) -> [f32; 3] {
 /// Monotone chain 2D convex hull (returns counter-clockwise vertices).
 pub fn convex_hull_2d(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
     if points.is_empty() {
-        return vec![[-0.04, -0.035], [0.04, -0.035], [0.04, 0.035], [-0.04, 0.035]];
+        return vec![
+            [-0.04, -0.035],
+            [0.04, -0.035],
+            [0.04, 0.035],
+            [-0.04, 0.035],
+        ];
     }
     let mut pts: Vec<[f32; 2]> = points
         .iter()
@@ -369,9 +377,8 @@ pub fn parse_stl(bytes: &[u8]) -> Result<Vec<Tri3D>, String> {
             return parse_binary_stl(bytes, tri_count);
         }
     }
-    let text = std::str::from_utf8(bytes).map_err(|_| {
-        "File is neither a valid Binary STL nor UTF-8 ASCII STL".to_string()
-    })?;
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| "File is neither a valid Binary STL nor UTF-8 ASCII STL".to_string())?;
     let ascii = parse_ascii_stl(text)?;
     if !ascii.is_empty() {
         return Ok(ascii);
@@ -388,9 +395,8 @@ pub fn parse_stl(bytes: &[u8]) -> Result<Vec<Tri3D>, String> {
 fn parse_binary_stl(bytes: &[u8], tri_count: usize) -> Result<Vec<Tri3D>, String> {
     let mut tris = Vec::with_capacity(tri_count);
     let mut offset = 84usize;
-    let rd_f32 = |b: &[u8], o: usize| -> f32 {
-        f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-    };
+    let rd_f32 =
+        |b: &[u8], o: usize| -> f32 { f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) };
     for _ in 0..tri_count {
         if offset + 50 > bytes.len() {
             break;
@@ -522,7 +528,11 @@ pub fn generate_parametric_mouse_tris(
     // 1. Main PCB chassis plate (tapered octagonal nose if tapered_nose)
     let deck_z0 = 3.0;
     let deck_z1 = 7.5;
-    let nose_cut = if tapered_nose { width_mm * 0.24 } else { width_mm * 0.08 };
+    let nose_cut = if tapered_nose {
+        width_mm * 0.24
+    } else {
+        width_mm * 0.08
+    };
     let poly = [
         [-hl, -hw * 0.88],
         [hl * 0.38, -hw * 0.88],
@@ -632,14 +642,7 @@ fn add_box(tris: &mut Vec<Tri3D>, min: [f32; 3], max: [f32; 3]) {
     extrude_convex_polygon(tris, &poly, min[2], max[2]);
 }
 
-fn add_wheel_cylinder(
-    tris: &mut Vec<Tri3D>,
-    cx: f32,
-    y0: f32,
-    y1: f32,
-    cz: f32,
-    radius: f32,
-) {
+fn add_wheel_cylinder(tris: &mut Vec<Tri3D>, cx: f32, y0: f32, y1: f32, cz: f32, radius: f32) {
     let segs = 12usize;
     for i in 0..segs {
         let a0 = (i as f32) * std::f32::consts::TAU / (segs as f32);

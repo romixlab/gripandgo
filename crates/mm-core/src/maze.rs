@@ -517,8 +517,10 @@ impl Maze {
 
             for col in 0..width {
                 let x0 = (col * 4) as usize;
-                let n_wall = char_at(north_line, x0 + 1) == '-' || char_at(north_line, x0 + 2) == '-';
-                let s_wall = char_at(south_line, x0 + 1) == '-' || char_at(south_line, x0 + 2) == '-';
+                let n_wall =
+                    char_at(north_line, x0 + 1) == '-' || char_at(north_line, x0 + 2) == '-';
+                let s_wall =
+                    char_at(south_line, x0 + 1) == '-' || char_at(south_line, x0 + 2) == '-';
                 let w_wall = char_at(mid_line, x0) == '|';
                 let e_wall = char_at(mid_line, x0 + 4) == '|';
 
@@ -556,15 +558,24 @@ impl Maze {
 
     /// Collect all physical wall segments and corner posts in a neighborhood around `(col, row)`
     /// for exact raycasting and rigid-body collision checks.
-    pub fn local_obstacles(&self, center_col: i32, center_row: i32, radius_cells: i32) -> Vec<ObstacleRect> {
+    pub fn local_obstacles(
+        &self,
+        center_col: i32,
+        center_row: i32,
+        radius_cells: i32,
+    ) -> Vec<ObstacleRect> {
         let mut rects = Vec::with_capacity(36);
         let cs = self.cell_size_m;
         let ht = 0.5 * self.wall_thickness_m;
 
         let c_min = (center_col - radius_cells).max(0) as u32;
-        let c_max = (center_col + radius_cells).min(self.width as i32 - 1).max(0) as u32;
+        let c_max = (center_col + radius_cells)
+            .min(self.width as i32 - 1)
+            .max(0) as u32;
         let r_min = (center_row - radius_cells).max(0) as u32;
-        let r_max = (center_row + radius_cells).min(self.height as i32 - 1).max(0) as u32;
+        let r_max = (center_row + radius_cells)
+            .min(self.height as i32 - 1)
+            .max(0) as u32;
 
         for r in r_min..=r_max {
             let y0 = r as f32 * cs;
@@ -630,11 +641,7 @@ impl Maze {
     /// In Micromouse, every grid vertex has a 12mmx12mm post EXCEPT an interior vertex
     /// where all 4 incident wall slots are empty (such as the center of the 2x2 goal).
     pub fn post_exists(&self, post_col: u32, post_row: u32) -> bool {
-        if post_col == 0
-            || post_row == 0
-            || post_col >= self.width
-            || post_row >= self.height
-        {
+        if post_col == 0 || post_row == 0 || post_col >= self.width || post_row >= self.height {
             return true;
         }
         // Check the 4 wall edges meeting at (post_col, post_row)

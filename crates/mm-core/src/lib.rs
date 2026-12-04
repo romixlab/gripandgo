@@ -37,7 +37,9 @@ pub fn find_simulation_root() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use crate::cad::{encode_binary_stl, encode_obj, generate_parametric_mouse_tris, CadModel, CadUnits};
+    use crate::cad::{
+        encode_binary_stl, encode_obj, generate_parametric_mouse_tris, CadModel, CadUnits,
+    };
     use crate::maze::Maze;
     use crate::physics::{step_vehicle_physics, PhysicsState, RobotProfile};
     use crate::plugin::BuiltinDemoSolver;
@@ -143,8 +145,14 @@ mod tests {
         );
         sim.advance_by(10.0);
         let summary = sim.summary();
-        assert!(summary.sensor_ticks >= 490, "Expected ~50 Hz solver polling");
-        assert!(summary.total_distance_m > 0.5, "Demo controller should drive the robot");
+        assert!(
+            summary.sensor_ticks >= 490,
+            "Expected ~50 Hz solver polling"
+        );
+        assert!(
+            summary.total_distance_m > 0.5,
+            "Demo controller should drive the robot"
+        );
         assert!(sim.frames.len() > 100, "Expected recorded trail frames");
     }
 }

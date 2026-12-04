@@ -7,9 +7,7 @@
 //!   - Rust crates (`Cargo.toml`, `.rs`, or crate directory) -> compiled with `cargo build --release`
 //!   - Built-in non-solving demo controller (zero external files required)
 
-use micromouse_sdk::{
-    MicromouseSolver, MmCommand, MmConfig, MmSensorReading, MM_ABI_VERSION,
-};
+use micromouse_sdk::{MicromouseSolver, MmCommand, MmConfig, MmSensorReading, MM_ABI_VERSION};
 use std::ffi::{CStr, CString};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -73,11 +71,7 @@ impl DynamicPluginSolver {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let unique_so = cache_dir.join(format!(
-            "loaded_{}_{}.so",
-            std::process::id(),
-            stamp
-        ));
+        let unique_so = cache_dir.join(format!("loaded_{}_{}.so", std::process::id(), stamp));
         fs::copy(&canonical, &unique_so).map_err(|e| {
             format!(
                 "Failed to stage shared library '{}': {}",
@@ -100,7 +94,11 @@ impl DynamicPluginSolver {
                 } else {
                     CStr::from_ptr(err_ptr).to_string_lossy().into_owned()
                 };
-                return Err(format!("dlopen failed for '{}': {}", canonical.display(), msg));
+                return Err(format!(
+                    "dlopen failed for '{}': {}",
+                    canonical.display(),
+                    msg
+                ));
             }
 
             let sym_ver = CString::new("mm_abi_version").unwrap();
@@ -182,7 +180,10 @@ impl MicromouseSolver for DynamicPluginSolver {
 /// Compile `.c`, `.cpp`, or Rust crate into a `.so` shared library if `path` is source code.
 pub fn compile_if_needed(path: &Path, sdk_root: &Path) -> Result<PathBuf, String> {
     if !path.exists() {
-        return Err(format!("Algorithm path '{}' does not exist", path.display()));
+        return Err(format!(
+            "Algorithm path '{}' does not exist",
+            path.display()
+        ));
     }
 
     if path.is_dir() {
@@ -247,10 +248,7 @@ fn compile_c_or_cpp(src: &Path, sdk_root: &Path, is_cpp: bool) -> Result<PathBuf
     let out_dir = std::env::temp_dir().join("mmsim_compiled_solvers");
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
 
-    let stem = src
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("solver");
+    let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("solver");
     let out_so = out_dir.join(format!("lib{}.so", stem));
 
     let compiler = if is_cpp { "g++" } else { "gcc" };

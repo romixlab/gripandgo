@@ -193,16 +193,16 @@ impl SimulationSession {
     ) -> Self {
         let (sx, sy) = maze.cell_center_m(maze.start.0, maze.start.1);
         // Orient mouse toward an open exit from the start cell (prefer North, then East, etc.)
-        let start_yaw = if !maze.has_wall(maze.start.0, maze.start.1, crate::maze::CardinalDir::North)
-        {
-            std::f32::consts::FRAC_PI_2
-        } else if !maze.has_wall(maze.start.0, maze.start.1, crate::maze::CardinalDir::East) {
-            0.0
-        } else if !maze.has_wall(maze.start.0, maze.start.1, crate::maze::CardinalDir::South) {
-            -std::f32::consts::FRAC_PI_2
-        } else {
-            std::f32::consts::PI
-        };
+        let start_yaw =
+            if !maze.has_wall(maze.start.0, maze.start.1, crate::maze::CardinalDir::North) {
+                std::f32::consts::FRAC_PI_2
+            } else if !maze.has_wall(maze.start.0, maze.start.1, crate::maze::CardinalDir::East) {
+                0.0
+            } else if !maze.has_wall(maze.start.0, maze.start.1, crate::maze::CardinalDir::South) {
+                -std::f32::consts::FRAC_PI_2
+            } else {
+                std::f32::consts::PI
+            };
 
         let mut goal_cols = [0u32; 4];
         let mut goal_rows = [0u32; 4];
@@ -235,7 +235,8 @@ impl SimulationSession {
         solver.init(&mm_cfg);
 
         let state = PhysicsState::new_at_pose(sx, sy, start_yaw);
-        let init_sensors = sample_sensors(0, 0.0, 1.0 / mm_cfg.sensor_hz, &state, &cad, &maze, false);
+        let init_sensors =
+            sample_sensors(0, 0.0, 1.0 / mm_cfg.sensor_hz, &state, &cad, &maze, false);
 
         let mut session = Self {
             maze,
@@ -356,9 +357,7 @@ impl SimulationSession {
                 }
             }
 
-            if MmDriveMode::from_u32(self.last_cmd.mode) == MmDriveMode::StopSolved
-                && spd < 0.025
-            {
+            if MmDriveMode::from_u32(self.last_cmd.mode) == MmDriveMode::StopSolved && spd < 0.025 {
                 self.solver_completed = true;
             }
 

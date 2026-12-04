@@ -239,7 +239,11 @@ pub fn step_vehicle_physics(
     let desired_dvx_dt = ((vx_cmd - state.vx_mps) / tau_v).clamp(-cmd_accel_cap, cmd_accel_cap);
     let f_roll = profile.rolling_resistance * normal_force_n * state.vx_mps.signum();
     let fx_unclamped = mass * (desired_dvx_dt - state.vy_mps * state.omega_rps)
-        + if state.vx_mps.abs() > 0.01 { f_roll } else { 0.0 };
+        + if state.vx_mps.abs() > 0.01 {
+            f_roll
+        } else {
+            0.0
+        };
     // Braking can use both motor back-EMF and friction; forward drive is bounded by motor torque
     let motor_cap = profile.max_motor_force_n.max(0.25);
     let is_braking = fx_unclamped * state.vx_mps < 0.0;
@@ -259,7 +263,8 @@ pub fn step_vehicle_physics(
     let tau_omega = 0.025f32;
     let max_ang_accel = (cmd_accel_cap / (0.65 * track)).clamp(18.0, 58.0);
     let max_yaw_torque = (motor_cap * track).min(izz * max_ang_accel);
-    let alpha_req = ((omega_cmd - state.omega_rps) / tau_omega).clamp(-max_ang_accel, max_ang_accel);
+    let alpha_req =
+        ((omega_cmd - state.omega_rps) / tau_omega).clamp(-max_ang_accel, max_ang_accel);
     let tz_req = (izz * alpha_req).clamp(-max_yaw_torque, max_yaw_torque);
     let f_yaw_equiv = tz_req.abs() / (0.5 * track);
 
@@ -313,9 +318,15 @@ pub fn step_vehicle_physics(
     // Perceived IMU accelerations (proper acceleration in body frame)
     state.ax_mps2 = fx_actual / mass;
     state.ay_mps2 = fy_actual / mass;
-    state.lateral_g = (state.vx_mps * state.omega_rps).abs().max(state.ay_mps2.abs()) / GRAVITY_MPS2;
+    state.lateral_g = (state.vx_mps * state.omega_rps)
+        .abs()
+        .max(state.ay_mps2.abs())
+        / GRAVITY_MPS2;
     state.slip_angle_deg = if state.speed_mps() > 0.05 {
-        state.vy_mps.atan2(state.vx_mps.abs().max(0.02)).to_degrees()
+        state
+            .vy_mps
+            .atan2(state.vx_mps.abs().max(0.02))
+            .to_degrees()
     } else {
         0.0
     };
@@ -512,7 +523,10 @@ fn convex_poly_vs_aabb_mtv(poly: &[[f32; 2]], rect: &ObstacleRect) -> Option<([f
     }
 
     if min_overlap.is_finite() && min_overlap > 1e-7 {
-        Some(([best_axis[0] * min_overlap, best_axis[1] * min_overlap], min_overlap))
+        Some((
+            [best_axis[0] * min_overlap, best_axis[1] * min_overlap],
+            min_overlap,
+        ))
     } else {
         None
     }

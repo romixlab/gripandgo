@@ -182,8 +182,11 @@ impl MicromouseGuiApp {
         let kinetic_grip_ratio = (robot.mu_kinetic / robot.mu_static.max(0.1)).clamp(0.50, 0.90);
         let sensor_hz = 50.0f32;
 
-        let (algo_name, solver, init_err) =
-            instantiate_solver(&algo_presets, selected_algo_idx.min(algo_presets.len() - 1), &sdk_dir);
+        let (algo_name, solver, init_err) = instantiate_solver(
+            &algo_presets,
+            selected_algo_idx.min(algo_presets.len() - 1),
+            &sdk_dir,
+        );
 
         let settings = SimSettings {
             physics_hz: 1000.0,
@@ -232,7 +235,9 @@ impl MicromouseGuiApp {
     }
 
     fn rebuild_simulation(&mut self, auto_play: bool) {
-        let idx = self.selected_algo_idx.min(self.algo_presets.len().saturating_sub(1));
+        let idx = self
+            .selected_algo_idx
+            .min(self.algo_presets.len().saturating_sub(1));
         let (algo_name, solver, err) = instantiate_solver(&self.algo_presets, idx, &self.sdk_dir);
         if let Some(e) = err {
             self.banner_message = Some((e, true));
@@ -406,7 +411,10 @@ impl MicromouseGuiApp {
                             .show_ui(ui, |ui| {
                                 for (idx, item) in self.maze_presets.iter().enumerate() {
                                     if ui
-                                        .selectable_label(self.selected_maze_idx == idx, &item.label)
+                                        .selectable_label(
+                                            self.selected_maze_idx == idx,
+                                            &item.label,
+                                        )
                                         .clicked()
                                     {
                                         picked_maze = Some(idx);
@@ -639,7 +647,10 @@ impl MicromouseGuiApp {
                             .show_ui(ui, |ui| {
                                 for (idx, item) in self.algo_presets.iter().enumerate() {
                                     if ui
-                                        .selectable_label(self.selected_algo_idx == idx, &item.label)
+                                        .selectable_label(
+                                            self.selected_algo_idx == idx,
+                                            &item.label,
+                                        )
                                         .clicked()
                                     {
                                         picked_algo = Some(idx);
@@ -712,11 +723,7 @@ impl MicromouseGuiApp {
                                             f.lateral_g, f.slip_angle_deg
                                         ),
                                     );
-                                    metric_row(
-                                        ui,
-                                        "Wall Hits",
-                                        &format!("{}", f.collision_count),
-                                    );
+                                    metric_row(ui, "Wall Hits", &format!("{}", f.collision_count));
                                 });
 
                             ui.add_space(8.0);
@@ -808,10 +815,8 @@ impl MicromouseGuiApp {
                                 &opts,
                             ) {
                                 Ok(()) => {
-                                    self.banner_message = Some((
-                                        format!("Saved {}", out.display()),
-                                        false,
-                                    ));
+                                    self.banner_message =
+                                        Some((format!("Saved {}", out.display()), false));
                                 }
                                 Err(e) => self.banner_message = Some((e, true)),
                             }
@@ -847,7 +852,11 @@ impl MicromouseGuiApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    let play_label = if self.playing { "⏸  Pause" } else { "▶  Play" };
+                    let play_label = if self.playing {
+                        "⏸  Pause"
+                    } else {
+                        "▶  Play"
+                    };
                     let play_fill = if self.playing {
                         Color32::from_rgb(245, 158, 11)
                     } else {
@@ -927,10 +936,7 @@ impl MicromouseGuiApp {
                         let max_t = self.session.frames[max_idx].time_s;
                         ui.spacing_mut().slider_width = (ui.available_width() - 115.0).max(80.0);
                         if ui
-                            .add(
-                                egui::Slider::new(&mut cur_idx, 0..=max_idx)
-                                    .show_value(false),
-                            )
+                            .add(egui::Slider::new(&mut cur_idx, 0..=max_idx).show_value(false))
                             .changed()
                         {
                             self.playing = false;
@@ -965,8 +971,7 @@ impl MicromouseGuiApp {
 impl MicromouseGuiApp {
     fn draw_maze_canvas(&mut self, ui: &mut egui::Ui) {
         let avail = ui.available_rect_before_wrap();
-        let (response, raw_painter) =
-            ui.allocate_painter(avail.size(), Sense::click_and_drag());
+        let (response, raw_painter) = ui.allocate_painter(avail.size(), Sense::click_and_drag());
         let painter = raw_painter.with_clip_rect(avail);
 
         // Pan & zoom controls
@@ -1008,9 +1013,8 @@ impl MicromouseGuiApp {
 
         let world_to_screen =
             |xm: f32, ym: f32| -> Pos2 { Pos2::new(origin_x + xm * scale, origin_y - ym * scale) };
-        let screen_to_world = |p: Pos2| -> (f32, f32) {
-            ((p.x - origin_x) / scale, (origin_y - p.y) / scale)
-        };
+        let screen_to_world =
+            |p: Pos2| -> (f32, f32) { ((p.x - origin_x) / scale, (origin_y - p.y) / scale) };
 
         // 1. Maze floor plate
         let floor_rect = Rect::from_two_pos(
@@ -1072,9 +1076,7 @@ impl MicromouseGuiApp {
         if self.edit_walls_mode {
             if let Some(hover_pos) = response.hover_pos() {
                 let (wx, wy) = screen_to_world(hover_pos);
-                if let Some((c, r, dir, edge_p0, edge_p1)) =
-                    nearest_editable_wall(maze, wx, wy)
-                {
+                if let Some((c, r, dir, edge_p0, edge_p1)) = nearest_editable_wall(maze, wx, wy) {
                     painter.line_segment(
                         [
                             world_to_screen(edge_p0.0, edge_p0.1),
@@ -1101,7 +1103,8 @@ impl MicromouseGuiApp {
                 let trail_w = (maze.cell_size_m * scale * 0.13).clamp(2.6, 6.2);
 
                 // Filter out sub-pixel stationary/pivot jitter so turns & straights are silky smooth
-                let mut pts: Vec<(Pos2, Color32)> = Vec::with_capacity(active_frames.len().min(2048));
+                let mut pts: Vec<(Pos2, Color32)> =
+                    Vec::with_capacity(active_frames.len().min(2048));
                 for (i, f) in active_frames.iter().enumerate() {
                     let p = world_to_screen(f.x_m, f.y_m);
                     let keep = match pts.last() {
@@ -1117,8 +1120,7 @@ impl MicromouseGuiApp {
                             f.is_slipping,
                             self.trail_mode,
                         );
-                        let col =
-                            Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], 235);
+                        let col = Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], 235);
                         if let Some((last_p, last_c)) = pts.last_mut() {
                             if (*last_p - p).length_sq() < 1.0 {
                                 *last_p = p;
@@ -1131,7 +1133,11 @@ impl MicromouseGuiApp {
                 }
 
                 if pts.len() >= 2 {
-                    painter.add(Shape::mesh(build_smooth_ribbon_mesh(&pts, trail_w * 2.1, 0.18)));
+                    painter.add(Shape::mesh(build_smooth_ribbon_mesh(
+                        &pts,
+                        trail_w * 2.1,
+                        0.18,
+                    )));
                     painter.add(Shape::mesh(build_smooth_ribbon_mesh(&pts, trail_w, 1.0)));
                 }
             }
@@ -1325,10 +1331,7 @@ impl MicromouseGuiApp {
                             });
 
                             for path in entries {
-                                let fname = path
-                                    .file_name()
-                                    .and_then(|s| s.to_str())
-                                    .unwrap_or("");
+                                let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
                                 if fname.starts_with('.') {
                                     continue;
                                 }
@@ -1754,7 +1757,11 @@ fn find_solver_entry(dir: &Path) -> Option<PathBuf> {
     if cargo.exists() {
         return Some(cargo);
     }
-    let mut files: Vec<PathBuf> = fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     files.sort();
     files.into_iter().find(|p| {
         matches!(
@@ -1773,7 +1780,12 @@ fn discover_algos(root: &Path) -> Vec<NamedEntry> {
             let mut dirs: Vec<PathBuf> = rd
                 .flatten()
                 .map(|e| e.path())
-                .filter(|p| p.is_dir() && !p.file_name().map_or(true, |n| n.to_string_lossy().starts_with('.')))
+                .filter(|p| {
+                    p.is_dir()
+                        && !p
+                            .file_name()
+                            .map_or(true, |n| n.to_string_lossy().starts_with('.'))
+                })
                 .collect();
             dirs.sort();
             for dir in dirs {
@@ -1790,9 +1802,18 @@ fn discover_algos(root: &Path) -> Vec<NamedEntry> {
 
     // 2. Public SDK starter templates bundled with the simulator
     let templates = [
-        ("C11 SDK Template", root.join("examples/c_template/template.c")),
-        ("C++20 SDK Template", root.join("examples/cpp_template/template.cpp")),
-        ("Rust SDK Template", root.join("examples/rust_template/Cargo.toml")),
+        (
+            "C11 SDK Template",
+            root.join("examples/c_template/template.c"),
+        ),
+        (
+            "C++20 SDK Template",
+            root.join("examples/cpp_template/template.cpp"),
+        ),
+        (
+            "Rust SDK Template",
+            root.join("examples/rust_template/Cargo.toml"),
+        ),
     ];
     for (lbl, p) in templates {
         if p.exists() {
@@ -1877,7 +1898,10 @@ mod tests {
             final_primitives = ctx.tessellate(full_out.shapes, 1.0);
         }
 
-        assert!(!final_primitives.is_empty(), "Expected tessellated primitives");
+        assert!(
+            !final_primitives.is_empty(),
+            "Expected tessellated primitives"
+        );
 
         let mut red_wall_tris = 0usize;
         for prim in &final_primitives {
@@ -1888,7 +1912,10 @@ mod tests {
                         "Non-finite vertex in egui mesh!"
                     );
                     assert!(
-                        v.pos.x >= -20.0 && v.pos.x <= 1280.0 && v.pos.y >= -20.0 && v.pos.y <= 840.0,
+                        v.pos.x >= -20.0
+                            && v.pos.x <= 1280.0
+                            && v.pos.y >= -20.0
+                            && v.pos.y <= 840.0,
                         "Out-of-bounds vertex spike detected: {:?}",
                         v.pos
                     );
@@ -1910,7 +1937,10 @@ mod tests {
                             red_wall_tris += 1;
                         }
                         // CAD shaded blue/cyan triangles must NEVER span more than the robot chassis (~40 px)!
-                        let is_cad_tint = col[0] < 90 && col[1] > 60 && col[2] > 85 && col[3] == 255
+                        let is_cad_tint = col[0] < 90
+                            && col[1] > 60
+                            && col[2] > 85
+                            && col[3] == 255
                             && !(col[0] == 20 && col[1] == 30 && col[2] == 48);
                         if is_cad_tint && span_y > 80.0 {
                             panic!(
@@ -1941,8 +1971,7 @@ mod tests {
 
                 for step_yaw in 0..16 {
                     if let Some(last_f) = app.session.frames.last_mut() {
-                        last_f.yaw_rad =
-                            (step_yaw as f32) * std::f32::consts::TAU / 16.0;
+                        last_f.yaw_rad = (step_yaw as f32) * std::f32::consts::TAU / 16.0;
                     }
                     let mut raw = egui::RawInput::default();
                     raw.screen_rect = Some(screen_rect);
