@@ -14,6 +14,8 @@ The recorder observes a `SimulationSession` and writes each physics step and eac
 | `maze.cell`, `maze.goal`, `run.done` | instants | A cell entered, the first goal arrival and the end of the run |
 | `run.maze`, `run.robot`, `run.summary` | state, instant | The maze, the robot profile and the run summary as JSON |
 
+Each run shows on the project's timeline from its start on, over every run before it, so a viewer shows the newest run whole. A reader in the recording process, such as an eventfull timeline over `TapeProject::store`, sees the run as it is written, up to the recorder's last `flush`.
+
 A track's identity depends on its name alone, so the runs of a sweep line up track by track. Each value series names its unit as its `exact_units` type. The run's record holds the solver contract's `Config`, which gives each sweep point a run id of its own. The same run writes the same bytes.
 
 ```rust,ignore

@@ -12,6 +12,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `docs/contract.md` describes the solver contract and how to write a solver in C, C++ and Rust.
 - `micromouse_units.h` converts between floats and the contract's fixed-point integers in C and C++.
 - `mmsim run --record` and `mmsim sweep --record` record runs at full rate as eventfull projects (SIM-5).
+- A recorded run shows on its project's timeline from its start, over the runs before it (SIM-5).
 
 ### Changed
 

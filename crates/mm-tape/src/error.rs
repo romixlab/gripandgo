@@ -31,6 +31,8 @@ pub enum TapeError {
     OffGrid { tick: u64, step: u64 },
     /// A cell past the contract's 255 columns or rows.
     Cell((u32, u32)),
+    /// The project was to close while another handle to its store, such as a timeline's, was held.
+    Shared,
 }
 
 impl std::fmt::Display for TapeError {
@@ -59,6 +61,7 @@ impl std::fmt::Display for TapeError {
                 "solver tick {tick} came after physics step {step}, off the step period"
             ),
             Self::Cell((col, row)) => write!(f, "cell ({col}, {row}) is past 255"),
+            Self::Shared => f.write_str("another handle to the project's store is still held"),
         }
     }
 }
@@ -76,7 +79,8 @@ impl std::error::Error for TapeError {
             | Self::Period { .. }
             | Self::Started(_)
             | Self::OffGrid { .. }
-            | Self::Cell(_) => None,
+            | Self::Cell(_)
+            | Self::Shared => None,
         }
     }
 }

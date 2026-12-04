@@ -34,6 +34,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Every track runs on the `sim` clock: nanoseconds from the run's start. At the defaults the physics series has a
     period of exactly 1 ms, the sensor and command series one of exactly 20 ms.
   - Track identities depend on names alone, so the runs of a sweep line up.
+  - Each run shows from tick 0 on, over the runs before it: a viewer shows the newest run whole. A reader in the
+    recording process sees the run as it is written, up to `RunRecorder::flush`.
   - Tracks: the physics state as f32 series with their exact_units unit, the sensor frame and the command as the
     contract's integers. Phase, status and drive mode are state tracks, slipping and wall contact flagged spans.
     Cell, goal and run end are instants; maze, robot and summary are JSON.
@@ -42,6 +44,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `crates/mm-tape/`, `crates/mm-core/src/observe.rs`, `crates/mm-cli/src/main.rs` (`run_session`).
   - Tested: `a_recorded_run_reads_back_with_every_track_at_its_exact_period`,
     `two_recordings_of_one_run_are_the_same_bytes`, `the_runs_of_a_sweep_line_up_by_track_id`.
+    `a_run_shows_from_its_start_over_the_runs_before_it_while_it_is_written`.
     Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,
     and a recorded 140 s C template run and 4-point sweep, read back.
   - Open: replacing the 60 Hz `FrameSnapshot` list and the JSON replay. The tape then needs the sensor rays and the

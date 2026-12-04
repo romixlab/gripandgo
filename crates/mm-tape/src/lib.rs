@@ -5,6 +5,10 @@
 //! ([`SessionObserver`]) and writes each physics step and each solver tick as it
 //! comes. [`RunRecorder::finish`] closes the run.
 //!
+//! Each run is shown on the project's timeline from its start: its tracks from tick 0 on, over every run before it.
+//! A reader in the recording process, such as an eventfull timeline over [`TapeProject::store`], sees the run as it
+//! is written, up to the last [`RunRecorder::flush`].
+//!
 //! The tracks run on one clock, `sim`: nanoseconds from the run's start, which counts the session's physics steps
 //! exactly. Their identities depend on their names alone, so every run of a project holds the same tracks:
 //!
@@ -25,12 +29,14 @@ mod error;
 mod tracks;
 
 use std::path::Path;
+use std::sync::Arc;
 
-use eventfull_core::{ProducerOwned, RunId, RunRecordOwned, TypedItemOwned};
+use eventfull_core::{ProducerOwned, RunId, RunRecordOwned, TrackId, TypedItemOwned};
 use eventfull_store::{
-    CloseAs, EventsWriter, RunOptions, SeriesChain, SeriesWriter, Store, StoreOptions, StoreWriter,
+    Aborted, CloseAs, EventsWriter, RunOptions, SeriesChain, SeriesWriter, Store, StoreOptions,
+    StoreWriter,
 };
-use eventfull_time::{Clock, ClockKey, ClockOrigin, Rate, Tick};
+use eventfull_time::{Clock, ClockKey, ClockOrigin, ClockSpan, Rate, Tick, TickSpan};
 use mm_api::{Cell, Phase, SensorFrame};
 use mm_core::observe::{PhysicsStep, SessionObserver, SolverTick};
 use mm_core::physics::PhysicsState;
@@ -54,7 +60,7 @@ const PRODUCER: &str = "mmsim";
 /// An eventfull project file holding recorded runs.
 #[derive(Debug)]
 pub struct TapeProject {
-    store: Store,
+    store: Arc<Store>,
 }
 
 impl TapeProject {
@@ -64,23 +70,24 @@ impl TapeProject {
             return Err(TapeError::Exists(path.to_owned()));
         }
         Ok(Self {
-            store: Store::open(path, StoreOptions::deterministic())?,
+            store: Arc::new(Store::open(path, StoreOptions::deterministic())?),
         })
     }
 
-    /// Start recording the run of `session`, which has not stepped yet.
+    /// Start recording the run of `session`, which has not stepped yet; it shows over every run before it.
     pub fn begin(&self, session: &SimulationSession) -> Result<RunRecorder, TapeError> {
         RunRecorder::begin(&self.store, session)
     }
 
-    /// The store the project is open in, to read its runs.
-    pub fn store(&self) -> &Store {
+    /// The store the project is open in, to read its runs; a timeline keeps a handle to it.
+    pub fn store(&self) -> &Arc<Store> {
         &self.store
     }
 
-    /// Close the project file.
+    /// Close the project file; refused while another handle to its store is held.
     pub fn close(self) -> Result<(), TapeError> {
-        Ok(self.store.close()?)
+        let store = Arc::into_inner(self.store).ok_or(TapeError::Shared)?;
+        Ok(store.close()?)
     }
 }
 
@@ -115,6 +122,7 @@ impl<S: 'static, T: Scalar> SeriesSet<S, T> {
             let writer = run
                 .writer
                 .add_series_track(&def, Tick(0), None, SeriesChain::Shared)?;
+            run.ids.push(writer.id());
             tracks.push(Buffered {
                 writer,
                 values: Vec::with_capacity(BUFFER_VALUES + 8),
@@ -149,11 +157,12 @@ impl<S: 'static, T: Scalar> SeriesSet<S, T> {
     }
 }
 
-/// The run's writer while its tracks are added: its clock and the last track number given.
+/// The run's writer while its tracks are added: its clock, the last track number given and the tracks added.
 struct Tracks<'a> {
     writer: &'a mut StoreWriter,
     clock: u32,
     number: u32,
+    ids: Vec<TrackId>,
 }
 
 impl Tracks<'_> {
@@ -169,7 +178,9 @@ impl Tracks<'_> {
         shape: Shape,
     ) -> Result<EventsWriter, TapeError> {
         let def = tracks::events_def((self.next_number(), self.clock), path, payload, shape);
-        Ok(self.writer.add_events_track(&def)?)
+        let writer = self.writer.add_events_track(&def)?;
+        self.ids.push(writer.id());
+        Ok(writer)
     }
 }
 
@@ -251,12 +262,7 @@ impl RunRecorder {
         if session.physics_steps() != 0 {
             return Err(TapeError::Started(session.physics_steps()));
         }
-        let rate = session.settings.physics_rate_hz();
-        if rate.fract() != 0.0 {
-            return Err(TapeError::PhysicsRate(rate));
-        }
-        let physics_hz = rate as u64;
-        let sensor_every = u64::from(session.settings.sensor_every_steps());
+        let (physics_hz, sensor_every) = rates(session)?;
         let step_period = period(physics_hz, 1)?;
         let tick_period = period(physics_hz, sensor_every)?;
 
@@ -266,6 +272,7 @@ impl RunRecorder {
             writer: &mut writer,
             clock,
             number: 0,
+            ids: Vec::new(),
         };
         let physics = SeriesSet::add(&mut run, tracks::PHYSICS, step_period)?;
         let sensors = SeriesSet::add(&mut run, tracks::SENSORS, tick_period)?;
@@ -273,6 +280,8 @@ impl RunRecorder {
         let sensor_cell = SeriesSet::add(&mut run, tracks::SENSOR_CELL, tick_period)?;
         let command = SeriesSet::add(&mut run, tracks::COMMAND, tick_period)?;
         let events = Events::add(&mut run)?;
+        let ids = run.ids;
+        show_from_start(store, writer.id(), &ids)?;
         let mut recorder = Self {
             writer,
             physics_hz,
@@ -400,7 +409,7 @@ impl RunRecorder {
     pub fn abort(mut self, why: &str) -> Result<RunId, TapeError> {
         let flushed = match self.failed.take() {
             Some(e) => Err(e),
-            None => self.flush(),
+            None => self.flush_series(),
         };
         let id = self.close(CloseAs::Aborted { why })?;
         flushed.map(|()| id)
@@ -422,8 +431,19 @@ impl RunRecorder {
         Ok(writer.close(how)?.id)
     }
 
+    /// Hand every series value held back to the writers, so readers in this process see the run up to now. A write
+    /// that fails stops the recording, as one during the run does.
+    pub fn flush(&mut self) {
+        self.record(Self::flush_series);
+    }
+
+    /// Why the recording stopped: the write that failed. [`finish`](Self::finish) then closes the run as aborted.
+    pub fn failure(&self) -> Option<&TapeError> {
+        self.failed.as_ref()
+    }
+
     /// Hand every series value held back to the writers.
-    fn flush(&mut self) -> Result<(), TapeError> {
+    fn flush_series(&mut self) -> Result<(), TapeError> {
         self.physics.flush()?;
         self.sensors.flush()?;
         self.sensor_flags.flush()?;
@@ -457,7 +477,7 @@ impl RunRecorder {
         self.events.done.push(at, at, 0, why.as_bytes())?;
         let summary = serde_json::to_vec(&session.summary())?;
         self.events.summary.push(at, at, 0, &summary)?;
-        self.flush()
+        self.flush_series()
     }
 
     /// Run `write` unless a write failed before; keep its failure.
@@ -478,6 +498,30 @@ impl SessionObserver for RunRecorder {
     fn physics_step(&mut self, step: &PhysicsStep<'_>) {
         self.record(|r| r.step(step));
     }
+}
+
+/// The physics rate in whole steps a second, and the physics steps from one solver tick to the next.
+fn rates(session: &SimulationSession) -> Result<(u64, u64), TapeError> {
+    let rate = session.settings.physics_rate_hz();
+    if rate.fract() != 0.0 {
+        return Err(TapeError::PhysicsRate(rate));
+    }
+    Ok((
+        rate as u64,
+        u64::from(session.settings.sensor_every_steps()),
+    ))
+}
+
+/// Show run `run` over its tracks `ids` from tick 0 on, over every run before it: past its end too, so an older run's
+/// longer tail does not show behind it.
+fn show_from_start(store: &Store, run: RunId, ids: &[TrackId]) -> Result<(), TapeError> {
+    let from_start = TickSpan::new(Tick(0), Tick(i64::MAX)).expect("0 comes before i64::MAX");
+    let range = ClockSpan {
+        clock: sim_clock()?.key(),
+        span: from_start,
+    };
+    store.put(run, ids, Some(range), Aborted::Refuse)?;
+    Ok(())
 }
 
 /// Open a span at `at` when `on` turns true; push it, with `flags`, when `on` turns false.
@@ -514,8 +558,8 @@ fn period(physics_hz: u64, steps: u64) -> Result<Ratio64, TapeError> {
         .ok_or(TapeError::Period { physics_hz, steps })
 }
 
-/// The `sim` clock: nanoseconds from the run's start, the same clock in every run.
-fn sim_clock() -> Result<Clock, TapeError> {
+/// The `sim` clock every track runs on: nanoseconds from the run's start, the same clock in every run.
+pub fn sim_clock() -> Result<Clock, TapeError> {
     let root = ww_tape::api_root_id(API_ROOT);
     let key = ww_tape::clock_key(root, &[Segment::Name("sim")], 0);
     let rate = Rate::new(Magnitude::pow10(9));

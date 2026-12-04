@@ -393,3 +393,46 @@ fn list_a_recording() {
         }
     }
 }
+
+#[test]
+fn a_run_shows_from_its_start_over_the_runs_before_it_while_it_is_written() {
+    let dir = scratch("shown");
+    let project = TapeProject::create(&dir.join("runs.wwt")).unwrap();
+    let (first, _, _) = record(&project, session(0.095, 8.0));
+    let position = {
+        let run = project.store().read_run(first).unwrap();
+        tracks(&run).get("physics.position").expect("recorded").0
+    };
+
+    let mut second = session(0.12, 8.0);
+    let mut recorder = project.begin(&second).unwrap();
+    second.advance_observed(1.0, &mut recorder).unwrap();
+    recorder.flush();
+    assert!(recorder.failure().is_none(), "every write went in");
+
+    let timeline = project.store().timeline().unwrap();
+    let whole = TickSpan::new(Tick(0), Tick(10_000_000_000)).unwrap();
+    let owners: Vec<RunId> = timeline
+        .coverage(position, whole)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.owner.expect("the newest run reaches every tick").run)
+        .collect();
+    let &[owner] = owners.as_slice() else {
+        panic!("one run owns the whole range, not {owners:?}");
+    };
+    assert_ne!(owner, first, "the first run's longer tail is hidden");
+
+    let merge = timeline.track(position).unwrap().series_merge().unwrap();
+    let last = merge.stretches.last().and_then(|s| s.last_tick());
+    let end = i64::try_from(second.physics_steps()).unwrap() * 1_000_000;
+    assert_eq!(last, Some(end), "a reader sees every step written so far");
+
+    let id = recorder.finish(&second).unwrap();
+    assert_eq!(owner, id);
+    drop(timeline);
+    let held = Arc::clone(project.store());
+    assert!(matches!(project.close(), Err(TapeError::Shared)));
+    drop(held);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
