@@ -108,34 +108,48 @@ impl Maze {
         (row * self.width + col) as usize
     }
 
+    /// The cell one step from `(col, row)` toward `dir`, if it lies inside the maze.
+    pub fn neighbor(&self, col: u32, row: u32, dir: CardinalDir) -> Option<(u32, u32)> {
+        let (dc, dr) = dir.delta();
+        let nc = col.checked_add_signed(dc)?;
+        let nr = row.checked_add_signed(dr)?;
+        (nc < self.width && nr < self.height).then_some((nc, nr))
+    }
+
+    fn cell_bits_mut(&mut self, col: u32, row: u32) -> Option<&mut u8> {
+        if col >= self.width || row >= self.height {
+            return None;
+        }
+        let i = self.idx(col, row);
+        self.cells.get_mut(i)
+    }
+
+    /// Whether `(col, row)` has a wall toward `dir`; a cell outside the maze is all walls.
     pub fn has_wall(&self, col: u32, row: u32, dir: CardinalDir) -> bool {
         if col >= self.width || row >= self.height {
             return true;
         }
-        (self.cells[self.idx(col, row)] & dir.bit()) != 0
+        self.cells
+            .get(self.idx(col, row))
+            .is_none_or(|&bits| bits & dir.bit() != 0)
     }
 
     pub fn set_wall(&mut self, col: u32, row: u32, dir: CardinalDir, present: bool) {
-        if col >= self.width || row >= self.height {
-            return;
-        }
-        let i = self.idx(col, row);
-        if present {
-            self.cells[i] |= dir.bit();
-        } else {
-            self.cells[i] &= !dir.bit();
-        }
-
-        let (dc, dr) = dir.delta();
-        let nc = col as i32 + dc;
-        let nr = row as i32 + dr;
-        if nc >= 0 && nc < self.width as i32 && nr >= 0 && nr < self.height as i32 {
-            let ni = self.idx(nc as u32, nr as u32);
-            let opp = dir.opposite().bit();
+        let set_bit = |bits: &mut u8, bit: u8| {
             if present {
-                self.cells[ni] |= opp;
+                *bits |= bit;
             } else {
-                self.cells[ni] &= !opp;
+                *bits &= !bit;
+            }
+        };
+        let Some(bits) = self.cell_bits_mut(col, row) else {
+            return;
+        };
+        set_bit(bits, dir.bit());
+
+        if let Some((nc, nr)) = self.neighbor(col, row, dir) {
+            if let Some(bits) = self.cell_bits_mut(nc, nr) {
+                set_bit(bits, dir.opposite().bit());
             }
         }
     }
@@ -188,12 +202,12 @@ impl Maze {
     /// Compute shortest path length (in cells) and path coordinates from `start` to nearest `goal`.
     pub fn shortest_path(&self) -> Option<Vec<(u32, u32)>> {
         let total = (self.width * self.height) as usize;
+        // For each visited cell, the cell it was reached from; the start points to itself.
         let mut prev: Vec<Option<(u32, u32)>> = vec![None; total];
-        let mut visited = vec![false; total];
         let mut q = VecDeque::new();
 
+        *prev.get_mut(self.idx(self.start.0, self.start.1))? = Some(self.start);
         q.push_back(self.start);
-        visited[self.idx(self.start.0, self.start.1)] = true;
 
         let mut reached = None;
         while let Some((c, r)) = q.pop_front() {
@@ -210,17 +224,12 @@ impl Maze {
                 if self.has_wall(c, r, dir) {
                     continue;
                 }
-                let (dc, dr) = dir.delta();
-                let nc = c as i32 + dc;
-                let nr = r as i32 + dr;
-                if nc >= 0 && nc < self.width as i32 && nr >= 0 && nr < self.height as i32 {
-                    let (uc, ur) = (nc as u32, nr as u32);
-                    let ni = self.idx(uc, ur);
-                    if !visited[ni] {
-                        visited[ni] = true;
-                        prev[ni] = Some((c, r));
-                        q.push_back((uc, ur));
-                    }
+                let Some((uc, ur)) = self.neighbor(c, r, dir) else {
+                    continue;
+                };
+                if let Some(slot @ None) = prev.get_mut(self.idx(uc, ur)) {
+                    *slot = Some((c, r));
+                    q.push_back((uc, ur));
                 }
             }
         }
@@ -228,7 +237,7 @@ impl Maze {
         let mut cur = reached?;
         let mut path = vec![cur];
         while cur != self.start {
-            cur = prev[self.idx(cur.0, cur.1)]?;
+            cur = (*prev.get(self.idx(cur.0, cur.1))?)?;
             path.push(cur);
         }
         path.reverse();
@@ -236,6 +245,10 @@ impl Maze {
     }
 
     /// Generate a deterministic, solvable competition-style Micromouse maze from a seed.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "w and h are clamped to 4..=64, so every in-maze cell index is below visited.len() = w * h, and pick is taken modulo candidates.len()"
+    )]
     pub fn generate_solvable(width: u32, height: u32, seed: u64) -> Self {
         let w = width.clamp(4, 64);
         let h = height.clamp(4, 64);
@@ -280,11 +293,7 @@ impl Maze {
         while let Some(&(c, r)) = stack.last() {
             let mut candidates = Vec::with_capacity(4);
             for &d in &dirs {
-                let (dc, dr) = d.delta();
-                let nc = c as i32 + dc;
-                let nr = r as i32 + dr;
-                if nc >= 0 && nc < w as i32 && nr >= 0 && nr < h as i32 {
-                    let (uc, ur) = (nc as u32, nr as u32);
+                if let Some((uc, ur)) = maze.neighbor(c, r, d) {
                     if !visited[maze.idx(uc, ur)] {
                         candidates.push((d, uc, ur));
                     }
@@ -302,9 +311,9 @@ impl Maze {
         }
 
         // Open interior of 2x2 center goal room (classic IEEE/APEC Micromouse rule)
-        if maze.goals.len() == 4 {
-            let min_c = maze.goals.iter().map(|g| g.0).min().unwrap();
-            let min_r = maze.goals.iter().map(|g| g.1).min().unwrap();
+        let min_c = maze.goals.iter().map(|g| g.0).min();
+        let min_r = maze.goals.iter().map(|g| g.1).min();
+        if let (4, Some(min_c), Some(min_r)) = (maze.goals.len(), min_c, min_r) {
             maze.set_wall(min_c, min_r, CardinalDir::East, false);
             maze.set_wall(min_c, min_r, CardinalDir::North, false);
             maze.set_wall(min_c + 1, min_r, CardinalDir::North, false);
@@ -383,12 +392,10 @@ impl Maze {
     /// Render classic Micromouse ASCII diagram (`+---+`, `| S |`, `| G |`).
     /// Row `height - 1` is printed at the top (North), Row `0` at the bottom (South).
     pub fn to_ascii(&self) -> String {
-        let mut out = String::new();
-        out.push_str(&format!("# name: {}\n", self.name));
-        out.push_str(&format!(
-            "# cell_size_m: {:.4}, wall_thickness_m: {:.4}\n",
-            self.cell_size_m, self.wall_thickness_m
-        ));
+        let mut out = format!(
+            "# name: {}\n# cell_size_m: {:.4}, wall_thickness_m: {:.4}\n",
+            self.name, self.cell_size_m, self.wall_thickness_m
+        );
 
         for r in (0..self.height).rev() {
             // Top wall line of row `r`
@@ -440,35 +447,19 @@ impl Maze {
 
     /// Parse standard Micromouse ASCII maze (`+---+` / `|   |`).
     pub fn from_ascii(text: &str, fallback_name: &str) -> Result<Self, String> {
-        let mut name = fallback_name.to_owned();
-        let mut cell_size_m = 0.18f32;
-        let mut wall_thickness_m = 0.012f32;
+        let mut header = AsciiHeader {
+            name: fallback_name.to_owned(),
+            cell_size_m: 0.18,
+            wall_thickness_m: 0.012,
+        };
         let mut grid_lines: Vec<&str> = Vec::new();
 
         for line in text.lines() {
             let trimmed_end = line.trim_end_matches(['\r', '\n']);
             let t = trimmed_end.trim_start();
             if let Some(comment) = t.strip_prefix('#') {
-                let c = comment.trim();
-                if let Some(n) = c.strip_prefix("name:") {
-                    name = n.trim().to_owned();
-                } else if c.contains("cell_size_m:") {
-                    for part in c.split(',') {
-                        let part = part.trim();
-                        if let Some(v) = part.strip_prefix("cell_size_m:") {
-                            if let Ok(val) = v.trim().parse::<f32>() {
-                                cell_size_m = val;
-                            }
-                        } else if let Some(v) = part.strip_prefix("wall_thickness_m:") {
-                            if let Ok(val) = v.trim().parse::<f32>() {
-                                wall_thickness_m = val;
-                            }
-                        }
-                    }
-                }
-                continue;
-            }
-            if !t.is_empty() {
+                header.apply_comment(comment.trim());
+            } else if !t.is_empty() {
                 grid_lines.push(trimmed_end);
             }
         }
@@ -480,21 +471,21 @@ impl Maze {
             ));
         }
 
-        let height = ((grid_lines.len() - 1) / 2) as u32;
-        let top_len = grid_lines[0].len();
+        let height = (grid_lines.len() - 1) / 2;
+        let top_len = grid_lines.first().map_or(0, |line| line.len());
         if top_len < 5 || !(top_len - 1).is_multiple_of(4) {
             return Err(format!(
                 "ASCII maze top border length {top_len} is not 4*W + 1"
             ));
         }
-        let width = ((top_len - 1) / 4) as u32;
+        let (width, height) = (((top_len - 1) / 4) as u32, height as u32);
 
         let mut maze = Self {
-            name,
+            name: header.name,
             width,
             height,
-            cell_size_m,
-            wall_thickness_m,
+            cell_size_m: header.cell_size_m,
+            wall_thickness_m: header.wall_thickness_m,
             start: (0, 0),
             goals: Vec::new(),
             cells: vec![0u8; (width * height) as usize],
@@ -508,12 +499,11 @@ impl Maze {
                 .unwrap_or(' ')
         };
 
-        for r_top in 0..height {
-            let row = height - 1 - r_top;
-            let north_line = grid_lines[(r_top * 2) as usize];
-            let mid_line = grid_lines[(r_top * 2 + 1) as usize];
-            let south_line = grid_lines[(r_top * 2 + 2) as usize];
-
+        // Each row is a wall line, a cell line and the next wall line; rows share wall lines.
+        for (row, &[north_line, mid_line, south_line]) in (0..height)
+            .rev()
+            .zip(grid_lines.array_windows::<3>().step_by(2))
+        {
             for col in 0..width {
                 let x0 = (col * 4) as usize;
                 let n_wall =
@@ -567,11 +557,11 @@ impl Maze {
 
         let c_min = (center_col - radius_cells).max(0) as u32;
         let c_max = (center_col + radius_cells)
-            .min(self.width as i32 - 1)
+            .min(saturating_i32(self.width) - 1)
             .max(0) as u32;
         let r_min = (center_row - radius_cells).max(0) as u32;
         let r_max = (center_row + radius_cells)
-            .min(self.height as i32 - 1)
+            .min(saturating_i32(self.height) - 1)
             .max(0) as u32;
 
         for r in r_min..=r_max {
@@ -651,9 +641,43 @@ impl Maze {
 
     pub fn all_wall_rects(&self) -> Vec<ObstacleRect> {
         self.local_obstacles(
-            (self.width / 2) as i32,
-            (self.height / 2) as i32,
-            self.width.max(self.height) as i32,
+            saturating_i32(self.width / 2),
+            saturating_i32(self.height / 2),
+            saturating_i32(self.width.max(self.height)),
         )
+    }
+}
+
+/// `v` as `i32`, saturating at `i32::MAX`.
+pub(crate) fn saturating_i32(v: u32) -> i32 {
+    i32::try_from(v).unwrap_or(i32::MAX)
+}
+
+/// The settings an ASCII maze carries in its `#` comment lines.
+struct AsciiHeader {
+    name: String,
+    cell_size_m: f32,
+    wall_thickness_m: f32,
+}
+
+impl AsciiHeader {
+    /// Apply one comment line (without its `#`): `name: ...` or `cell_size_m: ..., wall_thickness_m: ...`.
+    fn apply_comment(&mut self, c: &str) {
+        if let Some(n) = c.strip_prefix("name:") {
+            self.name = n.trim().to_owned();
+        } else if c.contains("cell_size_m:") {
+            for part in c.split(',') {
+                let part = part.trim();
+                if let Some(v) = part.strip_prefix("cell_size_m:") {
+                    if let Ok(val) = v.trim().parse::<f32>() {
+                        self.cell_size_m = val;
+                    }
+                } else if let Some(v) = part.strip_prefix("wall_thickness_m:") {
+                    if let Ok(val) = v.trim().parse::<f32>() {
+                        self.wall_thickness_m = val;
+                    }
+                }
+            }
+        }
     }
 }

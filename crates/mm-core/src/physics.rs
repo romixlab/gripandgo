@@ -2,7 +2,7 @@
 //! grip + tire load sensitivity), slip/drift dynamics, and 2D convex-hull wall collision.
 
 use crate::cad::{CadModel, CadUnits};
-use crate::maze::{Maze, ObstacleRect};
+use crate::maze::{saturating_i32, Maze, ObstacleRect};
 use micromouse_sdk::{MmCommand, MmDriveMode};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -200,33 +200,7 @@ pub fn step_vehicle_physics(
         5.0
     };
 
-    let (vx_cmd, omega_cmd) = match mode {
-        MmDriveMode::Vector => {
-            let v_tgt = cmd.target_speed_mps.clamp(-max_speed, max_speed);
-            let steer_rad = cmd.steer_angle_deg.to_radians();
-            // Bicycle/Ackermann curvature kappa = tan(delta) / wheelbase along current travel speed,
-            // with gentle low-speed turn assist when large steering angles (>45 deg) are commanded from rest.
-            let clamped_steer = steer_rad.clamp(-1.15, 1.15);
-            let min_turn_v = if steer_rad.abs() > 0.78 { 0.18 } else { 0.03 };
-            let ref_speed = state.vx_mps.abs().max(min_turn_v);
-            let sign = if v_tgt < -0.01 { -1.0 } else { 1.0 };
-            let omega = (sign * ref_speed * clamped_steer.tan() / wheelbase).clamp(-22.0, 22.0);
-            (v_tgt, omega)
-        }
-        MmDriveMode::Twist => {
-            let v_tgt = cmd.target_speed_mps.clamp(-max_speed, max_speed);
-            let omega = cmd.angular_vel_dps.to_radians().clamp(-28.0, 28.0);
-            (v_tgt, omega)
-        }
-        MmDriveMode::Wheels => {
-            let vl = cmd.left_speed_mps.clamp(-max_speed, max_speed);
-            let vr = cmd.right_speed_mps.clamp(-max_speed, max_speed);
-            let v_tgt = f32::midpoint(vl, vr);
-            let omega = ((vr - vl) / track).clamp(-28.0, 28.0);
-            (v_tgt, omega)
-        }
-        MmDriveMode::StopSolved => (0.0, 0.0),
-    };
+    let (vx_cmd, omega_cmd) = command_targets(mode, cmd, state.vx_mps, max_speed, wheelbase, track);
 
     // 2. Compute normal load and static/kinetic friction limits
     let normal_force_n = (mass * GRAVITY_MPS2 + profile.downforce_n.max(0.0)).max(0.05);
@@ -347,8 +321,58 @@ pub fn step_vehicle_physics(
     state.encoder_right_m += v_right * dt;
 
     // 7. Resolve 2D Convex-Hull CAD footprint collisions with maze walls & corner posts
+    let hit_any = resolve_wall_collisions(state, cad, maze);
+
+    state.wall_contact = hit_any;
+    if hit_any && !state.prev_in_contact {
+        state.collision_count += 1;
+    }
+    state.prev_in_contact = hit_any;
+}
+
+/// Target forward speed (m/s) and yaw rate (rad/s) that `cmd` asks for in `mode`.
+fn command_targets(
+    mode: MmDriveMode,
+    cmd: &MmCommand,
+    vx_mps: f32,
+    max_speed: f32,
+    wheelbase: f32,
+    track: f32,
+) -> (f32, f32) {
+    match mode {
+        MmDriveMode::Vector => {
+            let v_tgt = cmd.target_speed_mps.clamp(-max_speed, max_speed);
+            let steer_rad = cmd.steer_angle_deg.to_radians();
+            // Bicycle/Ackermann curvature kappa = tan(delta) / wheelbase along current travel speed,
+            // with gentle low-speed turn assist when large steering angles (>45 deg) are commanded from rest.
+            let clamped_steer = steer_rad.clamp(-1.15, 1.15);
+            let min_turn_v = if steer_rad.abs() > 0.78 { 0.18 } else { 0.03 };
+            let ref_speed = vx_mps.abs().max(min_turn_v);
+            let sign = if v_tgt < -0.01 { -1.0 } else { 1.0 };
+            let omega = (sign * ref_speed * clamped_steer.tan() / wheelbase).clamp(-22.0, 22.0);
+            (v_tgt, omega)
+        }
+        MmDriveMode::Twist => {
+            let v_tgt = cmd.target_speed_mps.clamp(-max_speed, max_speed);
+            let omega = cmd.angular_vel_dps.to_radians().clamp(-28.0, 28.0);
+            (v_tgt, omega)
+        }
+        MmDriveMode::Wheels => {
+            let vl = cmd.left_speed_mps.clamp(-max_speed, max_speed);
+            let vr = cmd.right_speed_mps.clamp(-max_speed, max_speed);
+            let v_tgt = f32::midpoint(vl, vr);
+            let omega = ((vr - vl) / track).clamp(-28.0, 28.0);
+            (v_tgt, omega)
+        }
+        MmDriveMode::StopSolved => (0.0, 0.0),
+    }
+}
+
+/// Push the hull out of the deepest wall overlap, up to 3 times, bouncing the velocity off
+/// the wall; returns whether any wall was hit.
+fn resolve_wall_collisions(state: &mut PhysicsState, cad: &CadModel, maze: &Maze) -> bool {
     let (col, row) = maze.world_to_cell(state.x_m, state.y_m);
-    let obstacles = maze.local_obstacles(col as i32, row as i32, 1);
+    let obstacles = maze.local_obstacles(saturating_i32(col), saturating_i32(row), 1);
 
     let mut hit_any = false;
     for _iter in 0..3 {
@@ -399,12 +423,7 @@ pub fn step_vehicle_physics(
             break;
         }
     }
-
-    state.wall_contact = hit_any;
-    if hit_any && !state.prev_in_contact {
-        state.collision_count += 1;
-    }
-    state.prev_in_contact = hit_any;
+    hit_any
 }
 
 pub fn normalize_angle(mut rad: f32) -> f32 {
@@ -513,10 +532,9 @@ fn convex_poly_vs_aabb_mtv(poly: &[[f32; 2]], rect: &ObstacleRect) -> Option<([f
         return None;
     }
 
-    for i in 0..poly.len() {
-        let j = (i + 1) % poly.len();
-        let ex = poly[j][0] - poly[i][0];
-        let ey = poly[j][1] - poly[i][1];
+    for (pi, pj) in poly.iter().zip(poly.iter().cycle().skip(1)) {
+        let ex = pj[0] - pi[0];
+        let ey = pj[1] - pi[1];
         if !test_axis(-ey, ex) {
             return None;
         }

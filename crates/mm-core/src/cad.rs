@@ -2,6 +2,7 @@
 //! property extractor for Micromouse chassis simulation.
 
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::fs;
 use std::path::Path;
 
@@ -105,6 +106,10 @@ impl CadModel {
     }
 
     /// Construct a default classic Micromouse chassis if no external CAD file is provided.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: the built-in parametric mesh always has triangles.
     pub fn default_classic_chassis() -> Self {
         let tris = generate_parametric_mouse_tris(94.0, 74.0, 28.0, true);
         Self::from_triangles(
@@ -128,9 +133,9 @@ impl CadModel {
         let mut max = [f32::NEG_INFINITY; 3];
         for t in raw_tris {
             for v in [t.v0, t.v1, t.v2] {
-                for i in 0..3 {
-                    min[i] = min[i].min(v[i]);
-                    max[i] = max[i].max(v[i]);
+                for ((lo, hi), x) in min.iter_mut().zip(max.iter_mut()).zip(v) {
+                    *lo = lo.min(x);
+                    *hi = hi.max(x);
                 }
             }
         }
@@ -184,8 +189,8 @@ impl CadModel {
                 + a[2] * (b[0] * c[1] - b[1] * c[0]))
                 / 6.0;
             signed_vol += v_tet;
-            for i in 0..3 {
-                com_acc[i] += v_tet * (a[i] + b[i] + c[i]) / 4.0;
+            for (acc, ((ai, bi), ci)) in com_acc.iter_mut().zip(a.iter().zip(&b).zip(&c)) {
+                *acc += v_tet * (ai + bi + ci) / 4.0;
             }
             // Exact canonical integral of (x^2 + y^2) over tetrahedron with origin vertex:
             let ix2 = v_tet
@@ -336,20 +341,24 @@ pub fn convex_hull_2d(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
         (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
     };
 
+    let push_hull_point = |chain: &mut Vec<[f32; 2]>, p: [f32; 2]| {
+        while let &[.., o, a] = chain.as_slice() {
+            if cross(o, a, p) > 1e-7 {
+                break;
+            }
+            chain.pop();
+        }
+        chain.push(p);
+    };
+
     let mut lower: Vec<[f32; 2]> = Vec::new();
     for &p in &pts {
-        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 1e-7 {
-            lower.pop();
-        }
-        lower.push(p);
+        push_hull_point(&mut lower, p);
     }
 
     let mut upper: Vec<[f32; 2]> = Vec::new();
     for &p in pts.iter().rev() {
-        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 1e-7 {
-            upper.pop();
-        }
-        upper.push(p);
+        push_hull_point(&mut upper, p);
     }
 
     lower.pop();
@@ -359,71 +368,83 @@ pub fn convex_hull_2d(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
     // Cap hull vertex count to 24 vertices if very dense curved STL mesh so SAT stays ultra-fast
     if lower.len() > 24 {
         let step = (lower.len() as f32) / 24.0;
-        (0..24)
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "the index is taken modulo lower.len(), which is above 24"
+        )]
+        let sampled = (0..24)
             .map(|i| lower[((i as f32 * step) as usize) % lower.len()])
-            .collect()
+            .collect();
+        sampled
     } else {
         lower
     }
 }
 
+/// Binary STL layout: an 80-byte header, a little-endian `u32` triangle count, then
+/// 50-byte records (normal and three vertices as 12 `f32`, then a `u16` attribute).
+struct BinaryStl<'a> {
+    header: &'a [u8; 80],
+    tri_count: usize,
+    records: &'a [u8],
+}
+
+const STL_RECORD_BYTES: usize = 50;
+
+fn split_binary_stl(bytes: &[u8]) -> Option<BinaryStl<'_>> {
+    let (header, rest) = bytes.split_first_chunk::<80>()?;
+    let (count, records) = rest.split_first_chunk::<4>()?;
+    Some(BinaryStl {
+        header,
+        tri_count: u32::from_le_bytes(*count) as usize,
+        records,
+    })
+}
+
 /// Parse either Binary STL or ASCII STL automatically.
 pub fn parse_stl(bytes: &[u8]) -> Result<Vec<Tri3D>, String> {
-    if bytes.len() >= 84 {
-        let tri_count = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
-        let expected_len = 84usize.saturating_add(tri_count.saturating_mul(50));
-        let starts_ascii = bytes.starts_with(b"solid") && std::str::from_utf8(&bytes[..80]).is_ok();
+    let binary = split_binary_stl(bytes);
+    if let Some(stl) = &binary {
+        let expected_len = 84usize.saturating_add(stl.tri_count.saturating_mul(STL_RECORD_BYTES));
+        let starts_ascii = bytes.starts_with(b"solid") && std::str::from_utf8(stl.header).is_ok();
         if expected_len == bytes.len() && (!starts_ascii || bytes.contains(&0)) {
-            return parse_binary_stl(bytes, tri_count);
+            return Ok(parse_binary_stl(stl));
         }
     }
     let text = std::str::from_utf8(bytes)
-        .map_err(|_| "File is neither a valid Binary STL nor UTF-8 ASCII STL".to_owned())?;
-    let ascii = parse_ascii_stl(text)?;
+        .map_err(|e| format!("File is neither a valid Binary STL nor UTF-8 ASCII STL: {e}"))?;
+    let ascii = parse_ascii_stl(text);
     if !ascii.is_empty() {
         return Ok(ascii);
     }
-    if bytes.len() >= 84 {
-        let tri_count = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
-        if 84 + tri_count * 50 <= bytes.len() {
-            return parse_binary_stl(bytes, tri_count);
+    if let Some(stl) = &binary {
+        if stl.tri_count.saturating_mul(STL_RECORD_BYTES) <= stl.records.len() {
+            return Ok(parse_binary_stl(stl));
         }
     }
     Err("No triangles found in STL file".to_owned())
 }
 
-fn parse_binary_stl(bytes: &[u8], tri_count: usize) -> Result<Vec<Tri3D>, String> {
-    let mut tris = Vec::with_capacity(tri_count);
-    let mut offset = 84usize;
-    let rd_f32 =
-        |b: &[u8], o: usize| -> f32 { f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) };
-    for _ in 0..tri_count {
-        if offset + 50 > bytes.len() {
-            break;
-        }
-        let v0 = [
-            rd_f32(bytes, offset + 12),
-            rd_f32(bytes, offset + 16),
-            rd_f32(bytes, offset + 20),
-        ];
-        let v1 = [
-            rd_f32(bytes, offset + 24),
-            rd_f32(bytes, offset + 28),
-            rd_f32(bytes, offset + 32),
-        ];
-        let v2 = [
-            rd_f32(bytes, offset + 36),
-            rd_f32(bytes, offset + 40),
-            rd_f32(bytes, offset + 44),
-        ];
-        let normal = compute_normal(v0, v1, v2);
-        tris.push(Tri3D { v0, v1, v2, normal });
-        offset += 50;
-    }
-    Ok(tris)
+fn parse_binary_stl(stl: &BinaryStl<'_>) -> Vec<Tri3D> {
+    let (records, _) = stl.records.as_chunks::<STL_RECORD_BYTES>();
+    records
+        .iter()
+        .take(stl.tri_count)
+        .map(|record| {
+            let mut f = [0.0f32; 12];
+            for (dst, src) in f.iter_mut().zip(record.as_chunks::<4>().0) {
+                *dst = f32::from_le_bytes(*src);
+            }
+            let v0 = [f[3], f[4], f[5]];
+            let v1 = [f[6], f[7], f[8]];
+            let v2 = [f[9], f[10], f[11]];
+            let normal = compute_normal(v0, v1, v2);
+            Tri3D { v0, v1, v2, normal }
+        })
+        .collect()
 }
 
-fn parse_ascii_stl(text: &str) -> Result<Vec<Tri3D>, String> {
+fn parse_ascii_stl(text: &str) -> Vec<Tri3D> {
     let mut tris = Vec::new();
     let mut verts: Vec<[f32; 3]> = Vec::with_capacity(3);
     for line in text.lines() {
@@ -435,27 +456,22 @@ fn parse_ascii_stl(text: &str) -> Result<Vec<Tri3D>, String> {
                     (xs.parse::<f32>(), ys.parse::<f32>(), zs.parse::<f32>())
                 {
                     verts.push([x, y, z]);
-                    if verts.len() == 3 {
-                        let normal = compute_normal(verts[0], verts[1], verts[2]);
-                        tris.push(Tri3D {
-                            v0: verts[0],
-                            v1: verts[1],
-                            v2: verts[2],
-                            normal,
-                        });
+                    if let &[v0, v1, v2] = verts.as_slice() {
+                        let normal = compute_normal(v0, v1, v2);
+                        tris.push(Tri3D { v0, v1, v2, normal });
                         verts.clear();
                     }
                 }
             }
         }
     }
-    Ok(tris)
+    tris
 }
 
 /// Parse Wavefront `.obj` meshes (triangulates polygons with >= 3 vertices).
 pub fn parse_obj(bytes: &[u8]) -> Result<Vec<Tri3D>, String> {
     let text = std::str::from_utf8(bytes)
-        .map_err(|_| "Wavefront OBJ file is not valid UTF-8".to_owned())?;
+        .map_err(|e| format!("Wavefront OBJ file is not valid UTF-8: {e}"))?;
     let mut vertices: Vec<[f32; 3]> = Vec::new();
     let mut tris: Vec<Tri3D> = Vec::new();
 
@@ -475,29 +491,25 @@ pub fn parse_obj(bytes: &[u8]) -> Result<Vec<Tri3D>, String> {
                 }
             }
             Some("f") => {
-                let mut idx_list = Vec::new();
+                let mut face: Vec<[f32; 3]> = Vec::new();
                 for tok in parts {
                     let v_part = tok.split('/').next().unwrap_or("");
                     if let Ok(raw_idx) = v_part.parse::<isize>() {
-                        let resolved = if raw_idx > 0 {
-                            (raw_idx as usize).checked_sub(1)
-                        } else if raw_idx < 0 {
-                            vertices.len().checked_sub((-raw_idx) as usize)
-                        } else {
-                            None
-                        };
-                        if let Some(i) = resolved {
-                            if i < vertices.len() {
-                                idx_list.push(i);
+                        let resolved = match raw_idx.cmp(&0) {
+                            std::cmp::Ordering::Greater => (raw_idx as usize).checked_sub(1),
+                            std::cmp::Ordering::Less => {
+                                vertices.len().checked_sub(raw_idx.unsigned_abs())
                             }
+                            std::cmp::Ordering::Equal => None,
+                        };
+                        if let Some(&v) = resolved.and_then(|i| vertices.get(i)) {
+                            face.push(v);
                         }
                     }
                 }
-                if idx_list.len() >= 3 {
-                    let v0 = vertices[idx_list[0]];
-                    for k in 1..(idx_list.len() - 1) {
-                        let v1 = vertices[idx_list[k]];
-                        let v2 = vertices[idx_list[k + 1]];
+                // Fan triangulation around the first vertex.
+                if let Some((&v0, rest)) = face.split_first() {
+                    for &[v1, v2] in rest.array_windows::<2>() {
                         let normal = compute_normal(v0, v1, v2);
                         tris.push(Tri3D { v0, v1, v2, normal });
                     }
@@ -588,12 +600,14 @@ pub fn generate_parametric_mouse_tris(
 }
 
 fn extrude_convex_polygon(tris: &mut Vec<Tri3D>, poly: &[[f32; 2]], z0: f32, z1: f32) {
-    let n = poly.len();
-    for i in 1..(n - 1) {
+    let Some((&p0, rest)) = poly.split_first() else {
+        return;
+    };
+    for &[pi, pj] in rest.array_windows::<2>() {
         // Top face (CCW -> +Z)
-        let a = [poly[0][0], poly[0][1], z1];
-        let b = [poly[i][0], poly[i][1], z1];
-        let c = [poly[i + 1][0], poly[i + 1][1], z1];
+        let a = [p0[0], p0[1], z1];
+        let b = [pi[0], pi[1], z1];
+        let c = [pj[0], pj[1], z1];
         tris.push(Tri3D {
             v0: a,
             v1: b,
@@ -601,9 +615,9 @@ fn extrude_convex_polygon(tris: &mut Vec<Tri3D>, poly: &[[f32; 2]], z0: f32, z1:
             normal: compute_normal(a, b, c),
         });
         // Bottom face (CW -> -Z)
-        let a0 = [poly[0][0], poly[0][1], z0];
-        let b0 = [poly[i + 1][0], poly[i + 1][1], z0];
-        let c0 = [poly[i][0], poly[i][1], z0];
+        let a0 = [p0[0], p0[1], z0];
+        let b0 = [pj[0], pj[1], z0];
+        let c0 = [pi[0], pi[1], z0];
         tris.push(Tri3D {
             v0: a0,
             v1: b0,
@@ -611,12 +625,12 @@ fn extrude_convex_polygon(tris: &mut Vec<Tri3D>, poly: &[[f32; 2]], z0: f32, z1:
             normal: compute_normal(a0, b0, c0),
         });
     }
-    for i in 0..n {
-        let j = (i + 1) % n;
-        let p00 = [poly[i][0], poly[i][1], z0];
-        let p10 = [poly[j][0], poly[j][1], z0];
-        let p11 = [poly[j][0], poly[j][1], z1];
-        let p01 = [poly[i][0], poly[i][1], z1];
+    // Side walls: each edge, including the closing edge from the last vertex back to the first.
+    for (&pi, &pj) in poly.iter().zip(poly.iter().cycle().skip(1)) {
+        let p00 = [pi[0], pi[1], z0];
+        let p10 = [pj[0], pj[1], z0];
+        let p11 = [pj[0], pj[1], z1];
+        let p01 = [pi[0], pi[1], z1];
         tris.push(Tri3D {
             v0: p00,
             v1: p10,
@@ -692,9 +706,9 @@ fn add_wheel_cylinder(tris: &mut Vec<Tri3D>, cx: f32, y0: f32, y1: f32, cz: f32,
 pub fn encode_binary_stl(header_title: &str, tris: &[Tri3D]) -> Vec<u8> {
     let mut out = Vec::with_capacity(84 + tris.len() * 50);
     let mut hdr = [0u8; 80];
-    let title_bytes = header_title.as_bytes();
-    let n = title_bytes.len().min(79);
-    hdr[..n].copy_from_slice(&title_bytes[..n]);
+    for (dst, &src) in hdr.iter_mut().take(79).zip(header_title.as_bytes()) {
+        *dst = src;
+    }
     out.extend_from_slice(&hdr);
     out.extend_from_slice(&(tris.len() as u32).to_le_bytes());
     for t in tris {
@@ -721,15 +735,26 @@ pub fn encode_binary_stl(header_title: &str, tris: &[Tri3D]) -> Vec<u8> {
 
 /// Write triangles to Wavefront `.obj` text.
 pub fn encode_obj(comment: &str, tris: &[Tri3D]) -> String {
-    let mut s = format!("# {comment}\n");
-    for t in tris {
-        for v in [t.v0, t.v1, t.v2] {
-            s.push_str(&format!("v {:.4} {:.4} {:.4}\n", v[0], v[1], v[2]));
+    ObjText { comment, tris }.to_string()
+}
+
+struct ObjText<'a> {
+    comment: &'a str,
+    tris: &'a [Tri3D],
+}
+
+impl fmt::Display for ObjText<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "# {}", self.comment)?;
+        for t in self.tris {
+            for v in [t.v0, t.v1, t.v2] {
+                writeln!(f, "v {:.4} {:.4} {:.4}", v[0], v[1], v[2])?;
+            }
         }
+        for i in 0..self.tris.len() {
+            let b = i * 3 + 1;
+            writeln!(f, "f {} {} {}", b, b + 1, b + 2)?;
+        }
+        Ok(())
     }
-    for i in 0..tris.len() {
-        let b = i * 3 + 1;
-        s.push_str(&format!("f {} {} {}\n", b, b + 1, b + 2));
-    }
-    s
 }

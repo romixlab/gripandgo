@@ -95,18 +95,22 @@ mod tests {
         let cmd = MmCommand::vector(20.0, 1.05, 4.5, "hard corner");
 
         // 1. High-traction featherweight racer (60g, mu_s = 1.35, mu_k = 1.05)
-        let mut grip_mouse = RobotProfile::default();
-        grip_mouse.mass_kg = 0.060;
-        grip_mouse.mu_static = 1.35;
-        grip_mouse.mu_kinetic = 1.05;
+        let grip_mouse = RobotProfile {
+            mass_kg: 0.060,
+            mu_static: 1.35,
+            mu_kinetic: 1.05,
+            ..RobotProfile::default()
+        };
         let mut s_grip = PhysicsState::new_at_pose(0.72, 0.72, 0.0);
         s_grip.vx_mps = 1.05;
 
         // 2. Heavy low-traction prototype (180g, mu_s = 0.42, mu_k = 0.28)
-        let mut slick_mouse = RobotProfile::default();
-        slick_mouse.mass_kg = 0.180;
-        slick_mouse.mu_static = 0.42;
-        slick_mouse.mu_kinetic = 0.28;
+        let slick_mouse = RobotProfile {
+            mass_kg: 0.180,
+            mu_static: 0.42,
+            mu_kinetic: 0.28,
+            ..RobotProfile::default()
+        };
         let mut s_slick = PhysicsState::new_at_pose(0.72, 0.72, 0.0);
         s_slick.vx_mps = 1.05;
 
@@ -136,8 +140,10 @@ mod tests {
         let maze = Maze::generate_solvable(8, 8, 7);
         let robot = RobotProfile::default();
         let cad = CadModel::default_classic_chassis();
-        let mut settings = SimSettings::default();
-        settings.max_time_s = 45.0;
+        let settings = SimSettings {
+            max_time_s: 45.0,
+            ..SimSettings::default()
+        };
 
         let mut sim = SimulationSession::new(
             maze,

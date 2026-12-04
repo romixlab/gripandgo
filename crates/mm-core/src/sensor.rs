@@ -54,14 +54,14 @@ pub fn sample_sensors(
         distance_m: MAX_SENSOR_RANGE_M,
     }; 5];
 
-    for (i, &(local_pos, rel_angle)) in mounts.iter().enumerate() {
+    for (ray, &(local_pos, rel_angle)) in rays.iter_mut().zip(&mounts) {
         let ox = state.x_m + local_pos[0] * cy - local_pos[1] * sy;
         let oy = state.y_m + local_pos[0] * sy + local_pos[1] * cy;
         let ray_angle = state.yaw_rad + rel_angle;
         let (dy, dx) = ray_angle.sin_cos();
 
         let dist = raycast_obstacles([ox, oy], [dx, dy], MAX_SENSOR_RANGE_M, &obstacles);
-        rays[i] = SensorRay {
+        *ray = SensorRay {
             origin: [ox, oy],
             hit: [ox + dx * dist, oy + dy * dist],
             distance_m: dist,

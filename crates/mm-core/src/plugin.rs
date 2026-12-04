@@ -34,6 +34,8 @@ unsafe impl Send for DynamicPluginSolver {}
 impl Drop for DynamicPluginSolver {
     fn drop(&mut self) {
         if !self.handle.is_null() {
+            // SAFETY: handle came from a successful dlopen in open_shared_lib and is closed only
+            // here, once; the function pointers into it die with self.
             unsafe {
                 libc::dlclose(self.handle);
             }
@@ -66,7 +68,12 @@ impl DynamicPluginSolver {
         // Copy to a unique temp file per load so rebuilding & reloading the same `.so` in the GUI
         // never hits Linux dlopen inode caching!
         let cache_dir = std::env::temp_dir().join("mmsim_plugin_instances");
-        let _ = fs::create_dir_all(&cache_dir);
+        fs::create_dir_all(&cache_dir).map_err(|e| {
+            format!(
+                "Failed to create plugin cache directory '{}': {e}",
+                cache_dir.display()
+            )
+        })?;
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
@@ -81,8 +88,12 @@ impl DynamicPluginSolver {
         })?;
 
         let c_path = CString::new(unique_so.to_string_lossy().as_bytes())
-            .map_err(|_| "Invalid path bytes for dlopen".to_owned())?;
+            .map_err(|e| format!("Invalid path bytes for dlopen: {e}"))?;
 
+        // SAFETY: c_path and the symbol names are NUL-terminated C strings that outlive the calls.
+        // dlerror's message is copied before the next dl* call can free it. Each symbol is
+        // transmuted to the signature the C contract (sdk/c/micromouse_api.h) declares for it,
+        // after its null check, and the handle is closed on every early return.
         unsafe {
             // Clear previous errors
             let _ = libc::dlerror();
@@ -101,8 +112,7 @@ impl DynamicPluginSolver {
                 ));
             }
 
-            let sym_ver = CString::new("mm_abi_version").unwrap();
-            let ver_ptr = libc::dlsym(handle, sym_ver.as_ptr());
+            let ver_ptr = libc::dlsym(handle, c"mm_abi_version".as_ptr());
             if !ver_ptr.is_null() {
                 let ver_fn: AbiVersionFn = std::mem::transmute(ver_ptr);
                 let v = ver_fn();
@@ -114,10 +124,8 @@ impl DynamicPluginSolver {
                 }
             }
 
-            let sym_init = CString::new("mm_init").unwrap();
-            let init_ptr = libc::dlsym(handle, sym_init.as_ptr());
-            let sym_step = CString::new("mm_step").unwrap();
-            let step_ptr = libc::dlsym(handle, sym_step.as_ptr());
+            let init_ptr = libc::dlsym(handle, c"mm_init".as_ptr());
+            let step_ptr = libc::dlsym(handle, c"mm_step".as_ptr());
 
             if init_ptr.is_null() || step_ptr.is_null() {
                 libc::dlclose(handle);
@@ -130,8 +138,7 @@ impl DynamicPluginSolver {
             let init_fn: InitFn = std::mem::transmute(init_ptr);
             let step_fn: StepFn = std::mem::transmute(step_ptr);
 
-            let sym_name = CString::new("mm_algorithm_name").unwrap();
-            let name_ptr = libc::dlsym(handle, sym_name.as_ptr());
+            let name_ptr = libc::dlsym(handle, c"mm_algorithm_name".as_ptr());
             let name = if name_ptr.is_null() {
                 orig_path
                     .file_name()
@@ -166,12 +173,16 @@ impl DynamicPluginSolver {
 
 impl MicromouseSolver for DynamicPluginSolver {
     fn init(&mut self, config: &MmConfig) {
+        // SAFETY: init_fn is mm_init of the library self keeps open, and config is a live
+        // MmConfig whose layout matches the C header.
         unsafe {
             (self.init_fn)(std::ptr::from_ref::<MmConfig>(config));
         }
     }
 
     fn step(&mut self, sensors: &MmSensorReading) -> MmCommand {
+        // SAFETY: step_fn is mm_step of the library self keeps open, and sensors is a live
+        // MmSensorReading whose layout matches the C header.
         unsafe { (self.step_fn)(std::ptr::from_ref::<MmSensorReading>(sensors)) }
     }
 }
@@ -329,8 +340,9 @@ fn compile_rust_crate(cargo_toml: &Path) -> Result<PathBuf, String> {
     ))
 }
 
-/// Built-in, non-solving demo controller so the simulator runs out-of-the-box with zero
-/// external files. It only cruises straight down open corridors and turns toward the more
+/// Built-in, non-solving demo controller.
+///
+/// It lets the simulator run out-of-the-box with zero external files. It only cruises straight down open corridors and turns toward the more
 /// open side when blocked — it does NOT map the maze or plan a path. Bring your own solver!
 pub struct BuiltinDemoSolver {
     wheel_track_meters: f32,

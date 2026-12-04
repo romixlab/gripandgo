@@ -39,9 +39,7 @@ pub fn trail_gradient_rgba(
             ];
             let t = progress.clamp(0.0, 1.0);
             let mut rgb = stops[4].1;
-            for w in stops.windows(2) {
-                let (t0, c0) = w[0];
-                let (t1, c1) = w[1];
+            for &[(t0, c0), (t1, c1)] in stops.array_windows::<2>() {
                 if t >= t0 && t <= t1 {
                     let u = ((t - t0) / (t1 - t0).max(1e-5)).clamp(0.0, 1.0);
                     rgb = [
@@ -207,9 +205,13 @@ impl SimulationSession {
         let mut goal_cols = [0u32; 4];
         let mut goal_rows = [0u32; 4];
         let num_goals = maze.goals.len().min(4);
-        for i in 0..num_goals {
-            goal_cols[i] = maze.goals[i].0;
-            goal_rows[i] = maze.goals[i].1;
+        for ((col, row), &(gc, gr)) in goal_cols
+            .iter_mut()
+            .zip(goal_rows.iter_mut())
+            .zip(&maze.goals)
+        {
+            *col = gc;
+            *row = gr;
         }
 
         let mm_cfg = MmConfig {
@@ -272,6 +274,30 @@ impl SimulationSession {
         self.solver_completed || self.sim_time_s >= self.settings.max_time_s
     }
 
+    /// Sample the sensors, hand them to the solver and take its next command.
+    fn poll_solver(&mut self, sensor_period: f32) {
+        let suite = sample_sensors(
+            self.sensor_ticks,
+            self.sim_time_s,
+            sensor_period,
+            &self.state,
+            &self.cad,
+            &self.maze,
+            self.wall_contact_latch,
+        );
+        self.wall_contact_latch = false;
+        self.last_rays = suite.rays;
+        self.last_cmd = self.solver.step(&suite.reading);
+        self.sensor_ticks += 1;
+        self.next_sensor_time_s += sensor_period;
+
+        if MmDriveMode::from_u32(self.last_cmd.mode) == MmDriveMode::StopSolved
+            && self.state.speed_mps() < 0.04
+        {
+            self.solver_completed = true;
+        }
+    }
+
     /// Advance simulation by `duration_s` simulated seconds.
     pub fn advance_by(&mut self, duration_s: f32) {
         if self.is_finished() || duration_s <= 0.0 {
@@ -289,26 +315,7 @@ impl SimulationSession {
 
             // Poll sensors & invoke C/C++/Rust algorithm at `sensor_hz`
             if self.sim_time_s + 1e-6 >= self.next_sensor_time_s {
-                let suite = sample_sensors(
-                    self.sensor_ticks,
-                    self.sim_time_s,
-                    sensor_period,
-                    &self.state,
-                    &self.cad,
-                    &self.maze,
-                    self.wall_contact_latch,
-                );
-                self.wall_contact_latch = false;
-                self.last_rays = suite.rays;
-                self.last_cmd = self.solver.step(&suite.reading);
-                self.sensor_ticks += 1;
-                self.next_sensor_time_s += sensor_period;
-
-                if MmDriveMode::from_u32(self.last_cmd.mode) == MmDriveMode::StopSolved
-                    && self.state.speed_mps() < 0.04
-                {
-                    self.solver_completed = true;
-                }
+                self.poll_solver(sensor_period);
             }
 
             let prev_x = self.state.x_m;
