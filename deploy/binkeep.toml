@@ -1,0 +1,9 @@
+# The binaries `just install` puts on PATH through binkeep, where it is installed: one set, both rolled back together.
+
+[[set.gripandgo.bin]]
+name = "mmsim"
+kind = "cli"
+
+[[set.gripandgo.bin]]
+name = "mmsim-gui"
+kind = "gui"

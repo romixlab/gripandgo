@@ -196,7 +196,7 @@ impl CadModel {
                     + b[0] * c[0]
                     + c[0] * a[0])
                 / 10.0;
-            let iy2 = v_tet
+            let it2 = v_tet
                 * (a[1] * a[1]
                     + b[1] * b[1]
                     + c[1] * c[1]
@@ -204,7 +204,7 @@ impl CadModel {
                     + b[1] * c[1]
                     + c[1] * a[1])
                 / 10.0;
-            r2_xy_acc += ix2 + iy2;
+            r2_xy_acc += ix2 + it2;
         }
 
         let box_vol = (length_m as f64) * (width_m as f64) * (height_m as f64);

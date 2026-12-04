@@ -3,6 +3,10 @@ name = "mm-gui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
 description = "Linux desktop GUI for Micromouse physics & maze-solving simulation"
 
 [[bin]]
@@ -13,7 +17,8 @@ path = "src/main.rs"
 eframe.workspace = true
 egui.workspace = true
 png.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 mm-core.workspace = true
 micromouse-sdk.workspace = true
+
+[lints]
+workspace = true

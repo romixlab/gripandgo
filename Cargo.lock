@@ -1397,9 +1397,7 @@ dependencies = [
  "clap",
  "micromouse-sdk",
  "mm-core",
- "serde",
  "serde_json",
- "toml",
 ]
 
 [[package]]
@@ -1423,8 +1421,6 @@ dependencies = [
  "micromouse-sdk",
  "mm-core",
  "png 0.17.16",
- "serde",
- "serde_json",
 ]
 
 [[package]]

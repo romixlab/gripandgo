@@ -1,0 +1,49 @@
+# gripandgo features and roadmap
+
+The single source of truth for what gripandgo does, what is broken and what is planned. [CHANGELOG.md](CHANGELOG.md) records what changed and when.
+
+Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs are stable: never renumbered or reused.
+
+## Simulation (`SIM`)
+
+- ✅ **SIM-1 cornering-physics**
+  - Rigid-body chassis at 1 kHz: tyre load, static and kinetic friction, friction circle, sideslip, wall and post collisions.
+  - Where: `crates/mm-core/src/physics.rs`, `sim.rs`.
+- ✅ **SIM-2 cad-chassis**
+  - STL and OBJ import: bounds, volume, centre of mass, yaw inertia, collision hull.
+  - Where: `crates/mm-core/src/cad.rs`.
+- ✅ **SIM-3 rangefinders**
+  - Five raycast rangefinders at the sensor rate, with wall flags, IMU, encoders and odometry in the sensor packet.
+  - Where: `crates/mm-core/src/sensor.rs`.
+- 📋 **SIM-4 wire-weaver-contract**
+  - The solver contract and the mouse's telemetry as a wire_weaver API with `ww_si` quantities, in process or over IPC.
+  - Open: the API crate, the transports, C and C++ solvers through it.
+- 📋 **SIM-5 tape-recording**
+  - Runs recorded at full rate as eventfull runs on ww_tape: series, state, span and instant tracks, one project per sweep.
+  - Open: everything; replaces the 60 Hz `FrameSnapshot` list and the JSON replay.
+
+## Solvers (`SDK`)
+
+- ✅ **SDK-1 c-abi-plugins**
+  - C, C++ and Rust solvers as shared objects behind `micromouse_api.h`, compiled on the fly from source.
+  - Where: `sdk/`, `crates/mm-core/src/plugin.rs`.
+- 🐛 **SDK-2 algorithm-name-lifetime**
+  - `mm_algorithm_name` returns a pointer into the solver instance, which `mm_init` replaces.
+  - Bug: a name read before `mm_init` points into a dropped solver.
+
+## Desktop app (`GUI`)
+
+- ✅ **GUI-1 playback**
+  - Play, pause, step, speed presets, timeline scrubbing, gradient trail, wall editor.
+  - Where: `crates/mm-gui/src/main.rs`.
+- 📋 **GUI-2 egui-036**
+  - eframe and egui 0.36, the version eventfull's timeline needs.
+- 📋 **GUI-3 eventfull-timeline**
+  - eventfull's timeline beside the maze view, its cursor and selection linked to the trail.
+  - Open: needs GUI-2 and SIM-5; the spatial view itself is planned in eventfull.
+
+## CLI (`CLI`)
+
+- ✅ **CLI-1 mmsim**
+  - Headless runs, PNG and SVG renders, CSV and JSON exports, weight and traction sweeps, maze and project tools.
+  - Where: `crates/mm-cli/src/main.rs`.

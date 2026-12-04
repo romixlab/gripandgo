@@ -228,10 +228,14 @@ macro_rules! export_solver {
             bytes.as_ptr() as *const ::std::ffi::c_char
         }
 
+        /// # Safety
+        ///
+        /// `config` is null or points to a valid `MmConfig` for the duration of the call.
         #[no_mangle]
-        pub extern "C" fn mm_init(config: *const $crate::MmConfig) {
+        pub unsafe extern "C" fn mm_init(config: *const $crate::MmConfig) {
             let mut solver = Box::new($constructor);
             if !config.is_null() {
+                // SAFETY: not null, and the caller guarantees it points to a valid MmConfig.
                 let cfg_ref = unsafe { &*config };
                 solver.init(cfg_ref);
             }
@@ -239,11 +243,17 @@ macro_rules! export_solver {
             *guard = Some(solver);
         }
 
+        /// # Safety
+        ///
+        /// `sensors` is null or points to a valid `MmSensorReading` for the duration of the call.
         #[no_mangle]
-        pub extern "C" fn mm_step(sensors: *const $crate::MmSensorReading) -> $crate::MmCommand {
+        pub unsafe extern "C" fn mm_step(
+            sensors: *const $crate::MmSensorReading,
+        ) -> $crate::MmCommand {
             if sensors.is_null() {
                 return $crate::MmCommand::stop_solved("Null sensor ptr");
             }
+            // SAFETY: not null, and the caller guarantees it points to a valid MmSensorReading.
             let sensor_ref = unsafe { &*sensors };
             let mut guard = SOLVER_INSTANCE.lock().unwrap();
             if let Some(solver) = guard.as_mut() {

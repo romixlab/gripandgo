@@ -1,6 +1,12 @@
+//! The simulator's engine: CAD import, maze, sensors, cornering physics, the simulation session, solver plugins and the 2D renderer.
+
 pub mod cad;
 pub mod maze;
 pub mod physics;
+#[expect(
+    unsafe_code,
+    reason = "loads solver plugins and calls them through their C ABI"
+)]
 pub mod plugin;
 pub mod render2d;
 pub mod sensor;

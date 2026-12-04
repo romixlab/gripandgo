@@ -1,0 +1,4 @@
+# Words typos flags that are right in this project.
+[default.extend-identifiers]
+# the second moment of area about y, beside ix2
+iy2 = "iy2"

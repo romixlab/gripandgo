@@ -3,6 +3,10 @@ name = "mm-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
 description = "Micromouse physics, 3D CAD loader, maze representation, sensor raycasting, and C-ABI plugin host"
 
 [dependencies]
@@ -12,3 +16,6 @@ toml.workspace = true
 libc.workspace = true
 png.workspace = true
 micromouse-sdk.workspace = true
+
+[lints]
+workspace = true

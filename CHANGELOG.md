@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- spirit_level checks (`spl check` in `just lint`), the standard `just` recipes and the repo's rule files.
+
+### Changed
+
+- `export_solver!` exports `mm_init` and `mm_step` as `unsafe extern "C"` functions, with their pointer contracts documented.
+
+## [0.1.0] - 2026-12-03
+
+### Added
+
+- First public release: cornering physics, CAD chassis import, C, C++ and Rust solver plugins, `mmsim` and `mmsim-gui`.

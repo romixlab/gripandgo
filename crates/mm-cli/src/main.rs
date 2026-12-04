@@ -1,3 +1,5 @@
+//! `mmsim`: headless micromouse simulation runs, renders, sweeps, and maze and project tools.
+
 use clap::{Parser, Subcommand, ValueEnum};
 use micromouse_sdk::MicromouseSolver;
 use mm_core::cad::{

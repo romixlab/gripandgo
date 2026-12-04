@@ -1,5 +1,7 @@
 # Micromouse Physics & Maze-Solving Simulator
 
+[![spirit level](.github/spl-badge.svg)](https://spl.vhrd.tech/tiers/small-workspace/)
+
 A Linux-native desktop application (`mmsim-gui`) and full-featured companion CLI (`mmsim`) written in Rust for simulating Micromouse maze-solving algorithms in **C**, **C++**, and **Rust** with realistic **cornering traction physics** and **3D CAD chassis models**.
 
 ![Micromouse simulator demo](docs/images/demo.gif)

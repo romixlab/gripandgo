@@ -1,3 +1,5 @@
+//! `mmsim-gui`: the desktop app that plays a micromouse run with its trail, sensor rays and playback controls.
+
 use eframe::egui::{
     self, Color32, CornerRadius, FontId, Key, PointerButton, Pos2, Rect, RichText, Sense, Shape,
     Stroke, StrokeKind, Vec2,
@@ -434,7 +436,7 @@ impl MicromouseGuiApp {
 
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
-                            if ui.button("Load...").clicked() {
+                            if ui.button("Load…").clicked() {
                                 self.picker = Some(FilePickerModal {
                                     purpose: PickerPurpose::LoadMaze,
                                     current_dir: self.root_dir.join("assets").join("mazes"),
@@ -485,7 +487,7 @@ impl MicromouseGuiApp {
                                         .size(11.0)
                                         .color(Color32::from_rgb(251, 191, 36)),
                                 );
-                                if ui.small_button("Save...").clicked() {
+                                if ui.small_button("Save…").clicked() {
                                     self.picker = Some(FilePickerModal {
                                         purpose: PickerPurpose::SaveMaze,
                                         current_dir: self.root_dir.join("assets").join("mazes"),
@@ -555,7 +557,7 @@ impl MicromouseGuiApp {
                         if ui
                             .add_sized(
                                 [ui.available_width(), 24.0],
-                                egui::Button::new("Load 3D CAD (.stl / .obj)..."),
+                                egui::Button::new("Load 3D CAD (.stl / .obj)…"),
                             )
                             .clicked()
                         {
@@ -666,7 +668,7 @@ impl MicromouseGuiApp {
 
                         ui.add_space(5.0);
                         ui.horizontal(|ui| {
-                            if ui.button("Load .c / .cpp / .rs / .so...").clicked() {
+                            if ui.button("Load .c / .cpp / .rs / .so…").clicked() {
                                 self.picker = Some(FilePickerModal {
                                     purpose: PickerPurpose::LoadAlgo,
                                     current_dir: default_algo_browse_dir(&self.root_dir),

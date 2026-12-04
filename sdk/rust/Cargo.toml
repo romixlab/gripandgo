@@ -3,6 +3,13 @@ name = "micromouse-sdk"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
 description = "Cross-language C-ABI compatible Rust SDK for Micromouse maze-solving algorithms"
 
 [dependencies]
+
+[lints]
+workspace = true

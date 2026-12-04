@@ -1,0 +1,13 @@
+# spirit_level configuration: https://github.com/romixlab/spirit_level (book: configuration)
+extends = ["small-workspace", "egui", "ai"]
+
+# Override a lint: a level and/or parameters, always with a reason, optionally an expiry.
+# [lints.crate-lines]
+# level = "deny"
+# reason = "why"
+# expires = "2027-06-30"
+
+# C build steps that stay; AGENTS.md "Native dependencies" says why each one
+[lints.no-sys-crates]
+allow = ["cc", "objc-sys", "pkg-config", "wasm-bindgen-shared"]
+reason = "eframe's windowing stack per platform; AGENTS.md \"Native dependencies\" names each"
