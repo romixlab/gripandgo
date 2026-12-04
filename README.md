@@ -118,6 +118,9 @@ The GUI records every run it plays, restarts included, as a run of an eventfull 
   --render-png run_speed.png \
   --export-csv telemetry.csv
 
+# The CSV has a row every physics step (1 kHz); --csv-hz thins it, here to 100 rows a second
+./target/release/mmsim run --algo /path/to/your_solver.c --export-csv telemetry.csv --csv-hz 100
+
 # Sweep robot masses (58g, 95g, 168g) vs. tire grip (0.45, 0.85, 1.20)
 ./target/release/mmsim sweep \
   --maze cornering_benchmark_12x12 \

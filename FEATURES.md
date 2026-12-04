@@ -226,6 +226,12 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - ✅ **CLI-1 mmsim**
   - Headless runs, PNG and SVG renders, CSV and JSON exports, weight and traction sweeps, maze and project tools.
   - Where: `crates/mm-cli/src/main.rs`.
+- ✅ **CLI-2 csv-rate**
+  - `mmsim run --export-csv` writes a row every physics step; `--csv-hz N` thins it to the physics step nearest each
+    1/N s. N must be above 0 and at most the physics rate; anything else is refused before the run.
+  - Where: `crates/mm-cli/src/main.rs` (`CsvRate`, `telemetry_csv`).
+  - Tested: `a_csv_rate_of_none_or_past_the_physics_rate_is_refused`,
+    `a_thinned_csv_has_a_row_at_the_step_nearest_each_period`, `the_csv_export_keeps_a_row_a_step_unless_thinned`.
 
 ## Documentation (`DOC`)
 

@@ -23,6 +23,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - The tape holds the CAD model and slipping and wall-contact flags at every physics step (SIM-5).
 - `mmsim run --algo reference_rust` runs the reference solver built in, in process, with no build step (SDK-6).
 - `mmsim-gui` lists the reference solver and the demo as built-in solvers that start at once (SDK-6).
+- `mmsim run --csv-hz N` thins the CSV export to N rows a second, at the nearest physics steps (CLI-2).
 
 ### Changed
 

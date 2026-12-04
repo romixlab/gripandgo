@@ -180,6 +180,11 @@ struct RunArgs {
     #[arg(long)]
     export_csv: Option<PathBuf>,
 
+    /// Thin the CSV to N rows a second: the physics step nearest to each 1/N s, N above 0 and at most the physics
+    /// rate (1000 Hz)
+    #[arg(long, value_name = "N", requires = "export_csv")]
+    csv_hz: Option<f64>,
+
     /// Record the run at full rate into a new eventfull project file (`.wwt`)
     #[arg(long, value_name = "PATH")]
     record: Option<PathBuf>,
@@ -383,6 +388,7 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
         render_svg,
         image_size,
         export_csv,
+        csv_hz,
         record,
         json,
     } = args;
@@ -406,6 +412,9 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
         sensor_hz,
         max_time_s: max_time,
     };
+    let csv_every = csv_hz
+        .map(|hz| CsvRate::new(hz, settings.physics_hz.into()))
+        .transpose()?;
 
     let mut session = SimulationSession::new(maze_obj, profile, cad_model, settings, solver)
         .map_err(|e| error_chain(&e))?;
@@ -436,7 +445,7 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
             renders,
         )?;
         if let Some(ref csv_path) = export_csv {
-            write_telemetry_csv(csv_path, &run)?;
+            write_telemetry_csv(csv_path, &run, csv_every)?;
         }
     }
     close_tape(tape)?;
@@ -1093,14 +1102,49 @@ fn error_chain(err: &dyn std::error::Error) -> String {
 /// Physics steps the CSV export reads from the tape at a time.
 const CSV_STEPS_A_READ: u64 = 10_000;
 
-/// Writes the physics telemetry of every step of `run` to a CSV file at `path`.
-fn write_telemetry_csv(path: &Path, run: &RecordedRun) -> Result<(), String> {
-    let out = telemetry_csv(run)?;
+/// The rows a second of a thinned CSV export, `--csv-hz`, against the run's physics rate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CsvRate {
+    /// Physics steps from one row to the next, 1 and up; not a whole number in general.
+    steps_a_row: f64,
+}
+
+impl CsvRate {
+    /// `hz` rows a second of a run at `physics_hz` steps a second; refused for no rate above 0 or past the physics
+    /// rate, which has a row at every step.
+    fn new(hz: f64, physics_hz: f64) -> Result<Self, String> {
+        if hz.is_nan() || hz <= 0.0 {
+            return Err(format!("--csv-hz {hz}: the rate must be above 0 Hz"));
+        }
+        if hz > physics_hz {
+            return Err(format!(
+                "--csv-hz {hz}: the rate must be at most the physics rate, {physics_hz} Hz"
+            ));
+        }
+        Ok(Self {
+            steps_a_row: physics_hz / hz,
+        })
+    }
+
+    /// Whether step `step` has a row: it is the step nearest to the time of a row.
+    fn keeps(self, step: u64) -> bool {
+        let row = (step as f64 / self.steps_a_row).round();
+        (row * self.steps_a_row).round() == step as f64
+    }
+}
+
+/// Writes the physics telemetry of `run` to a CSV file at `path`: every step, or the steps `every` keeps.
+fn write_telemetry_csv(
+    path: &Path,
+    run: &RecordedRun,
+    every: Option<CsvRate>,
+) -> Result<(), String> {
+    let out = telemetry_csv(run, every)?;
     fs::write(path, out).map_err(|e| format!("Failed to write CSV '{}': {}", path.display(), e))
 }
 
-/// The CSV of the physics telemetry of every step of `run`, a row a step.
-fn telemetry_csv(run: &RecordedRun) -> Result<String, String> {
+/// The CSV of the physics telemetry of `run`, a row a step, or a row for each step `every` keeps.
+fn telemetry_csv(run: &RecordedRun, every: Option<CsvRate>) -> Result<String, String> {
     let steps = run.steps().map_err(|e| error_chain(&e))?;
     let mut out = String::with_capacity(usize::try_from(steps).unwrap_or(0) * 100);
     out.push_str(
@@ -1111,7 +1155,10 @@ fn telemetry_csv(run: &RecordedRun) -> Result<String, String> {
     while from < steps {
         let to = (from + CSV_STEPS_A_READ).min(steps);
         let robots = run.robots(from..to).map_err(|e| error_chain(&e))?;
-        for r in &robots {
+        for r in robots
+            .iter()
+            .filter(|r| every.is_none_or(|e| e.keeps(r.step)))
+        {
             let time_s = clock.tick_of(r.step).0 as f64 / 1e9;
             writeln!(
                 out,
@@ -1273,5 +1320,55 @@ mod tests {
         let solver = resolve_solver(nowhere, nowhere, "Reference_Rust").unwrap();
         assert_eq!(solver.name(), mm_builtin::REFERENCE.name, "ids in any case");
         assert!(resolve_solver(nowhere, nowhere, "no_such_solver").is_err());
+    }
+
+    #[test]
+    fn a_csv_rate_of_none_or_past_the_physics_rate_is_refused() {
+        for hz in [0.0, -5.0, f64::NAN] {
+            let e = CsvRate::new(hz, 1000.0).unwrap_err();
+            assert!(e.contains("above 0 Hz"), "{e}");
+        }
+        let e = CsvRate::new(1001.0, 1000.0).unwrap_err();
+        assert!(e.contains("at most the physics rate, 1000 Hz"), "{e}");
+        assert!(CsvRate::new(1000.0, 1000.0).is_ok());
+    }
+
+    #[test]
+    fn a_thinned_csv_has_a_row_at_the_step_nearest_each_period() {
+        let kept = |hz: f64| -> Vec<u64> {
+            let rate = CsvRate::new(hz, 1000.0).unwrap();
+            (0..=1000).filter(|&s| rate.keeps(s)).collect()
+        };
+        assert_eq!(kept(1000.0).len(), 1001, "a row every step");
+        let tens = kept(100.0);
+        assert_eq!(tens.len(), 101);
+        assert!(tens.starts_with(&[0, 10, 20]), "{tens:?}");
+        // 3 Hz: rows at 0, 333.3, 666.7 and 1000 ms, each at its nearest step
+        assert_eq!(kept(3.0), [0, 333, 667, 1000]);
+    }
+
+    #[test]
+    fn the_csv_export_keeps_a_row_a_step_unless_thinned() {
+        let maze = Maze::generate_solvable(4, 4, 1);
+        let settings = SimSettings {
+            physics_hz: 1000.0,
+            sensor_hz: 50.0,
+            max_time_s: 1.0,
+        };
+        let (profile, cad) = (RobotProfile::default(), CadModel::default_classic_chassis());
+        let solver = SolverLink::builtin_demo().unwrap();
+        let mut session = SimulationSession::new(maze, profile, cad, settings, solver).unwrap();
+        let tape = TapeProject::in_memory().unwrap();
+        let (_, id) = run_session(&mut session, false, Some(&tape)).unwrap();
+        let run = tape.read(id.unwrap()).unwrap();
+        let rows = |every| telemetry_csv(&run, every).unwrap().lines().count() - 1;
+        let steps = usize::try_from(run.steps().unwrap()).unwrap();
+        assert_eq!(rows(None), steps, "a row every physics step");
+        let ten = CsvRate::new(10.0, 1000.0).unwrap();
+        assert_eq!(
+            rows(Some(ten)),
+            steps.div_ceil(100),
+            "a row every 100 steps"
+        );
     }
 }
