@@ -145,7 +145,11 @@ impl MicromouseGuiApp {
     }
 
     fn new_with_args(args: &[String]) -> Self {
-        let root_dir = find_simulation_root();
+        Self::new_in(find_simulation_root(), args)
+    }
+
+    /// The app with the mazes, robots and solvers found under `root_dir`.
+    fn new_in(root_dir: PathBuf, args: &[String]) -> Self {
         let sdk_dir = root_dir.join("sdk");
 
         let maze_presets = discover_mazes(&root_dir);
@@ -2091,7 +2095,13 @@ mod tests {
     fn verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls() {
         let ctx = egui::Context::default();
         configure_dark_theme(&ctx);
-        let mut app = MicromouseGuiApp::new_with_args(&[]);
+        // A root without presets: the built-in demo runs in this process. A solver preset would start this
+        // test binary as its solver host, which it cannot be.
+        let mut app = MicromouseGuiApp::new_in(PathBuf::from(env!("CARGO_MANIFEST_DIR")), &[]);
+        assert_eq!(
+            app.banner_message, None,
+            "the built-in demo starts without an error"
+        );
         app.playing = false;
 
         // Advance simulation to 9.70s (matching the user's screenshot timestamp!)
