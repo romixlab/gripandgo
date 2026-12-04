@@ -1,0 +1,10 @@
+# mmsim-gui's headless tests render on Mesa's llvmpipe, which GL lists only with LIBGL_ALWAYS_SOFTWARE=1
+# (eventfull_headless). It is set for mm-gui's tests alone: the other crates and the app itself keep the GPU.
+experimental = ["setup-scripts"]
+
+[scripts.setup.software-gl]
+command = ["sh", "-c", "echo LIBGL_ALWAYS_SOFTWARE=1 >> \"$NEXTEST_ENV\""]
+
+[[profile.default.scripts]]
+filter = "package(mm-gui)"
+setup = "software-gl"

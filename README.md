@@ -89,7 +89,7 @@ Binaries are placed in `target/release/mmsim-gui` and `target/release/mmsim`.
 - **`-` / `+`**: Slow down / Speed up playback
 - **Mouse Wheel / Right-Drag / Double-Click**: Zoom, pan, and re-center the 2D maze view
 
-The GUI records every run it plays, restarts included, as a run of an eventfull project. The project is temporary and removed when the GUI closes; `mmsim-gui --record runs.wwt` keeps it at that path instead.
+The GUI records every run it plays, restarts included, as a run of an eventfull project. The project is temporary and removed when the GUI closes; `mmsim-gui --record runs.wwt` keeps it at that path instead. The timeline panel under the maze view shows the run: put its cursor on a time to scrub the maze view there, point at a time to mark it on the trail, and select a span to highlight that stretch of trail.
 
 ### 3. Run Simulations & Sweeps from the CLI
 

@@ -3,9 +3,11 @@
 //! The project lives as long as the app: in a temporary folder of its own, removed at the end, or at the path
 //! `--record` names, kept. Each run the app starts or restarts is a new run in it, shown over the runs before it.
 
+use eventfull_store::Store;
 use mm_core::sim::SimulationSession;
 use mm_tape::{RunRecorder, TapeError, TapeProject};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Temporary folders tried, numbered after the process id, before giving up.
 const TEMP_FOLDERS_MAX: u32 = 64;
@@ -88,6 +90,11 @@ impl Recording {
             self.run = Some(project.begin(session)?);
         }
         Ok(())
+    }
+
+    /// The project's store, for a timeline to read; none once closed.
+    pub(crate) fn store(&self) -> Option<&Arc<Store>> {
+        self.project.as_ref().map(TapeProject::store)
     }
 
     /// The recorder to step the session with; none while no run is recorded.

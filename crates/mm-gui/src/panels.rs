@@ -3,7 +3,10 @@
 use crate::app::{MicromouseGuiApp, NamedEntry};
 use crate::picker::{FilePickerModal, PickerPurpose};
 use crate::presets::default_algo_browse_dir;
+use crate::timeline::Playhead;
+use crate::timeline::link::FrameClock;
 use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Sense, Stroke, Vec2};
+use eventfull_time::Tick;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
 use mm_core::quantity::of_number;
@@ -32,6 +35,7 @@ impl MicromouseGuiApp {
 
         self.show_sidebar(ui);
         self.show_playback_bar(ui);
+        self.show_timeline(ui);
 
         // Main 2D Rendered Maze View
         egui::CentralPanel::default()
@@ -528,6 +532,26 @@ impl MicromouseGuiApp {
                     self.scrubber(ui);
                 });
             });
+    }
+
+    /// The timeline over the tape, its cursor at the frame shown; a cursor the person puts there scrubs the maze view
+    /// to the frame at its time.
+    fn show_timeline(&mut self, ui: &mut egui::Ui) {
+        let clock = FrameClock::of(&self.session.settings);
+        let playhead = Playhead {
+            at: self
+                .active_frame()
+                .map_or(Tick(0), |f| clock.tick_of(f.time_s)),
+            end: clock.tick_of(self.session.sim_time_s),
+            live: self.playing && self.scrub_frame.is_none() && !self.edit_walls_mode,
+        };
+        let Some(store) = self.recording.store() else {
+            return;
+        };
+        if let Some(t) = self.timeline.show(ui, store, playhead) {
+            self.playing = false;
+            self.scrub_frame = clock.scrub_frame_at(&self.session.frames, t);
+        }
     }
 
     /// Play or pause, reset and step.

@@ -12,6 +12,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "accesskit_consumer"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "53cf47daed85312e763fbf85ceca136e0d7abc68e0a7e12abe11f48172bc3b10"
+dependencies = [
+ "accesskit",
+ "hashbrown 0.16.1",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -152,7 +162,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
  "x11rb",
 ]
 
@@ -858,6 +868,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "egui_kittest"
+version = "0.36.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5eb3f3effb2726fee23449293e67acbf6cc6ce35525b1722bd5743bb348114d5"
+dependencies = [
+ "eframe",
+ "egui",
+ "egui-wgpu",
+ "image",
+ "kittest",
+ "log",
+ "pollster",
+ "serde",
+ "toml 1.2.3+spec-1.1.0",
+ "wgpu",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1052,7 +1080,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1073,7 +1101,7 @@ dependencies = [
 [[package]]
 name = "eventfull_core"
 version = "0.57.2"
-source = "git+https://github.com/vhrdtech/eventfull#9fb70bf56fcbc0dfb90c03cb12dbb71c17c99d08"
+source = "git+https://github.com/vhrdtech/eventfull#5ee3c5b6fb219b927000712e3ede24ff76255579"
 dependencies = [
  "eventfull_time",
  "exact_units",
@@ -1084,9 +1112,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "eventfull_gpu"
+version = "0.57.2"
+source = "git+https://github.com/vhrdtech/eventfull#5ee3c5b6fb219b927000712e3ede24ff76255579"
+dependencies = [
+ "egui",
+ "egui-wgpu",
+ "eventfull_picture",
+ "eventfull_timeline",
+ "eventfull_view",
+ "ve_gpu",
+]
+
+[[package]]
+name = "eventfull_headless"
+version = "0.57.2"
+source = "git+https://github.com/vhrdtech/eventfull#5ee3c5b6fb219b927000712e3ede24ff76255579"
+dependencies = [
+ "egui-wgpu",
+ "egui_kittest",
+]
+
+[[package]]
+name = "eventfull_picture"
+version = "0.57.2"
+source = "git+https://github.com/vhrdtech/eventfull#5ee3c5b6fb219b927000712e3ede24ff76255579"
+dependencies = [
+ "eventfull_time",
+ "exact_units",
+]
+
+[[package]]
 name = "eventfull_store"
 version = "0.57.2"
-source = "git+https://github.com/vhrdtech/eventfull#9fb70bf56fcbc0dfb90c03cb12dbb71c17c99d08"
+source = "git+https://github.com/vhrdtech/eventfull#5ee3c5b6fb219b927000712e3ede24ff76255579"
 dependencies = [
  "blake3",
  "eventfull_core",
@@ -1105,16 +1164,45 @@ dependencies = [
 [[package]]
 name = "eventfull_time"
 version = "0.57.2"
-source = "git+https://github.com/vhrdtech/eventfull#9fb70bf56fcbc0dfb90c03cb12dbb71c17c99d08"
+source = "git+https://github.com/vhrdtech/eventfull#5ee3c5b6fb219b927000712e3ede24ff76255579"
 dependencies = [
  "exact_units",
  "shrink_wrap",
 ]
 
 [[package]]
+name = "eventfull_timeline"
+version = "0.57.2"
+source = "git+https://github.com/vhrdtech/eventfull#5ee3c5b6fb219b927000712e3ede24ff76255579"
+dependencies = [
+ "egui",
+ "eventfull_core",
+ "eventfull_store",
+ "eventfull_time",
+ "eventfull_view",
+]
+
+[[package]]
+name = "eventfull_view"
+version = "0.57.2"
+source = "git+https://github.com/vhrdtech/eventfull#5ee3c5b6fb219b927000712e3ede24ff76255579"
+dependencies = [
+ "eventfull_core",
+ "eventfull_picture",
+ "eventfull_store",
+ "eventfull_time",
+ "exact_units",
+ "shrink_wrap",
+ "wire_weaver_core",
+ "ww_self",
+ "ww_tape",
+ "ww_version",
+]
+
+[[package]]
 name = "exact_units"
 version = "0.1.0"
-source = "git+https://github.com/romixlab/exact_units#59fe9c7604097b5825718c9b32f41f14b12aa31f"
+source = "git+https://github.com/romixlab/exact_units#05a86f5fa2353254b585391a4317f4f8f2274615"
 dependencies = [
  "libm",
  "serde",
@@ -1407,7 +1495,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.58.0",
+ "windows",
 ]
 
 [[package]]
@@ -1678,6 +1766,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "kittest"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "90ceaa75eb0036a32b6b9833962eb18137449e9817e2e586006471925b727fd5"
+dependencies = [
+ "accesskit",
+ "accesskit_consumer",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1869,12 +1967,20 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui",
+ "egui_kittest",
+ "eventfull_gpu",
+ "eventfull_headless",
  "eventfull_store",
+ "eventfull_time",
+ "eventfull_timeline",
+ "eventfull_view",
  "mm-core",
  "mm-launch",
  "mm-solver-host",
  "mm-tape",
+ "mm_api",
  "png 0.17.16",
+ "ww_api",
 ]
 
 [[package]]
@@ -2793,7 +2899,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2806,7 +2912,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3491,6 +3597,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 
 [[package]]
+name = "ve_gpu"
+version = "0.41.1"
+source = "git+https://github.com/vhrdtech/vhrd_egui#e2c8272cf389c287be773ab38d436c53d5e83d84"
+dependencies = [
+ "bytemuck",
+ "egui",
+ "egui-wgpu",
+ "pollster",
+]
+
+[[package]]
 name = "vello_common"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3913,9 +4030,9 @@ dependencies = [
  "web-sys",
  "wgpu-naga-bridge",
  "wgpu-types",
- "windows 0.62.2",
- "windows-core 0.62.2",
- "windows-result 0.4.1",
+ "windows",
+ "windows-core",
+ "windows-result",
 ]
 
 [[package]]
@@ -3956,17 +4073,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "windows"
-version = "0.58.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dd04d41d93c4992d421894c18c8b43496aa748dd4c081bac0dc93eb0489272b6"
-dependencies = [
- "windows-core 0.58.0",
- "windows-targets",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3976,7 +4083,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "527fadee13e0c05939a6a05d5bd6eec6cd2e3dbd648b9f8e447c6518133d8580"
 dependencies = [
  "windows-collections",
- "windows-core 0.62.2",
+ "windows-core",
  "windows-future",
  "windows-numerics",
 ]
@@ -3987,20 +4094,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23b2d95af1a8a14a3c7367e1ed4fc9c20e0a26e79551b1454d72583c97cc6610"
 dependencies = [
- "windows-core 0.62.2",
-]
-
-[[package]]
-name = "windows-core"
-version = "0.58.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ba6d44ec8c2591c134257ce647b7ea6b20335bf6379a27dac5f1641fcf59f99"
-dependencies = [
- "windows-implement 0.58.0",
- "windows-interface 0.58.0",
- "windows-result 0.2.0",
- "windows-strings 0.1.0",
- "windows-targets",
+ "windows-core",
 ]
 
 [[package]]
@@ -4009,11 +4103,11 @@ version = "0.62.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8e83a14d34d0623b51dce9581199302a221863196a1dde71a7663a4c2be9deb"
 dependencies = [
- "windows-implement 0.60.2",
- "windows-interface 0.59.3",
+ "windows-implement",
+ "windows-interface",
  "windows-link 0.2.1",
- "windows-result 0.4.1",
- "windows-strings 0.5.1",
+ "windows-result",
+ "windows-strings",
 ]
 
 [[package]]
@@ -4022,20 +4116,9 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1d6f90251fe18a279739e78025bd6ddc52a7e22f921070ccdc67dde84c605cb"
 dependencies = [
- "windows-core 0.62.2",
+ "windows-core",
  "windows-link 0.2.1",
  "windows-threading",
-]
-
-[[package]]
-name = "windows-implement"
-version = "0.58.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bbd5b46c938e506ecbce286b6628a02171d56153ba733b6c741fc627ec9579b"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]
@@ -4043,17 +4126,6 @@ name = "windows-implement"
 version = "0.60.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "053e2e040ab57b9dc951b72c264860db7eb3b0200ba345b4e4c3b14f67855ddf"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "windows-interface"
-version = "0.58.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "053c4c462dc91d3b1504c6fe5a726dd15e216ba718e84a0e46a88fbe5ded3515"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4089,17 +4161,8 @@ version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e2e40844ac143cdb44aead537bbf727de9b044e107a0f1220392177d15b0f26"
 dependencies = [
- "windows-core 0.62.2",
+ "windows-core",
  "windows-link 0.2.1",
-]
-
-[[package]]
-name = "windows-result"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d1043d8214f791817bab27572aaa8af63732e11bf84aa21a45a78d6c317ae0e"
-dependencies = [
- "windows-targets",
 ]
 
 [[package]]
@@ -4109,16 +4172,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5"
 dependencies = [
  "windows-link 0.2.1",
-]
-
-[[package]]
-name = "windows-strings"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cd9b125c486025df0eabcb585e62173c6c9eddcec5d117d3b6e8c30e2ee4d10"
-dependencies = [
- "windows-result 0.2.0",
- "windows-targets",
 ]
 
 [[package]]
@@ -4135,15 +4188,6 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
-dependencies = [
- "windows-targets",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.59.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets",
 ]

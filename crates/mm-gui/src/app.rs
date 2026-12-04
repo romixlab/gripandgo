@@ -5,6 +5,7 @@ use crate::picker::FilePickerModal;
 use crate::presets::{discover_algos, discover_mazes, discover_robots};
 use crate::recording::Recording;
 use crate::session::{error_chain, start_session};
+use crate::timeline::TimelinePanel;
 use eframe::egui::{self, Key, Vec2};
 use mm_core::cad::{CadModel, CadUnits};
 use mm_core::find_simulation_root;
@@ -58,6 +59,8 @@ pub(crate) struct MicromouseGuiApp {
     pub(crate) picker: Option<FilePickerModal>,
     pub(crate) auto_screenshot: Option<(f32, PathBuf, bool)>,
 
+    /// The timeline over the tape; it holds the tape's store, so it goes before the tape closes.
+    pub(crate) timeline: TimelinePanel,
     /// The tape every run is recorded to.
     pub(crate) recording: Recording,
 }
@@ -69,7 +72,9 @@ impl MicromouseGuiApp {
         recording: Recording,
     ) -> Self {
         configure_dark_theme(&cc.egui_ctx);
-        Self::new_in(find_simulation_root(), args, recording)
+        let mut app = Self::new_in(find_simulation_root(), args, recording);
+        app.timeline = TimelinePanel::new(cc.wgpu_render_state.clone());
+        app
     }
 
     /// The app with the mazes, robots and solvers found under `root_dir`, recording its runs to `recording`.
@@ -193,6 +198,7 @@ impl MicromouseGuiApp {
             banner_message: tape_err.or(init_err).map(|e| (e, true)),
             picker: None,
             auto_screenshot,
+            timeline: TimelinePanel::new(None),
             recording,
         }
     }
@@ -302,6 +308,8 @@ impl eframe::App for MicromouseGuiApp {
         reason = "the window is gone at exit, so stderr is the only place to report a tape that did not close"
     )]
     fn on_exit(&mut self) {
+        // the timeline's worker holds the tape's store until the timeline goes
+        self.timeline = TimelinePanel::new(None);
         self.recording.finish(&self.session).ok();
         if let Err(e) = self.recording.close() {
             eprintln!("The tape did not close: {}", error_chain(&e));

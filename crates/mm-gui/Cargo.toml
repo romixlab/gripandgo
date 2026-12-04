@@ -22,10 +22,22 @@ mm-launch.workspace = true
 mm-solver-host.workspace = true
 # every run the app plays, recorded as an eventfull run
 mm-tape.workspace = true
+# the timeline over the tape: the widget, its view state and looks, its lane bodies drawn through eframe's wgpu
+eventfull_timeline.workspace = true
+eventfull_view.workspace = true
+eventfull_gpu.workspace = true
+# ticks and spans of the sim clock the timeline and the trail share
+eventfull_time.workspace = true
+# the tape's store the timeline reads
+eventfull_store.workspace = true
+# the contract's phase and cell, decoded for the timeline's labels
+mm_api.workspace = true
+ww_api.workspace = true
 
 [dev-dependencies]
-# reads a recorded project back
-eventfull_store.workspace = true
+# the app rendered headless, its timeline's lanes drawn through wgpu on a CPU rasteriser
+egui_kittest.workspace = true
+eventfull_headless.workspace = true
 
 [lints]
 workspace = true

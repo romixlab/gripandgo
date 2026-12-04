@@ -167,3 +167,51 @@ fn every_run_the_app_plays_is_a_run_of_its_tape() {
     drop(store);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Frames the headless app runs, a few milliseconds apart, for the timeline's worker to lay out its lanes.
+const SETTLE_FRAMES_MAX: u32 = 60;
+const SETTLE_PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// The bottom part of the window the timeline panel takes at first, in pixels.
+const TIMELINE_TOP_PX: u32 = 560;
+/// Distinct colours the timeline's lanes draw at the least: series lines, state bars, texts.
+const TIMELINE_COLOURS_MIN: usize = 24;
+
+#[test]
+fn the_app_renders_with_its_timeline_drawn_through_wgpu() {
+    let (builder, render_state) = eventfull_headless::gpu_harness();
+    let recording = Recording::temporary().unwrap();
+    let mut app =
+        MicromouseGuiApp::new_in(PathBuf::from(env!("CARGO_MANIFEST_DIR")), &[], recording);
+    app.timeline = crate::timeline::TimelinePanel::new(Some(render_state));
+    app.playing = false;
+    app.advance(3.0);
+    assert_eq!(app.banner_message, None, "the demo runs and records");
+    let second = |s: i64| eventfull_time::Tick(s * 1_000_000_000);
+    let span = eventfull_time::TickSpan::new(second(1), second(2));
+    let view = app.timeline.view_mut();
+    view.select(eventfull_view::Selection::new([], span));
+    view.set_skim(Some(eventfull_time::Tick(2_500_000_000)));
+    let mut harness = builder
+        .with_size(Vec2::new(SCREEN_W, SCREEN_H))
+        .build_ui_state(|ui, app: &mut MicromouseGuiApp| app.render_ui(ui), app);
+    for _ in 0..SETTLE_FRAMES_MAX {
+        harness.run_steps(1);
+        std::thread::sleep(SETTLE_PAUSE);
+    }
+    let image = harness.render().expect("a CPU rasteriser renders the app");
+    if let Some(path) = std::env::var_os("MM_GUI_SHOT") {
+        image.save(path).expect("the picture is written");
+    }
+    let mut colours = std::collections::BTreeSet::new();
+    for y in TIMELINE_TOP_PX..image.height() {
+        for x in 0..image.width() {
+            colours.insert(image.get_pixel(x, y).0);
+        }
+    }
+    assert!(
+        colours.len() >= TIMELINE_COLOURS_MIN,
+        "the timeline draws its lanes: {} colours",
+        colours.len()
+    );
+}

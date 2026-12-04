@@ -9,6 +9,7 @@ mod recording;
 mod session;
 #[cfg(test)]
 mod tests;
+mod timeline;
 
 use app::MicromouseGuiApp;
 use eframe::egui;

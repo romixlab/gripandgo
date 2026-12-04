@@ -106,11 +106,27 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     finish (`crates/mm-gui/src/main.rs` `start_session`).
 - 🚧 **GUI-3 eventfull-timeline**
   - eventfull's timeline beside the maze view, its cursor and selection linked to the trail.
-  - The app records every run it plays, each restart a run of its own, into one live eventfull project through
-    `mm-tape`: a temporary folder removed at exit, or the new project `mmsim-gui --record PATH` names, kept.
-  - Where: `crates/mm-gui/src/recording.rs`, `app.rs` (`advance`, `rebuild_simulation`).
-  - Tested: `every_run_the_app_plays_is_a_run_of_its_tape`, `a_temporary_project_goes_with_its_folder_when_it_closes`.
-  - Open: the timeline panel.
+  - The app records every run it plays into one live eventfull project through `mm-tape`, each restart a run of its
+    own. The project is in a temporary folder removed at exit, or at the new path `mmsim-gui --record PATH` names.
+  - A resizable timeline panel under the maze view shows that project. It has the physics, sensor and command
+    series with their units, the heading wrapping at ±π. It has the solver's phase and status and the drive mode.
+    It has the slipping and wall-contact spans, and the cells entered and goals reached by name.
+  - Time links both ways on the `sim` clock, each frame at the tick of its physics step. The timeline's cursor
+    follows the frame the maze view shows, and the newest tick stays in view while the run plays live. A cursor
+    put on the timeline pauses the run and scrubs the maze view to the frame there. The time under the timeline's
+    pointer is a ring on the trail, and a timeline selection draws its stretch of trail in white.
+  - Where: `crates/mm-gui/src/recording.rs`, `timeline/` (`link.rs` the time mapping, `looks.rs` units and
+    decoders), `app.rs` (`advance`, `rebuild_simulation`), `panels.rs` (`show_timeline`), `canvas.rs`.
+  - Tested: `every_run_the_app_plays_is_a_run_of_its_tape`, `a_temporary_project_goes_with_its_folder_when_it_closes`,
+    the `timeline::link` and `timeline::looks` tests, `the_app_renders_with_its_timeline_drawn_through_wgpu`
+    (headless, on llvmpipe).
+  - Open: each series lane of the live run reads "no chain for source 0 of the track's layers". mm-tape writes
+    its series to the run's shared chain. The timeline looks for a followed run's series in its stream files alone
+    (`eventfull_timeline` `widget/reads.rs`: `alone` and `LayerChains::chain` instead of `RunReader::chain_of`).
+    The fix belongs in eventfull; `cargo update -p eventfull_timeline` takes it.
+  - Open: the maze view still draws from its 60 Hz `FrameSnapshot` list, not from the tape.
+  - Open: a sensor rate changed in the middle of a run puts solver ticks off the tape's grid; the recording stops
+    with a banner.
 
 ## CLI (`CLI`)
 

@@ -1,6 +1,7 @@
 //! The maze canvas: floor, cells, trail ribbon, walls, the mouse with its sensor rays, and the wall editor.
 
 use crate::app::MicromouseGuiApp;
+use crate::timeline::link::FrameClock;
 use eframe::egui::{
     self, Color32, FontId, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
 };
@@ -102,6 +103,11 @@ impl MicromouseGuiApp {
             let frames = &self.session.frames;
             let active_frames = frames.get(..=self.active_frame_index()).unwrap_or(frames);
             draw_trail(&painter, &view, maze, active_frames, self.trail_mode);
+            if let Some(span) = self.timeline.selection() {
+                let clock = FrameClock::of(&self.session.settings);
+                let stretch = active_frames.get(clock.frames_in(active_frames, span));
+                draw_selected_stretch(&painter, &view, maze, stretch.unwrap_or_default());
+            }
         }
 
         // 5. Physical Maze Walls & Corner Posts
@@ -111,6 +117,16 @@ impl MicromouseGuiApp {
         if let Some(cur) = self.active_frame() {
             let show_sensors = self.show_sensors && !self.edit_walls_mode;
             draw_mouse(&painter, &view, cur, &self.session.cad, show_sensors);
+        }
+
+        // The time under the pointer on the timeline, on the trail
+        let clock = FrameClock::of(&self.session.settings);
+        let frames = &self.session.frames;
+        if !self.edit_walls_mode
+            && let Some(t) = self.timeline.skim()
+            && let Some(at) = clock.frame_at(frames, t).and_then(|i| frames.get(i))
+        {
+            draw_skim_marker(&painter, &view, maze, at);
         }
 
         // 7. Compact Trail Legend Pill in top-right corner of canvas
@@ -244,6 +260,44 @@ fn draw_trail(
             painter.add(Shape::mesh(build_smooth_ribbon_mesh(&pts, trail_w, 1.0)));
         }
     }
+}
+
+/// The colour of what the timeline points at on the trail: its selection and the time under its pointer.
+const TIMELINE_MARK: Color32 = Color32::from_rgb(250, 250, 250);
+
+/// Draw the stretch of trail a timeline selection holds, over the trail: a thin bright line along it.
+fn draw_selected_stretch(
+    painter: &egui::Painter,
+    view: &CanvasView,
+    maze: &Maze,
+    stretch: &[FrameSnapshot],
+) {
+    let width = (maze.cell_size_m * view.scale * 0.05).clamp(1.5, 3.0);
+    let mut pts: Vec<(Pos2, Color32)> = Vec::with_capacity(stretch.len());
+    for f in stretch {
+        let p = view.world_to_screen(f.x_m, f.y_m);
+        if pts
+            .last()
+            .is_none_or(|(last, _)| (*last - p).length_sq() >= 1.0)
+        {
+            pts.push((p, TIMELINE_MARK));
+        }
+    }
+    if pts.len() >= 2 {
+        painter.add(Shape::mesh(build_smooth_ribbon_mesh(&pts, width, 1.0)));
+    }
+}
+
+/// Mark frame `at`, the one at the time under the timeline's pointer: a ring where the mouse was, a tick its heading.
+fn draw_skim_marker(painter: &egui::Painter, view: &CanvasView, maze: &Maze, at: &FrameSnapshot) {
+    let centre = view.world_to_screen(at.x_m, at.y_m);
+    let radius = (maze.cell_size_m * view.scale * 0.18).clamp(5.0, 14.0);
+    let stroke = Stroke::new(2.0, TIMELINE_MARK);
+    painter.circle_stroke(centre, radius, stroke);
+    let (sy, cy) = at.yaw_rad.sin_cos();
+    let reach_m = 1.6 * radius / view.scale;
+    let nose = view.world_to_screen(at.x_m + reach_m * cy, at.y_m + reach_m * sy);
+    painter.line_segment([centre, nose], stroke);
 }
 
 /// Draw the maze walls and corner posts, at least a few pixels wide at any zoom.

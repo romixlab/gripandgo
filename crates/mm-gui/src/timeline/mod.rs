@@ -1,0 +1,197 @@
+//! The eventfull timeline under the maze view, over the app's tape, its time linked to the trail.
+//!
+//! The timeline and the trail share time on the `sim` clock ([link]). The app puts the timeline's cursor at the frame
+//! it shows and keeps the run's newest tick in view while it plays live; a cursor the person puts on the timeline
+//! scrubs the maze view to the frame there. The canvas reads the time under the pointer on the timeline and the
+//! timeline's selection, and marks them on the trail.
+
+pub(crate) mod link;
+mod looks;
+
+use eframe::egui_wgpu::RenderState;
+use eventfull_gpu::{GpuLanes, NoWgpu};
+use eventfull_store::Store;
+use eventfull_time::{AxisAnchor, Tick, TickSpan};
+use eventfull_timeline::surface::SurfaceProvider;
+use eventfull_timeline::theme::{Mode, Theme, install_fonts};
+use eventfull_timeline::widget::{Frame, Timeline};
+use eventfull_view::arrange::NarrowRuler;
+use eventfull_view::{CursorBy, LayoutOwned, ViewState, Window};
+use std::sync::Arc;
+
+/// The seconds of the run the timeline shows at first.
+const WINDOW_S: f64 = 10.0;
+/// Where the newest tick stands while the run plays live: a fraction of the window from its start.
+const FOLLOW_PLACE: f64 = 0.9;
+/// The timeline panel's height at first, and the least it takes.
+const PANEL_PT: f32 = 300.0;
+const PANEL_MIN_PT: f32 = 120.0;
+
+/// Where the app's playhead is.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Playhead {
+    /// The time of the frame the maze view shows.
+    pub(crate) at: Tick,
+    /// The run's newest tick.
+    pub(crate) end: Tick,
+    /// The run plays live: the newest tick is kept in view.
+    pub(crate) live: bool,
+}
+
+/// The timeline panel: its view, layout and widget, and what draws its lane bodies.
+pub(crate) struct TimelinePanel {
+    view: ViewState,
+    layout: LayoutOwned,
+    /// Made at the first frame, over the tape's store.
+    widget: Option<Timeline>,
+    render_state: Option<RenderState>,
+    /// Made at the first frame from the render state; none without wgpu, where lanes show their texts alone.
+    lanes: Option<Result<GpuLanes, NoWgpu>>,
+    theme: Theme,
+    /// The playhead time last put on the cursor.
+    shown: Option<Tick>,
+    /// The run played live last frame.
+    was_live: bool,
+    error: Option<String>,
+}
+
+impl TimelinePanel {
+    /// A panel whose lane bodies draw through `render_state`, eframe's wgpu; without one they show their texts alone.
+    pub(crate) fn new(render_state: Option<RenderState>) -> Self {
+        let clock =
+            mm_tape::sim_clock().expect("the sim clock is a constant every recorded run uses");
+        let anchor = AxisAnchor::new(clock.key(), Tick(0));
+        let window = Window::new(anchor, 0.0, WINDOW_S).expect("a finite span over 0");
+        let mut view = ViewState::new(clock, window).expect("the window fits the clock");
+        view.transport_mut()
+            .set_follow_place(FOLLOW_PLACE)
+            .expect("a finite place");
+        Self {
+            view,
+            layout: LayoutOwned::new("mmsim-gui"),
+            widget: None,
+            render_state,
+            lanes: None,
+            theme: Theme::of(Mode::Dark),
+            shown: None,
+            was_live: false,
+            error: None,
+        }
+    }
+
+    /// The time under the pointer on the timeline.
+    pub(crate) fn skim(&self) -> Option<Tick> {
+        self.view.skim()
+    }
+
+    /// The timeline's view, for a test to point and select as a person would.
+    #[cfg(test)]
+    pub(crate) fn view_mut(&mut self) -> &mut ViewState {
+        &mut self.view
+    }
+
+    /// The span selected on the timeline.
+    pub(crate) fn selection(&self) -> Option<TickSpan> {
+        self.view.selection().range()
+    }
+
+    /// Shows the timeline of `store` in a resizable panel at the bottom, its cursor at `playhead`; the tick the person
+    /// put the cursor at, if they did.
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        store: &Arc<Store>,
+        playhead: Playhead,
+    ) -> Option<Tick> {
+        egui::Panel::bottom("timeline")
+            .resizable(true)
+            .default_size(PANEL_PT)
+            .min_size(PANEL_MIN_PT)
+            .show(ui, |ui| self.contents(ui, store, playhead))
+            .inner
+    }
+
+    fn contents(
+        &mut self,
+        ui: &mut egui::Ui,
+        store: &Arc<Store>,
+        playhead: Playhead,
+    ) -> Option<Tick> {
+        // the panel keeps the size its contents take, from the first frame on: the timeline takes all of it
+        let rect = ui.available_rect_before_wrap();
+        ui.advance_cursor_after_rect(rect);
+        if !install_fonts(ui.ctx()) {
+            return None;
+        }
+        self.follow(playhead);
+        let widget = match &mut self.widget {
+            Some(w) => w,
+            None => match Timeline::new(Arc::clone(store), ui.ctx(), &self.view) {
+                Ok(mut w) => {
+                    w.set_decoders(Arc::new(looks::tape_decoders()));
+                    // Space plays and pauses the app, not the timeline's own transport
+                    w.set_transport_keys(false);
+                    self.widget.insert(w)
+                }
+                Err(e) => {
+                    ui.label(e.to_string());
+                    return None;
+                }
+            },
+        };
+        let lanes = self
+            .lanes
+            .get_or_insert_with(|| GpuLanes::new(ui.ctx(), self.render_state.as_ref()));
+        let provider = lanes.as_mut().ok().map(|l| l as &mut dyn SurfaceProvider);
+        let frame = Frame {
+            title: "the run the maze view plays",
+            clock_name: "sim · 1 ns",
+            markers: &[],
+            run: TickSpan::new(Tick(0), playhead.end),
+            narrow_ruler: NarrowRuler::AsSet,
+        };
+        let shown = widget.show(
+            ui,
+            rect,
+            &self.theme,
+            &mut self.view,
+            &mut self.layout,
+            &frame,
+            provider,
+        );
+        let moved = match shown {
+            Ok(response) => {
+                self.error = None;
+                response.cursor_moved
+            }
+            Err(e) => {
+                self.error = Some(e.to_string());
+                None
+            }
+        };
+        if let Some(e) = &self.error {
+            ui.label(e.as_str());
+        }
+        let by_person = moved.filter(|m| m.by == CursorBy::Pointer)?.to?;
+        self.shown = Some(by_person);
+        Some(by_person)
+    }
+
+    /// The cursor at the playhead when it moved, and the run's newest tick in view while it plays live: follow takes
+    /// the view again each time play goes live.
+    fn follow(&mut self, playhead: Playhead) {
+        if playhead.live && !self.was_live {
+            self.view.transport_mut().set_following(true);
+        }
+        self.was_live = playhead.live;
+        if self.shown != Some(playhead.at) {
+            self.view.set_cursor(Some(playhead.at));
+            self.shown = Some(playhead.at);
+        }
+        if playhead.live
+            && let Err(e) = self.view.follow_to(playhead.end)
+        {
+            self.error = Some(e.to_string());
+        }
+    }
+}
