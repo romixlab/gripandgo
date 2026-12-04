@@ -1,0 +1,274 @@
+//! The app's state: the maze, robot and solver chosen, the session running and how it plays.
+
+use crate::panels::configure_dark_theme;
+use crate::picker::FilePickerModal;
+use crate::presets::{discover_algos, discover_mazes, discover_robots};
+use crate::session::{error_chain, start_session};
+use eframe::egui::{self, Key, Vec2};
+use mm_core::cad::{CadModel, CadUnits};
+use mm_core::find_simulation_root;
+use mm_core::maze::Maze;
+use mm_core::physics::RobotProfile;
+use mm_core::sim::{FrameSnapshot, SimSettings, SimulationSession, TrailColorMode};
+use mm_core::solver::SolverError;
+use std::path::PathBuf;
+
+#[derive(Clone)]
+pub(crate) struct NamedEntry {
+    pub(crate) label: String,
+    pub(crate) path: Option<PathBuf>,
+}
+
+pub(crate) struct MicromouseGuiApp {
+    pub(crate) root_dir: PathBuf,
+    pub(crate) sdk_dir: PathBuf,
+
+    pub(crate) maze_presets: Vec<NamedEntry>,
+    pub(crate) selected_maze_idx: usize,
+    pub(crate) maze: Maze,
+    pub(crate) edit_walls_mode: bool,
+    pub(crate) random_seed_counter: u64,
+
+    pub(crate) robot_presets: Vec<NamedEntry>,
+    pub(crate) selected_robot_idx: usize,
+    pub(crate) robot: RobotProfile,
+    pub(crate) cad: CadModel,
+    pub(crate) kinetic_grip_ratio: f32,
+
+    pub(crate) algo_presets: Vec<NamedEntry>,
+    pub(crate) selected_algo_idx: usize,
+
+    pub(crate) sensor_hz: f32,
+    pub(crate) session: SimulationSession,
+
+    // Playback & timeline scrubbing state
+    pub(crate) playing: bool,
+    pub(crate) playback_speed: f32,
+    pub(crate) scrub_frame: Option<usize>,
+
+    // View options
+    pub(crate) trail_mode: TrailColorMode,
+    pub(crate) show_sensors: bool,
+    pub(crate) zoom: f32,
+    pub(crate) pan_px: Vec2,
+
+    // Status / error toast
+    pub(crate) banner_message: Option<(String, bool)>,
+    pub(crate) picker: Option<FilePickerModal>,
+    pub(crate) auto_screenshot: Option<(f32, PathBuf, bool)>,
+}
+
+impl MicromouseGuiApp {
+    pub(crate) fn new(cc: &eframe::CreationContext<'_>, args: &[String]) -> Self {
+        configure_dark_theme(&cc.egui_ctx);
+        Self::new_with_args(args)
+    }
+
+    fn new_with_args(args: &[String]) -> Self {
+        Self::new_in(find_simulation_root(), args)
+    }
+
+    /// The app with the mazes, robots and solvers found under `root_dir`.
+    pub(crate) fn new_in(root_dir: PathBuf, args: &[String]) -> Self {
+        let sdk_dir = root_dir.join("sdk");
+
+        let maze_presets = discover_mazes(&root_dir);
+        let robot_presets = discover_robots(&root_dir);
+        let algo_presets = discover_algos(&root_dir);
+
+        let mut selected_maze_idx = 0usize;
+        let mut maze = maze_presets
+            .first()
+            .and_then(|e| e.path.as_ref())
+            .and_then(|p| Maze::load_from_path(p).ok())
+            .unwrap_or_else(|| Maze::generate_solvable(16, 16, 2019));
+
+        let mut selected_robot_idx = 0usize;
+        let (mut robot, mut cad) = robot_presets
+            .first()
+            .and_then(|e| e.path.as_ref())
+            .and_then(|p| RobotProfile::load_toml(p).ok())
+            .unwrap_or_else(|| (RobotProfile::default(), CadModel::default_classic_chassis()));
+
+        let mut selected_algo_idx = 0usize;
+        let mut playing = true;
+        let mut auto_screenshot: Option<(f32, PathBuf, bool)> = None;
+
+        // Parse simple optional startup CLI flags
+        let mut rest = args.iter().skip(1);
+        while let Some(arg) = rest.next() {
+            match arg.as_str() {
+                "--paused" => playing = false,
+                "--screenshot-after-sec" => {
+                    if let (Some(sec), Some(path)) = (rest.next(), rest.next())
+                        && let Ok(sec) = sec.parse::<f32>()
+                    {
+                        auto_screenshot = Some((sec, PathBuf::from(path), false));
+                    }
+                }
+                "--maze" => {
+                    let Some(path) = rest.next() else { continue };
+                    let p = PathBuf::from(path);
+                    if let Ok(m) = Maze::load_from_path(&p) {
+                        maze = m;
+                        selected_maze_idx = usize::MAX;
+                    }
+                }
+                "--cad" => {
+                    let Some(path) = rest.next() else { continue };
+                    let p = PathBuf::from(path);
+                    if let Ok(c) = CadModel::load_from_path(&p, CadUnits::Auto) {
+                        cad = c;
+                        robot.cad_file = Some(p.to_string_lossy().into_owned());
+                        selected_robot_idx = usize::MAX;
+                    }
+                }
+                "--algo" => {
+                    let Some(path) = rest.next() else { continue };
+                    let p = PathBuf::from(path);
+                    selected_algo_idx = algo_presets.len();
+                    let label = p
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Custom Solver")
+                        .to_owned();
+                    let mut presets_tmp = algo_presets.clone();
+                    presets_tmp.push(NamedEntry {
+                        label,
+                        path: Some(p),
+                    });
+                }
+                _ => {}
+            }
+        }
+
+        let kinetic_grip_ratio =
+            (robot.mu_kinetic.get() / robot.mu_static.get().max(0.1)).clamp(0.50, 0.90);
+        let sensor_hz = 50.0f32;
+
+        let settings = SimSettings {
+            physics_hz: 1000.0,
+            sensor_hz,
+            max_time_s: 140.0,
+            trail_record_hz: 60.0,
+        };
+
+        let (session, init_err) = start_session(
+            &algo_presets,
+            selected_algo_idx.min(algo_presets.len() - 1),
+            &sdk_dir,
+            (&maze, &robot, &cad),
+            &settings,
+        );
+
+        Self {
+            root_dir,
+            sdk_dir,
+            maze_presets,
+            selected_maze_idx: selected_maze_idx.min(100),
+            maze,
+            edit_walls_mode: false,
+            random_seed_counter: 100,
+            robot_presets,
+            selected_robot_idx: selected_robot_idx.min(100),
+            robot,
+            cad,
+            kinetic_grip_ratio,
+            algo_presets,
+            selected_algo_idx: selected_algo_idx.min(100),
+            sensor_hz,
+            session,
+            playing,
+            playback_speed: 1.0,
+            scrub_frame: None,
+            trail_mode: TrailColorMode::RunProgress,
+            show_sensors: true,
+            zoom: 1.0,
+            pan_px: Vec2::ZERO,
+            banner_message: init_err.map(|e| (e, true)),
+            picker: None,
+            auto_screenshot,
+        }
+    }
+
+    pub(crate) fn rebuild_simulation(&mut self, auto_play: bool) {
+        let idx = self
+            .selected_algo_idx
+            .min(self.algo_presets.len().saturating_sub(1));
+        let settings = SimSettings {
+            physics_hz: 1000.0,
+            sensor_hz: self.sensor_hz,
+            max_time_s: 140.0,
+            trail_record_hz: 60.0,
+        };
+        let (session, err) = start_session(
+            &self.algo_presets,
+            idx,
+            &self.sdk_dir,
+            (&self.maze, &self.robot, &self.cad),
+            &settings,
+        );
+        self.session = session;
+        if let Some(e) = err {
+            self.banner_message = Some((e, true));
+        }
+        self.scrub_frame = None;
+        self.playing = auto_play;
+    }
+
+    /// Runs the session on; a solver that fails stops playback and shows why.
+    pub(crate) fn advance(
+        &mut self,
+        step: impl FnOnce(&mut SimulationSession) -> Result<(), SolverError>,
+    ) {
+        if let Err(e) = step(&mut self.session) {
+            self.playing = false;
+            self.banner_message = Some((format!("Solver stopped: {}", error_chain(&e)), true));
+        }
+    }
+
+    pub(crate) fn active_frame_index(&self) -> usize {
+        if let Some(idx) = self.scrub_frame {
+            idx.min(self.session.frames.len().saturating_sub(1))
+        } else {
+            self.session.frames.len().saturating_sub(1)
+        }
+    }
+
+    pub(crate) fn active_frame(&self) -> Option<&FrameSnapshot> {
+        self.session.frames.get(self.active_frame_index())
+    }
+
+    pub(crate) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.picker.is_some() {
+            if ctx.input(|i| i.key_pressed(Key::Escape)) {
+                self.picker = None;
+            }
+            return;
+        }
+        ctx.input(|i| {
+            if i.key_pressed(Key::Space) {
+                if self.session.is_finished() && self.scrub_frame.is_none() {
+                    self.rebuild_simulation(true);
+                } else {
+                    self.playing = !self.playing;
+                }
+            }
+            if i.key_pressed(Key::R) {
+                self.rebuild_simulation(false);
+            }
+            if i.key_pressed(Key::Minus) {
+                self.playback_speed = (self.playback_speed * 0.5).max(0.125);
+            }
+            if i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals) {
+                self.playback_speed = (self.playback_speed * 2.0).min(16.0);
+            }
+        });
+    }
+}
+
+impl eframe::App for MicromouseGuiApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.render_ui(ui);
+    }
+}
