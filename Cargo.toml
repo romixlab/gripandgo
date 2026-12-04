@@ -72,7 +72,9 @@ eventfull_view = { git = "https://github.com/vhrdtech/eventfull", default-featur
 eventfull_gpu = { git = "https://github.com/vhrdtech/eventfull", default-features = false }
 # egui_kittest harnesses on a CPU rasteriser, for tests that render the app with its timeline
 eventfull_headless = { git = "https://github.com/vhrdtech/eventfull", default-features = false }
-egui_kittest = { version = "0.36", default-features = false, features = ["wgpu"] }
+egui_kittest = { version = "0.36", default-features = false, features = [
+  "wgpu",
+] }
 # ww_tape's track definitions, as eventfull_store takes them
 ww_tape = { git = "https://github.com/vhrdtech/ww_tape", default-features = false }
 
