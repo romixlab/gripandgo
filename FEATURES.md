@@ -210,6 +210,11 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `the_app_renders_with_its_timeline_drawn_through_wgpu`; `--screenshot-after-sec` runs of the demo and the C
     template.
 
+- ✅ **GUI-8 telemetry-negative-zero**
+  - The telemetry panel's cornering readout writes a value that rounds to zero without a sign: "slip 0°", not "slip -0°".
+  - Where: `crates/mm-gui/src/panels.rs` (`cornering`, `rounded`).
+  - Tested: `a_reading_that_rounds_to_zero_shows_no_sign`.
+
 ## CLI (`CLI`)
 
 - ✅ **CLI-1 mmsim**

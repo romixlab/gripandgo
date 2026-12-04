@@ -463,10 +463,7 @@ impl MicromouseGuiApp {
                 metric_row(
                     ui,
                     "Cornering",
-                    &format!(
-                        "{:.2} G (slip {:.0}°)",
-                        robot.lateral_g, robot.slip_angle_deg
-                    ),
+                    &cornering(robot.lateral_g, robot.slip_angle_deg),
                 );
                 metric_row(ui, "Wall Hits", &format!("{}", robot.wall_hits));
             });
@@ -690,6 +687,24 @@ fn solver_label(style: &egui::Style, entry: &SolverEntry) -> WidgetText {
     job.into()
 }
 
+/// The cornering readout: lateral acceleration in g and the slip angle in degrees.
+fn cornering(lateral_g: f32, slip_deg: f32) -> String {
+    format!(
+        "{} G (slip {}°)",
+        rounded(lateral_g, 2),
+        rounded(slip_deg, 0)
+    )
+}
+
+/// `value` to `decimals` places, with no sign on a value that rounds to zero: "0", not "-0".
+fn rounded(value: f32, decimals: usize) -> String {
+    let text = format!("{value:.decimals$}");
+    match text.strip_prefix('-') {
+        Some(digits) if digits.bytes().all(|b| matches!(b, b'0' | b'.')) => digits.to_owned(),
+        _ => text,
+    }
+}
+
 /// Seconds from the run's start of tick `t`.
 fn seconds(t: Tick) -> f64 {
     t.0 as f64 / 1e9
@@ -789,4 +804,16 @@ fn note_frame(fill: Color32, stroke: Color32) -> egui::Frame {
         .corner_radius(CornerRadius::same(THEME.sizes.corner_px as u8))
         .inner_margin(egui::Margin::same(8))
         .stroke(Stroke::new(THEME.sizes.hairline_px, stroke))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cornering;
+
+    #[test]
+    fn a_reading_that_rounds_to_zero_shows_no_sign() {
+        assert_eq!(cornering(-0.001, -0.3), "0.00 G (slip 0°)");
+        assert_eq!(cornering(-0.25, -4.6), "-0.25 G (slip -5°)");
+        assert_eq!(cornering(0.5, 12.0), "0.50 G (slip 12°)");
+    }
 }
