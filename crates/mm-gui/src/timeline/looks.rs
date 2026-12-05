@@ -1,7 +1,7 @@
 //! How the timeline shows the tape's tracks: each series with its channels' names and unit, the heading wrapping at
 //! ±π; the solver's phase, the cells entered, the drive mode and the end of the run by name instead of their bytes;
 //! the CAD model by its fields, each with its unit. The maze, the robot and the summary show by the fields eventfull
-//! reads from the run's bundle, each quantity with the unit its exact_units definition there gives.
+//! reads from the run's bundle, each quantity with the unit its `exact_units` definition there gives.
 
 use eventfull_view::Texts;
 use eventfull_view::decode::{Decoder, Decoders, ItemType, Tooltip, float};

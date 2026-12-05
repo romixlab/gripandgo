@@ -503,7 +503,7 @@ impl RecordedRun {
 
 /// `bytes`, an item of the track labelled `label`, as a `T`.
 /// Refuses the typed track `def` of the solver contract or the run records when its crate's wire line is not the one
-/// this build reads, as ww_tape's [`StoredType::check_read`] rules: any revision of the line reads.
+/// this build reads, as `ww_tape`'s [`StoredType::check_read`] rules: any revision of the line reads.
 fn check_wire_line(def: &TrackDefOwned) -> Result<(), ReadError> {
     let ItemsOwned::ShrinkWrap(ty) = &def.items else {
         return Ok(());
