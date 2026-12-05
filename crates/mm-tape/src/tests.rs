@@ -369,6 +369,7 @@ fn a_run_the_solver_ended_is_kept_aborted_with_what_it_holds() {
     .unwrap();
     let mut recorder = project.begin(&sim).unwrap();
     let failed = sim.run_observed(false, &mut recorder).unwrap_err();
+    let past_end = Tick(recorder.newest_tick().0 + 1);
     let id = recorder.abort(&failed.to_string()).unwrap();
     let state = project.store().project().state();
     assert!(
@@ -382,7 +383,17 @@ fn a_run_the_solver_ended_is_kept_aborted_with_what_it_holds() {
         2 * 201,
         "the start and 200 steps"
     );
-    drop(run);
+    let timeline = project.store().timeline().unwrap();
+    let whole = TickSpan::new(Tick(0), Tick(10_000_000_000)).unwrap();
+    assert_eq!(
+        owners(&timeline, position, whole),
+        [
+            (TickSpan::new(Tick(0), past_end).unwrap(), Some(id)),
+            (TickSpan::new(past_end, whole.end()).unwrap(), None)
+        ],
+        "shown to its last step alone"
+    );
+    drop((run, timeline));
     project.close().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -438,13 +449,13 @@ fn list_a_recording() {
     }
 }
 
-/// The stretches of `span` on `track` and the run that owns each.
-fn owners(timeline: &Timeline, track: TrackId, span: TickSpan) -> Vec<(TickSpan, RunId)> {
+/// The stretches of `span` on `track` and the run that owns each; None for a stretch no run owns.
+fn owners(timeline: &Timeline, track: TrackId, span: TickSpan) -> Vec<(TickSpan, Option<RunId>)> {
     timeline
         .coverage(track, span)
         .unwrap()
         .into_iter()
-        .map(|c| (c.span, c.owner.expect("a run reaches every tick").run))
+        .map(|c| (c.span, c.owner.map(|o| o.run)))
         .collect()
 }
 
@@ -479,12 +490,18 @@ fn the_runs_of_a_project_lie_one_after_another_with_the_gap_between() {
 
     let timeline = project.store().timeline().unwrap();
     let whole = TickSpan::new(Tick(0), Tick(start.0 + 10_000_000_000)).unwrap();
-    let owners = owners(&timeline, position, whole);
-    let &[(early, older), (late, newer)] = owners.as_slice() else {
-        panic!("each run owns its own stretch, not {owners:?}");
-    };
-    assert_eq!((older, early.start(), early.end()), (first, Tick(0), start));
-    assert_eq!(late.start(), start, "the second run from its start on");
+    let span = |a: Tick, b: Tick| TickSpan::new(a, b).unwrap();
+    let past_first = Tick(first_end.0 + 1);
+    let newer = recorder.id();
+    assert_eq!(
+        owners(&timeline, position, whole),
+        [
+            (span(Tick(0), past_first), Some(first)),
+            (span(past_first, start), None),
+            (span(start, whole.end()), Some(newer))
+        ],
+        "the first run to its last step, the gap shows no run, the second from its start on"
+    );
 
     let merge = timeline.track(position).unwrap().series_merge().unwrap();
     let last = merge.stretches.last().and_then(|s| s.last_tick());
@@ -493,6 +510,19 @@ fn the_runs_of_a_project_lie_one_after_another_with_the_gap_between() {
 
     let id = recorder.finish(&second).unwrap();
     assert_eq!(newer, id);
+    let timeline = project.store().timeline().unwrap();
+    let past_end = Tick(end + 1);
+    assert_eq!(
+        owners(&timeline, position, whole).get(2..),
+        Some(
+            [
+                (span(start, past_end), Some(id)),
+                (span(past_end, whole.end()), None)
+            ]
+            .as_slice()
+        ),
+        "once ended, the second run to its last step alone"
+    );
     let read = project.read(id).unwrap();
     assert_eq!(read.clock().start(), start, "the run reads its start");
     let steps: Vec<u64> = read.robots(0..1).unwrap().iter().map(|r| r.step).collect();

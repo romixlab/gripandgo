@@ -40,17 +40,16 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Track identities depend on names alone, so the runs of a sweep line up.
   - The runs of a project lie one after another on its time axis: run k starts where run k-1 ended plus the
     project's run gap (`TapeProject::with_run_gap`, 1 s unless set; `mmsim sweep --run-gap-s`). Each track is one
-    lane across the runs; each run owns its stretch, from its start to the next run's. One run is recorded at a
-    time: a second `begin` while one is open is refused. A reader takes a run's start from its setup item, so its
+    lane across the runs; each run owns its own span alone: from its start to its last step once it ends, from its
+    start on while it is written. One run is recorded at a time: a second `begin` while one is open is refused. A reader takes a run's start from its setup item, so its
     `StepClock` gives ticks on the project's axis and seconds from the run's start. A reader in the recording
     process sees the run as it is written, up to `RunRecorder::flush`. Each flush moves the run's live edge
     (`RecordedRun::covered`, eventfull's `Store::covered`) to the newest step flushed.
-  - Between two runs no series or icon lane draws: a line ends at its run's last sample, and a bit row one period
-    after it.
+  - Between two runs no lane draws: a line ends at its run's last sample, a bit row one period after it, and a state
+    band (phase, status, drive mode, the setup) at its run's last step. A run is put from its start on as it begins;
+    as it ends, it is put over its own span and the first put is withdrawn.
   - Open: a ruler of time since each run's start; eventfull's ruler measures from the project's tick 0 or a
     pinned tick only.
-  - Open: a state lane (phase, status, drive mode, the setup) draws a run's last state on through the gap to the
-    next run's first. eventfull ends a band at the next state, not at the end of its run.
   - Tracks: the physics state as f32 series with their exact_units unit, the sensor frame and the command as the
     contract's integers. Each series names its SI base unit (m/s, rad) and its type's scale of a stored number
     (1e-6 for µm/s). A viewer then writes values with SI prefixes. Phase, status and drive mode are state tracks,
@@ -90,10 +89,10 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `the_series_tracks_listed_are_those_a_run_holds` (each series' scale and base unit),
     `a_run_of_another_wire_line_is_refused_by_track`,
     `every_revision_of_the_line_reads_and_the_writer_refuses_a_design_line`,
-    `stored_types_change_only_with_the_wire_bump_they_need`.
+    `stored_types_change_only_with_the_wire_bump_they_need`,
     `the_runs_of_a_project_lie_one_after_another_with_the_gap_between`,
     `a_recorded_sweep_lays_its_runs_one_after_another` (mm-cli),
-    `no_series_lane_draws_in_the_gap_between_two_runs` (mm-gui),
+    `no_lane_draws_in_the_gap_between_two_runs` (mm-gui),
     `a_file_the_store_will_not_open_is_not_called_a_refused_write`,
     `a_live_project_takes_one_setup_again_as_a_run_of_its_own`.
     Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,

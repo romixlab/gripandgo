@@ -7,10 +7,11 @@
 //!
 //! The runs of a project lie one after another on its time axis: the first starts at tick 0, and each later run starts
 //! where the run before it ended, plus the project's run gap ([`TapeProject::with_run_gap`]). Each run is shown on the
-//! project's timeline from its start on, so every track stays one lane across the runs. A reader in the recording
-//! process, such as an eventfull timeline over [`TapeProject::store`], sees the run as it is written, up to the last
-//! [`RunRecorder::flush`]. Each flush moves the run's live edge, [`Store::covered`] on the `sim` clock, to the newest
-//! physics step flushed: every track is written up to there.
+//! project's timeline over its own span alone, so every track stays one lane across the runs and the gap between two
+//! runs shows nothing, state tracks included. A reader in the recording process, such as an eventfull timeline over
+//! [`TapeProject::store`], sees the run as it is written, up to the last [`RunRecorder::flush`]. Each flush moves the
+//! run's live edge, [`Store::covered`] on the `sim` clock, to the newest physics step flushed: every track is written
+//! up to there. Once the run ends, it is shown from its start to its last step.
 //!
 //! The tracks run on one clock, `sim`: nanoseconds from the start of the project's first run, which count the
 //! session's physics steps exactly. A run's [`StepClock`] gives the tick of each of its steps. The tracks' identities
@@ -45,7 +46,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
-use eventfull_core::{ProducerOwned, RunRecordOwned, TrackHints, TrackId, TypedItemOwned};
+use eventfull_core::{FactRef, ProducerOwned, RunRecordOwned, TrackHints, TrackId, TypedItemOwned};
 use eventfull_store::describe::track_def_id;
 use eventfull_store::{
     Aborted, CloseAs, EventsWriter, Follow, MemoryBound, RunOptions, SeriesChain, SeriesWriter,
@@ -446,7 +447,13 @@ struct Last {
 ///
 /// A write that fails stops the recording; [`finish`](Self::finish) says why.
 pub struct RunRecorder {
+    /// The store the run is shown in.
+    store: Arc<Store>,
     writer: StoreWriter,
+    /// The run's tracks.
+    ids: Vec<TrackId>,
+    /// The put that shows the run from its start on while it is written.
+    from_start: FactRef,
     /// The `sim` clock, which the live edge is said on.
     sim: Clock,
     /// The ticks of the physics steps.
@@ -470,7 +477,7 @@ impl RunRecorder {
     /// Begin the run of `session` in `store` with `options`, the typed tracks stating the wire versions `wires`, at
     /// tick `start`, its place on the project's axis `place`.
     fn begin(
-        store: &Store,
+        store: &Arc<Store>,
         session: &SimulationSession,
         (options, wires): (RunOptions, Wires),
         (start, mut place): (Tick, Placed),
@@ -504,9 +511,12 @@ impl RunRecorder {
         let command = SeriesSet::add(&mut run, tracks::COMMAND, tick_period)?;
         let events = Events::add(&mut run)?;
         let ids = run.ids;
-        show_from_start(store, writer.id(), &ids, start)?;
+        let from_start = show(store, (writer.id(), &ids), start, Tick(i64::MAX))?;
         let mut recorder = Self {
+            store: Arc::clone(store),
             writer,
+            ids,
+            from_start,
             sim,
             steps,
             sensor_every,
@@ -650,7 +660,7 @@ impl RunRecorder {
     pub fn abort(mut self, why: &str) -> Result<RunId, TapeError> {
         let flushed = match self.failed.take() {
             Some(e) => Err(e),
-            None => self.flush_series(),
+            None => self.flush_series().and_then(|()| self.show_own_span()),
         };
         let id = self.close(CloseAs::Aborted { why })?;
         flushed.map(|()| id)
@@ -735,7 +745,19 @@ impl RunRecorder {
             .push(at, at, 0, &why.to_ww_bytes_owned()?)?;
         let summary = SummaryOwned::of(&session.summary())?.to_ww_bytes_owned()?;
         self.events.summary.push(at, at, 0, &summary)?;
-        self.flush_series()
+        self.flush_series()?;
+        self.show_own_span()
+    }
+
+    /// Show the run over its own span alone, from its start to its last step, and take back the put from its start
+    /// on: its last state ends there instead of reaching into the gap to the next run.
+    fn show_own_span(&self) -> Result<(), TapeError> {
+        let last = self.newest_tick();
+        let end = last.0.checked_add(1).ok_or(TapeError::Axis(last))?;
+        let run = (self.id(), self.ids.as_slice());
+        show(&self.store, run, self.steps.start(), Tick(end))?;
+        self.store.withdraw(self.from_start, &self.ids)?;
+        Ok(())
     }
 
     /// Run `write` unless a write failed before; keep its failure.
@@ -770,21 +792,18 @@ fn rates(session: &SimulationSession) -> Result<(StepClock, u64), TapeError> {
     Ok((clock, u64::from(session.settings.sensor_every_steps())))
 }
 
-/// Show run `run` over its tracks `ids` from its start at tick `start` on. The runs before it end before `start`; past
-/// its own end it shows its gap to the next run, not a run under it.
-fn show_from_start(
+/// Show run `run` over its tracks from tick `start` to `end`, `end` excluded, on top of the runs before it: the put.
+fn show(
     store: &Store,
-    run: RunId,
-    ids: &[TrackId],
+    (run, ids): (RunId, &[TrackId]),
     start: Tick,
-) -> Result<(), TapeError> {
-    let from_start = TickSpan::new(start, Tick(i64::MAX)).ok_or(TapeError::Axis(start))?;
+    end: Tick,
+) -> Result<FactRef, TapeError> {
     let range = ClockSpan {
         clock: sim_clock_key(),
-        span: from_start,
+        span: TickSpan::new(start, end).ok_or(TapeError::Axis(start))?,
     };
-    store.put(run, ids, Some(range), Aborted::Refuse)?;
-    Ok(())
+    Ok(store.put(run, ids, Some(range), Aborted::Refuse)?)
 }
 
 /// Open a span at `at` when `on` turns true; push it, with `flags`, when `on` turns false.

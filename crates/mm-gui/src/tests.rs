@@ -648,10 +648,23 @@ fn series_in_gap(lane: &eventfull_view::series::SeriesLane, gap: Gap) -> Vec<Str
     found
 }
 
-/// Between two runs no series or icon lane draws anything: no sample, envelope or icon, no line across the gap from
-/// the first run's last sample to the second run's first, and bits only for the last sample's period (SIM-5).
+/// The state bands state lane `lane` draws inside `gap`.
+fn states_in_gap(lane: &eventfull_view::events::EventLane, gap: Gap) -> Vec<String> {
+    lane.marks
+        .iter()
+        .filter(|m| matches!(m.glyph, eventfull_view::events::Glyph::State { .. }))
+        .filter(|m| {
+            m.along0 < gap.along.1 - ALONG_SLACK_PX && m.along1 > gap.along.0 + ALONG_SLACK_PX
+        })
+        .map(|m| format!("a state band from {:?} to {:?}", m.start, m.end))
+        .collect()
+}
+
+/// Between two runs no series, icon or state lane draws anything: no sample, envelope, icon or state band, no line
+/// across the gap from the first run's last sample to the second run's first, and bits only for the last sample's
+/// period (SIM-5).
 #[test]
-fn no_series_lane_draws_in_the_gap_between_two_runs() {
+fn no_lane_draws_in_the_gap_between_two_runs() {
     let (mut app, _, second) = two_runs_app();
     let period = std::time::Duration::from_secs_f32(app.session.settings.sensor_period_s());
     app.cursor_put(ms(800));
@@ -674,7 +687,7 @@ fn no_series_lane_draws_in_the_gap_between_two_runs() {
         gap.along.1 - gap.held_to() > 4.0 * ALONG_SLACK_PX,
         "the gap drawn wide enough to see into: {gap:?}"
     );
-    let (mut series, mut drawn) = (0, Vec::new());
+    let (mut series, mut states, mut drawn) = (0, 0, Vec::new());
     for facts in timeline.tracks().facts() {
         let found = match timeline.body(facts.id) {
             Some(Body::Series(lane)) => {
@@ -687,6 +700,14 @@ fn no_series_lane_draws_in_the_gap_between_two_runs() {
                 .filter(|i| gap.holds_tick(i.tick.0))
                 .map(|i| format!("an icon at {:?}", i.tick))
                 .collect(),
+            Some(Body::Events(lane)) => {
+                let bands = lane
+                    .marks
+                    .iter()
+                    .any(|m| matches!(m.glyph, eventfull_view::events::Glyph::State { .. }));
+                states += usize::from(bands);
+                states_in_gap(lane, gap)
+            }
             _ => continue,
         };
         if !found.is_empty() {
@@ -694,6 +715,7 @@ fn no_series_lane_draws_in_the_gap_between_two_runs() {
         }
     }
     assert!(series > 0, "series lanes laid out");
+    assert!(states > 0, "state lanes laid out");
     assert!(drawn.is_empty(), "drawn in {gap:?}:\n{}", drawn.join("\n"));
 }
 
