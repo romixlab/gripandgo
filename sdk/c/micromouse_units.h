@@ -22,7 +22,7 @@ static const sw_requantizer MM_F32_TO_MICRO = {
     {.ratio = true, .num_hi = UINT64_C(0x0), .num_lo = UINT64_C(0xf4240), .den_hi = UINT64_C(0x0), .den_lo = UINT64_C(0x1), .m = UINT64_C(0x0), .shift = 0},
     {SW_NUM_INT, 32}, SW_ROUND_NEAREST_EVEN, SW_OVERFLOW_CHECKED};
 
-/** Thousandths (mm/s2, mg, a friction coefficient's milli) to the base unit. */
+/** Thousandths (mm/s2, mg, mN, a friction coefficient's milli) to the base unit. */
 static const sw_requantizer MM_MILLI_TO_F32 = {
     {.ratio = true, .num_hi = UINT64_C(0x0), .num_lo = UINT64_C(0x1), .den_hi = UINT64_C(0x0), .den_lo = UINT64_C(0x3e8), .m = UINT64_C(0x0), .shift = 0},
     {SW_NUM_F32, 32}, SW_ROUND_NEAREST_EVEN, SW_OVERFLOW_CHECKED};
@@ -30,6 +30,16 @@ static const sw_requantizer MM_MILLI_TO_F32 = {
 /** The base unit to thousandths, as an int32_t. */
 static const sw_requantizer MM_F32_TO_MILLI = {
     {.ratio = true, .num_hi = UINT64_C(0x0), .num_lo = UINT64_C(0x3e8), .den_hi = UINT64_C(0x0), .den_lo = UINT64_C(0x1), .m = UINT64_C(0x0), .shift = 0},
+    {SW_NUM_INT, 32}, SW_ROUND_NEAREST_EVEN, SW_OVERFLOW_CHECKED};
+
+/** Billionths (g mm2, 10^-9 kg m2) to the base unit (kg m2). */
+static const sw_requantizer MM_NANO_TO_F32 = {
+    {.ratio = true, .num_hi = UINT64_C(0x0), .num_lo = UINT64_C(0x1), .den_hi = UINT64_C(0x0), .den_lo = UINT64_C(0x3b9aca00), .m = UINT64_C(0x0), .shift = 0},
+    {SW_NUM_F32, 32}, SW_ROUND_NEAREST_EVEN, SW_OVERFLOW_CHECKED};
+
+/** The base unit to billionths, as an int32_t. */
+static const sw_requantizer MM_F32_TO_NANO = {
+    {.ratio = true, .num_hi = UINT64_C(0x0), .num_lo = UINT64_C(0x3b9aca00), .den_hi = UINT64_C(0x0), .den_lo = UINT64_C(0x1), .m = UINT64_C(0x0), .shift = 0},
     {SW_NUM_INT, 32}, SW_ROUND_NEAREST_EVEN, SW_OVERFLOW_CHECKED};
 
 /** Microradians to degrees. */
@@ -76,6 +86,12 @@ static inline float mm_from_milli(int64_t x) { return mm_int_to_f32(&MM_MILLI_TO
 
 /** The base unit to thousandths. */
 static inline bool mm_to_milli(float x, int32_t* out) { return mm_f32_to_int(&MM_F32_TO_MILLI, x, out); }
+
+/** Billionths to the base unit: `mm_from_nano(config->robot.yaw_inertia_g_mm2)` is kg m2. */
+static inline float mm_from_nano(int64_t x) { return mm_int_to_f32(&MM_NANO_TO_F32, x); }
+
+/** The base unit to billionths. */
+static inline bool mm_to_nano(float x, int32_t* out) { return mm_f32_to_int(&MM_F32_TO_NANO, x, out); }
 
 /** Microradians to degrees. */
 static inline float mm_urad_to_deg(int64_t x) { return mm_int_to_f32(&MM_URAD_TO_DEG_F32, x); }

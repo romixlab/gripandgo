@@ -4,8 +4,8 @@
 use crate::cad::{CadModel, CadUnits};
 use crate::maze::{Maze, ObstacleRect, saturating_i32};
 use crate::quantity::{
-    Acceleration, Angle, Degrees, Distance, Force, Length, Mass, MaybeNan, PathLength, Position,
-    Ratio, Speed, Time, Width, YawRate, of_number,
+    Acceleration, Angle, Degrees, Distance, Force, Length, Mass, MaybeNan, MomentOfInertia,
+    PathLength, Position, Ratio, Speed, Time, Width, YawRate, of_number,
 };
 use exact_units::Fixed;
 use serde::{Deserialize, Serialize};
@@ -106,13 +106,28 @@ impl RobotProfile {
     /// vertical load sensitivity: heavier vertical load per contact area slightly lowers
     /// peak friction coefficient unless compensated by tire width or suction.
     pub fn effective_grip(&self) -> (Ratio, Ratio) {
-        let m = self.mass.get().max(0.015);
+        let m = self.body_mass_kg();
         let load_factor = (0.090 / m).powf(0.10).clamp(0.78, 1.18);
         let ms = (self.mu_static.get() * load_factor).max(0.05);
         let mk = (self.mu_kinetic.get() * load_factor)
             .min(ms * 0.95)
             .max(0.03);
         (of_number(ms), of_number(mk))
+    }
+
+    /// The most force the motors give together, as the physics drives them: at least 0.25 N.
+    pub fn motor_force(&self) -> Force {
+        of_number(self.motor_force_max.get().max(0.25))
+    }
+
+    /// The body's mass as the physics moves it: at least 15 g.
+    fn body_mass_kg(&self) -> f32 {
+        self.mass.get().max(0.015)
+    }
+
+    /// The body's moment of inertia about its vertical axis, on the chassis `cad`.
+    pub fn yaw_inertia(&self, cad: &CadModel) -> MomentOfInertia {
+        of_number(cad.yaw_inertia_kgm2(self.body_mass_kg()))
     }
 
     /// Between the wheels' contact patches, across the chassis.
@@ -287,8 +302,8 @@ pub fn step_vehicle_physics(
 ) {
     let dt = dt.get();
     let mut body = Body::of(state);
-    let mass = profile.mass.get().max(0.015);
-    let izz = cad.yaw_inertia_kgm2(mass);
+    let mass = profile.body_mass_kg();
+    let izz = profile.yaw_inertia(cad).get();
     let wheel_track = profile.wheel_track(cad);
     let track = wheel_track.get();
     let speed_max = of_number(profile.wheel_speed_max.get().max(0.3));
@@ -332,7 +347,7 @@ pub fn step_vehicle_physics(
     let fx_dem = mass * (desired_dvx_dt - body.vy * body.omega)
         + if body.vx.abs() > 0.01 { f_roll } else { 0.0 };
     // Each wheel's motor gives half the motor force; pushing the wheels apart by `d` each makes a couple `d * track`.
-    let wheel_force_max = 0.5 * profile.motor_force_max.get().max(0.25);
+    let wheel_force_max = 0.5 * profile.motor_force().get();
     let (wheel_common, wheel_turn) = share_wheels(
         0.5 * fx_dem,
         izz * alpha_dem / track,

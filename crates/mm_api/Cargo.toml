@@ -11,7 +11,7 @@ description = "The micromouse's wire_weaver API: what a solver serves and the si
 
 # Wire version of the API: link setup decides on its line, `#[since]` names its revisions
 [package.metadata.wire_weaver]
-wire = "w1.0"
+wire = "w1.1"
 
 [features]
 # build against std instead of no_std

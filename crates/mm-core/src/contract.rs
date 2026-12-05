@@ -73,11 +73,11 @@ fn metres<Q>(value: f32) -> Length<Q, MaybeNan> {
 ///
 /// # Panics
 ///
-/// Never for the contract's types: each is an integer of at most 64 bits in steps of 1e-6 or more, within `f32`'s
+/// Never for the contract's types: each is an integer of at most 64 bits in steps of 1e-9 or more, within `f32`'s
 /// range.
 pub fn real<U: Unit, P: FixedScale, T: Storage>(x: Fixed<U, P, T>) -> Fixed<U, One, f32> {
     x.to_rounded::<One, f32>(ROUNDING)
-        .expect("every contract quantity is an integer of at most 64 bits in steps of at least 1e-6, within f32's range")
+        .expect("every contract quantity is an integer of at most 64 bits in steps of at least 1e-9, within f32's range")
 }
 
 /// An integer of the simulator as a contract integer.
@@ -147,6 +147,8 @@ pub fn config(
             mass: quantize("mass", robot.mass)?,
             mu_static: quantize("mu_static", robot.mu_static)?,
             mu_kinetic: quantize("mu_kinetic", robot.mu_kinetic)?,
+            motor_force_max: quantize("motor_force_max", robot.motor_force())?,
+            yaw_inertia: quantize("yaw_inertia", robot.yaw_inertia(cad))?,
         },
     })
 }
@@ -242,6 +244,31 @@ mod tests {
         let v: mm_api::Speed = quantize("v", quantity::Speed::<Unbounded>::bounded(-0.65)).unwrap();
         assert_eq!(v.get(), -650_000);
         assert!((real(v).get() + 0.65).abs() < 1e-7);
+    }
+
+    #[test]
+    fn the_config_carries_the_motor_force_and_yaw_inertia_the_physics_uses() {
+        let robot = RobotProfile::default();
+        let cad = CadModel::default_classic_chassis();
+        let maze = Maze::empty_enclosed(4, 4);
+        let c = config(&maze, &robot, &cad, &SimSettings::default()).unwrap();
+        assert_eq!(c.robot.motor_force_max.get(), 1_350, "1.35 N in mN");
+        let izz = robot.yaw_inertia(&cad).get();
+        let sent = real(c.robot.yaw_inertia).get();
+        assert!(
+            (sent - izz).abs() <= 0.5e-9,
+            "{sent} kg·m² sent, the physics turns {izz} kg·m²"
+        );
+        let weak = RobotProfile {
+            motor_force_max: crate::quantity::Force::bounded(0.1),
+            ..robot
+        };
+        let c = config(&maze, &weak, &cad, &SimSettings::default()).unwrap();
+        assert_eq!(
+            c.robot.motor_force_max.get(),
+            250,
+            "the 0.25 N the physics drives at least"
+        );
     }
 
     #[test]

@@ -10,7 +10,7 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
-use ww_si::prefix::{Micro, Milli};
+use ww_si::prefix::{Micro, Milli, Nano};
 use ww_si::units::{self, Meter, Of};
 use ww_si::{Fixed, Offset, Point, quantities};
 
@@ -19,7 +19,7 @@ pub use ww_si::quantities::{Distance, PathLength, Width};
 
 /// Wire version of this crate's types, as `[package.metadata.wire_weaver]` declares it. A recorded run names it, and a
 /// reader refuses a run of another line or of a newer revision.
-pub const VERSION: ww_api::ww_version::WireVersion = ww_api::ww_version::WireVersion::new(1, 0);
+pub const VERSION: ww_api::ww_version::WireVersion = ww_api::ww_version::WireVersion::new(1, 1);
 
 // SOURCE_BUNDLE and SOURCE_API_HASH: this crate's API bundle made from its source, every definition in-line, which a
 // recorded run carries so a reader decodes the contract's values without this crate
@@ -57,6 +57,10 @@ pub type Period = Fixed<units::Second, Micro, u32>;
 pub type Mass = Fixed<units::Gram, Milli, u32>;
 /// A friction coefficient: 0 to 65.535 in steps of 0.001.
 pub type Friction = Fixed<units::Ratio, Milli, u16>;
+/// A force: up to 4 294 kN in steps of 1 mN.
+pub type Force = Fixed<units::Newton, Milli, u32>;
+/// A moment of inertia: up to 4.29 kg·m² in steps of 10⁻⁹ kg·m², one gram square millimetre.
+pub type MomentOfInertia = Fixed<units::MomentOfInertia, Nano, u32>;
 
 ww_si::quantity! {
     /// A body's length along its direction of travel, nose to tail: not its width.
@@ -162,6 +166,15 @@ pub struct Robot {
     pub mu_static: Friction,
     /// The tyres' sliding friction coefficient.
     pub mu_kinetic: Friction,
+    /// The most force the motors give together, half at each wheel; 0 from a host that does not say.
+    #[since = "w1.1"]
+    #[default = Force::bounded(0)]
+    pub motor_force_max: Force,
+    /// The body's moment of inertia about its vertical axis through its centre of mass; 0 from a host that does not
+    /// say.
+    #[since = "w1.1"]
+    #[default = MomentOfInertia::bounded(0)]
+    pub yaw_inertia: MomentOfInertia,
 }
 
 /// What the robot's sensors read at one tick.

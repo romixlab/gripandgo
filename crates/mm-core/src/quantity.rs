@@ -36,6 +36,8 @@ pub type Time<B = Unbounded> = Fixed<units::Second, One, f32, B>;
 pub type Mass = Fixed<units::Gram, Kilo, f32>;
 /// A force, in newtons.
 pub type Force = Fixed<units::Newton, One, f32>;
+/// A moment of inertia, in kg·m².
+pub type MomentOfInertia = Fixed<units::MomentOfInertia, One, f32>;
 /// A ratio of two values of one kind: a friction coefficient, a share of the grip in use.
 pub type Ratio<B = Unbounded> = Fixed<units::Ratio, One, f32, B>;
 

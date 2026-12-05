@@ -41,7 +41,7 @@ pub type Rate = Fixed<u::Hertz, One, f32>;
 pub type Grams = Fixed<u::Gram, One, f32>;
 
 /// Wire version of this crate's types, as `[package.metadata.wire_weaver]` declares it.
-pub const VERSION: WireVersion = WireVersion::new(1, 0);
+pub const VERSION: WireVersion = WireVersion::new(1, 1);
 
 /// The wire versions of the types a recorded run holds: the solver contract's and this module's.
 ///

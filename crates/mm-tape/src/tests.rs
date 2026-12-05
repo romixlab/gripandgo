@@ -871,7 +871,7 @@ fn a_run_of_another_wire_line_or_a_newer_revision_is_refused_by_name() {
     );
     assert_eq!(
         refused.to_string(),
-        "the run holds mm-core types at wire w2.0, which this build, at w1.0, does not read"
+        "the run holds mm-core types at wire w2.0, which this build, at w1.1, does not read"
     );
     let newer = Format {
         contract: current.contract.next_revision(),

@@ -1,4 +1,4 @@
-//! The C contract of `sdk/c/micromouse_api.h`, ABI version 2: `#[repr(C)]` mirrors of its types, and their
+//! The C contract of `sdk/c/micromouse_api.h`, ABI version 3: `#[repr(C)]` mirrors of its types, and their
 //! conversions from and to the `wire_weaver` contract (`mm_api`). The integers are the same on both sides.
 
 use mm_api::{
@@ -7,7 +7,7 @@ use mm_api::{
 };
 
 /// `MM_ABI_VERSION`: what `mm_abi_version` must return.
-pub const MM_ABI_VERSION: u32 = 2;
+pub const MM_ABI_VERSION: u32 = 3;
 /// `MM_OK`: `mm_init` accepts the run.
 pub const MM_OK: i32 = 0;
 
@@ -30,6 +30,8 @@ pub struct MmRobot {
     pub mass_mg: u32,
     pub mu_static_milli: u16,
     pub mu_kinetic_milli: u16,
+    pub motor_force_max_mn: u32,
+    pub yaw_inertia_g_mm2: u32,
 }
 
 /// `MmConfig`
@@ -166,6 +168,8 @@ impl MmConfig {
                 mass_mg: c.robot.mass.get(),
                 mu_static_milli: c.robot.mu_static.get(),
                 mu_kinetic_milli: c.robot.mu_kinetic.get(),
+                motor_force_max_mn: c.robot.motor_force_max.get(),
+                yaw_inertia_g_mm2: c.robot.yaw_inertia.get(),
             },
         })
     }

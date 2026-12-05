@@ -103,9 +103,16 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     272 rad/s². At an `accel` of 5 m/s² the command bound is 138 to 176 rad/s²; a fixed 18 to 58 rad/s² clamp held
     before.
   - Speeding up and turning share each wheel's bounds (SIM-9).
-  - Where: `crates/mm-core/src/physics.rs` (`step_vehicle_physics`).
+  - The solver contract's `Robot` carries both numbers the motor bound comes from, as the physics uses them:
+    `motor_force_max` (1 mN steps, at least 0.25 N) and `yaw_inertia` (1 g·mm² steps). C ABI version 3 has them
+    as `motor_force_max_mn` and `yaw_inertia_g_mm2`; `micromouse_units.h` converts with `mm_from_nano`. A host on
+    contract w1.0 sends neither, and a solver reads 0.
+  - Where: `crates/mm-core/src/physics.rs` (`step_vehicle_physics`, `RobotProfile::motor_force`, `yaw_inertia`),
+    `contract.rs` (`config`).
   - Tested: `the_yaw_acceleration_limit_follows_motor_force_track_and_inertia`,
-    `a_spin_reaches_its_yaw_rate_sooner_than_the_old_58_rad_per_s2_cap_allowed`.
+    `a_spin_reaches_its_yaw_rate_sooner_than_the_old_58_rad_per_s2_cap_allowed`,
+    `the_config_carries_the_motor_force_and_yaw_inertia_the_physics_uses`, the ABI layout test,
+    `c_conversions_match_exact_units`.
 - ✅ **SIM-9 per-wheel-saturation**
   - The physics drives two wheels. Each wheel's motor gives up to half of `max_motor_force_n`, or 1.8 times that
     while it brakes against its own rolling. The command's `accel` caps each wheel's rim acceleration,
@@ -133,7 +140,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 
 - ✅ **SDK-1 c-abi-plugins**
   - C, C++ and Rust solvers compiled on the fly from source.
-  - C and C++ solvers are shared libraries on `micromouse_api.h` (ABI version 2, fixed-point integers) in the solver host.
+  - C and C++ solvers are shared libraries on `micromouse_api.h` (ABI version 3, fixed-point integers) in the solver host.
   - A Rust solver is a binary on `micromouse-sdk`.
   - Where: `sdk/`, `crates/mm-launch/`, `crates/mm-solver-host/`.
 - ✅ **SDK-2 algorithm-name-lifetime**

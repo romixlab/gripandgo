@@ -2,7 +2,7 @@
 //! contract's, bit for bit. The test fails when the file is stale; `MM_BLESS=1` writes it again.
 
 use mm_api::ww_si::exact_units::{Requantizer, StorageKind};
-use mm_api::ww_si::prefix::{Micro, Milli};
+use mm_api::ww_si::prefix::{Micro, Milli, Nano};
 use mm_api::ww_si::{FixedScale, Magnitude, Overflow, Repr, Rounding};
 use shrink_wrap_c::requantize::CFactor;
 use std::fmt::Write;
@@ -20,9 +20,10 @@ struct Conversion {
     doc: &'static str,
 }
 
-fn conversions() -> [Conversion; 6] {
+fn conversions() -> [Conversion; 8] {
     let micro = <Micro as FixedScale>::SCALE;
     let milli = <Milli as FixedScale>::SCALE;
+    let nano = <Nano as FixedScale>::SCALE;
     [
         Conversion {
             name: "MM_MICRO_TO_F32",
@@ -40,13 +41,25 @@ fn conversions() -> [Conversion; 6] {
             name: "MM_MILLI_TO_F32",
             factor: milli,
             to_float: true,
-            doc: "Thousandths (mm/s2, mg, a friction coefficient's milli) to the base unit.",
+            doc: "Thousandths (mm/s2, mg, mN, a friction coefficient's milli) to the base unit.",
         },
         Conversion {
             name: "MM_F32_TO_MILLI",
             factor: milli.recip(),
             to_float: false,
             doc: "The base unit to thousandths, as an int32_t.",
+        },
+        Conversion {
+            name: "MM_NANO_TO_F32",
+            factor: nano,
+            to_float: true,
+            doc: "Billionths (g mm2, 10^-9 kg m2) to the base unit (kg m2).",
+        },
+        Conversion {
+            name: "MM_F32_TO_NANO",
+            factor: nano.recip(),
+            to_float: false,
+            doc: "The base unit to billionths, as an int32_t.",
         },
         Conversion {
             name: "MM_URAD_TO_DEG_F32",
@@ -122,6 +135,12 @@ static inline float mm_from_milli(int64_t x) { return mm_int_to_f32(&MM_MILLI_TO
 /** The base unit to thousandths. */
 static inline bool mm_to_milli(float x, int32_t* out) { return mm_f32_to_int(&MM_F32_TO_MILLI, x, out); }
 
+/** Billionths to the base unit: `mm_from_nano(config->robot.yaw_inertia_g_mm2)` is kg m2. */
+static inline float mm_from_nano(int64_t x) { return mm_int_to_f32(&MM_NANO_TO_F32, x); }
+
+/** The base unit to billionths. */
+static inline bool mm_to_nano(float x, int32_t* out) { return mm_f32_to_int(&MM_F32_TO_NANO, x, out); }
+
 /** Microradians to degrees. */
 static inline float mm_urad_to_deg(int64_t x) { return mm_int_to_f32(&MM_URAD_TO_DEG_F32, x); }
 
@@ -192,7 +211,12 @@ fn c_conversions_match_exact_units() {
         }
     };
     for x in floats {
-        for helper in ["mm_to_micro", "mm_to_milli", "mm_deg_to_urad"] {
+        for helper in [
+            "mm_to_micro",
+            "mm_to_milli",
+            "mm_to_nano",
+            "mm_deg_to_urad",
+        ] {
             writeln!(
                 program,
                 "    {{ bool ok = {helper}({}, &o); i(ok, o); }}",
@@ -202,7 +226,12 @@ fn c_conversions_match_exact_units() {
         }
     }
     for x in ints {
-        for helper in ["mm_from_micro", "mm_from_milli", "mm_urad_to_deg"] {
+        for helper in [
+            "mm_from_micro",
+            "mm_from_milli",
+            "mm_from_nano",
+            "mm_urad_to_deg",
+        ] {
             writeln!(program, "    f({helper}({x}LL));").unwrap();
         }
     }
@@ -223,8 +252,8 @@ fn c_conversions_match_exact_units() {
     let out = String::from_utf8(Command::new(&bin).output().unwrap().stdout).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 
-    let [_, to_micro, _, to_milli, _, deg_to_urad] = conversions();
-    let [from_micro, _, from_milli, _, urad_to_deg, _] = conversions();
+    let [_, to_micro, _, to_milli, _, to_nano, _, deg_to_urad] = conversions();
+    let [from_micro, _, from_milli, _, from_nano, _, urad_to_deg, _] = conversions();
     let apply = |c: &Conversion, x: Repr| {
         let to = if c.to_float {
             StorageKind::F32
@@ -238,7 +267,7 @@ fn c_conversions_match_exact_units() {
     };
     let mut want = String::new();
     for x in floats {
-        for c in [&to_micro, &to_milli, &deg_to_urad] {
+        for c in [&to_micro, &to_milli, &to_nano, &deg_to_urad] {
             match apply(c, Repr::Float(f64::from(x))) {
                 Some(Repr::Int(v)) => writeln!(want, "{v}").unwrap(),
                 None => want.push_str("none\n"),
@@ -247,7 +276,7 @@ fn c_conversions_match_exact_units() {
         }
     }
     for x in ints {
-        for c in [&from_micro, &from_milli, &urad_to_deg] {
+        for c in [&from_micro, &from_milli, &from_nano, &urad_to_deg] {
             let Some(Repr::Float(v)) = apply(c, Repr::Int(i128::from(x))) else {
                 panic!("{} of {x} gave no float", c.name);
             };

@@ -13,6 +13,8 @@ A run makes two kinds of calls:
 1. `init(config)`, once before the first tick. The `Config` holds the maze's size, start and goal cells, the cell size, the tick period and the robot's build. It holds no walls: the solver finds them with its sensors.
 2. `step(frame)`, once per sensor tick, 50 times a second by default. The `SensorFrame` holds the five rangefinders, the wall flags, the gyroscope and accelerometer, and the wheel odometry. The solver answers with a `Reply`: a drive `Command` and a status line for people.
 
+The robot's build gives its size, mass, tyre friction, the motors' largest force and the body's yaw moment of inertia. From these a solver works out how hard the robot can turn: the motors push the wheels apart with a couple of `motor_force_max * wheel_track / 2`, and the yaw inertia turns that couple into a yaw acceleration. A host of contract version w1.0 sends no motor force or inertia, and a solver reads both as 0.
+
 ```mermaid
 sequenceDiagram
     participant S as Simulator (host)
@@ -61,6 +63,8 @@ Every number in the contract is a fixed-point integer whose unit and step are pa
 | Yaw rate | 1 µrad/s | ±2 147 rad/s |
 | Time since `init` | 1 µs | 584 000 years |
 | Mass | 1 mg | 4 294 kg |
+| Force | 1 mN | 4 294 kN |
+| Moment of inertia | 1 g·mm², 10⁻⁹ kg·m² | 4.29 kg·m² |
 | Friction coefficient | 0.001 | 0 to 65.535 |
 
 ### What a length measures
@@ -159,7 +163,8 @@ The header carries the same contract as `mm_api`, as plain C structs. Each field
 | Function | Converts |
 |---|---|
 | `mm_from_micro(x)`, `mm_to_micro(x, &out)` | Millionths (µm, µm/s, µrad, µs) and the base unit (m, m/s, rad, s) |
-| `mm_from_milli(x)`, `mm_to_milli(x, &out)` | Thousandths (mm/s², mg, friction) and the base unit |
+| `mm_from_milli(x)`, `mm_to_milli(x, &out)` | Thousandths (mm/s², mg, mN, friction) and the base unit |
+| `mm_from_nano(x)`, `mm_to_nano(x, &out)` | Billionths (g·mm², the yaw inertia) and the base unit (kg·m²) |
 | `mm_urad_to_deg(x)`, `mm_deg_to_urad(x, &out)` | Microradians and degrees |
 
 For example, `mm_to_micro(0.75f, &speed)` sets `speed` to 750 000 µm/s, and `mm_urad_to_deg(frame->imu.yaw_urad)` gives the heading in degrees. The conversions come from `sdk/c/sw_requantize.c`, which the simulator compiles and links with every C and C++ solver.

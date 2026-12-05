@@ -366,7 +366,7 @@ mod tests {
         let start = texts.list_start();
         decoders.for_type(Some(&ty)).labels(&format, 0, &mut texts);
         let labels: Vec<&str> = texts.list(texts.list_since(start)).collect();
-        assert_eq!(labels, ["contract w1.0, records w1.0", "w1.0, w1.0"]);
+        assert_eq!(labels, ["contract w1.1, records w1.1", "w1.1, w1.1"]);
 
         let maze = mm_core::maze::Maze::empty_enclosed(4, 4);
         let maze = MazeOwned::of(&maze).unwrap().to_ww_bytes_owned().unwrap();

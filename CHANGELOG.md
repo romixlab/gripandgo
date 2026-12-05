@@ -31,6 +31,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- Breaking: C ABI version 3 and contract w1.1: the robot carries its motor force and yaw inertia (SIM-8).
 - The reference solver plans corners and acceleration from the robot's track and grip, not fixed numbers (SDK-5).
 - Speeding up and turning share each wheel's motor and rim acceleration; a saturated wheel turns first (SIM-9).
 - Breaking: yaw acceleration is bounded by motor force, track, inertia and the command's `accel`, not 18-58 rad/s² (SIM-8).

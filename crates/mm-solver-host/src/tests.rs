@@ -17,7 +17,8 @@ fn layout() -> Vec<(String, usize)> {
     }
     let mut out = Vec::new();
     fields!(out, MmCell: col, row);
-    fields!(out, MmRobot: length_um, width_um, wheel_track_um, wheelbase_um, mass_mg, mu_static_milli, mu_kinetic_milli);
+    fields!(out, MmRobot: length_um, width_um, wheel_track_um, wheelbase_um, mass_mg, mu_static_milli, mu_kinetic_milli,
+        motor_force_max_mn, yaw_inertia_g_mm2);
     fields!(out, MmConfig: maze_width, maze_height, goal_count, start, goals, cell_size_um, wall_thickness_um,
         step_period_us, robot);
     fields!(out, MmRanges: front_um, front_left_um, front_right_um, left_um, right_um);

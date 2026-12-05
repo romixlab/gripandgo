@@ -1,13 +1,14 @@
 /*
- * The micromouse solver contract for C and C++ solvers, ABI version 2.
+ * The micromouse solver contract for C and C++ solvers, ABI version 3.
  *
  * A solver is a shared library exporting the functions at the end of this header. The simulator runs it in a
  * solver host process of its own and calls `mm_init` once per run, then `mm_step` once per sensor tick.
  *
  * Every quantity is a fixed-point integer with its unit last in its name: `_um` micrometres, `_um_per_s`
  * micrometres per second, `_mm_per_s2` millimetres per second squared, `_urad` microradians, `_us` microseconds,
- * `_mg` milligrams, `_milli` thousandths. The values are the same integers the Rust contract (`mm_api`) carries;
- * `micromouse_units.h` converts them from and to floats.
+ * `_mg` milligrams, `_mn` millinewtons, `_g_mm2` gram square millimetres (10^-9 kg m^2), `_milli` thousandths.
+ * The values are the same integers the Rust contract (`mm_api`) carries; `micromouse_units.h` converts them from
+ * and to floats.
  *
  * Coordinates: origin at the south-west corner of cell (0, 0), x east, y north, heading 0 east, counter-clockwise
  * positive.
@@ -22,7 +23,7 @@
 extern "C" {
 #endif
 
-#define MM_ABI_VERSION 2u
+#define MM_ABI_VERSION 3u
 
 /** The most goal cells a run has. */
 #define MM_GOALS_MAX 4u
@@ -52,6 +53,10 @@ typedef struct MmRobot {
     uint32_t mass_mg;
     uint16_t mu_static_milli;
     uint16_t mu_kinetic_milli;
+    /** The most force the motors give together, half at each wheel. */
+    uint32_t motor_force_max_mn;
+    /** The body's moment of inertia about its vertical axis through its centre of mass. */
+    uint32_t yaw_inertia_g_mm2;
 } MmRobot;
 
 /**
