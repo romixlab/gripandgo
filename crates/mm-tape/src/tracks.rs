@@ -8,7 +8,7 @@ use mm_api::{Command, SensorFrame};
 use mm_core::physics::PhysicsState;
 use units::{scale_of, unit_of};
 use ww_api::prelude::UNib32;
-use ww_api::ww_version::VersionOwned;
+use ww_api::ww_version::{VersionOwned, WireVersion};
 use ww_tape::summary::{SeriesStats, SeriesSummarySpec};
 use ww_tape::{
     ClockNum, ForeignOwned, FullVersionOwned, GridDefOwned, ItemsOwned, Magnitude, Ratio64, Sample,
@@ -96,6 +96,37 @@ pub const RECORDS_BUNDLE: &[u8] = mm_core::SOURCE_BUNDLE;
 /// The `ApiHash` of [`RECORDS_BUNDLE`], as the record items' types name it.
 pub const RECORDS_BUNDLE_HASH: [u8; 8] = mm_core::SOURCE_API_HASH;
 
+/// The wire versions a run's typed tracks state, by crate: what `[package.metadata.wire_weaver]` declares for the
+/// solver contract and for the run records, [`Self::BUILT`], but in a test of a reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Wires {
+    pub contract: Option<WireVersion>,
+    pub records: Option<WireVersion>,
+}
+
+impl Wires {
+    /// The wire versions of this build's crates.
+    pub(crate) const BUILT: Self = Self {
+        contract: mm_api::SOURCE_WIRE,
+        records: mm_core::SOURCE_WIRE,
+    };
+
+    /// The wire version this build reads the types of crate `krate` at; None for a crate whose types it does not
+    /// read.
+    pub(crate) fn read(krate: &str) -> Option<WireVersion> {
+        match krate {
+            CONTRACT_CRATE => Self::BUILT.contract,
+            RECORDS_CRATE => Self::BUILT.records,
+            _ => None,
+        }
+    }
+}
+
+/// The crate of the solver contract's types, as a type reference names it.
+pub(crate) const CONTRACT_CRATE: &str = "mm_api";
+/// The crate of the run records' types, as a type reference names it.
+pub(crate) const RECORDS_CRATE: &str = "mm-core";
+
 /// The API bundles a run carries, as (`ApiHash`, bytes).
 pub(crate) fn bundles() -> Vec<(Vec<u8>, Vec<u8>)> {
     vec![
@@ -128,22 +159,22 @@ pub(crate) enum Shape {
     FlaggedSpans,
 }
 
-/// An events track at `path` of `payload` items, shaped as `shape` says.
+/// An events track at `path` of `payload` items, typed ones stating the wire versions `wires`, shaped as `shape` says.
 pub(crate) fn events_def(
     (number, clock): (u32, u32),
     path: &[&str],
-    payload: Payload,
+    (payload, wires): (Payload, Wires),
     shape: Shape,
 ) -> TrackDefOwned {
     let items = match payload {
-        Payload::Contract(name) => ItemsOwned::ShrinkWrap(contract_type(name)),
+        Payload::Contract(name) => ItemsOwned::ShrinkWrap(contract_type(name, wires.contract)),
         Payload::Text => ItemsOwned::Foreign(ForeignOwned {
             name: String::new(),
             media_type: "text/plain; charset=utf-8".to_owned(),
             version: String::new(),
             schema: Vec::new(),
         }),
-        Payload::Record(path) => ItemsOwned::ShrinkWrap(record_type(path)),
+        Payload::Record(path) => ItemsOwned::ShrinkWrap(record_type(path, wires.records)),
         Payload::Empty => ItemsOwned::RawBytes,
     };
     let (repeat, def) = match shape {
@@ -181,23 +212,23 @@ pub(crate) fn workspace_version(krate: &str) -> FullVersionOwned {
     )
 }
 
-/// The solver contract's type `name`.
-pub(crate) fn contract_type(name: &str) -> TypeRefOwned {
+/// The solver contract's type `name`, its crate on wire `wire`.
+pub(crate) fn contract_type(name: &str, wire: Option<WireVersion>) -> TypeRefOwned {
     TypeRefOwned {
         bundle: CONTRACT_BUNDLE_HASH.to_vec(),
-        krate: workspace_version("mm_api"),
+        krate: workspace_version(CONTRACT_CRATE),
         path: name.to_owned(),
-        wire: mm_api::SOURCE_WIRE,
+        wire,
     }
 }
 
-/// The run records' type at `path` in `mm-core`.
-pub(crate) fn record_type(path: &str) -> TypeRefOwned {
+/// The run records' type at `path` in `mm-core`, its crate on wire `wire`.
+fn record_type(path: &str, wire: Option<WireVersion>) -> TypeRefOwned {
     TypeRefOwned {
         bundle: RECORDS_BUNDLE_HASH.to_vec(),
-        krate: workspace_version("mm-core"),
+        krate: workspace_version(RECORDS_CRATE),
         path: path.to_owned(),
-        wire: mm_core::SOURCE_WIRE,
+        wire,
     }
 }
 

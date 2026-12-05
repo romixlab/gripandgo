@@ -45,6 +45,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - The reference solver's fast run passes where the maze lacks a post, such as an open goal centre (SDK-5).
 - Speeding up and turning share each wheel's motor and rim acceleration; a saturated wheel turns first (SIM-9).
 - Stepping keeps the timeline's cursor in view where live play holds it; a view panned away stays (GUI-3).
+- Breaking: tapes drop `run.format`, run records move to wire w2.0, crates to 0.2.0; earlier tapes no longer read (SIM-5).
+- A tape of a newer revision of this build's wire line reads; only another line is refused (SIM-5).
 - Breaking: yaw acceleration is bounded by motor force, track, inertia and the command's `accel`, not 18-58 rad/s² (SIM-8).
 - Breaking: tape series carry SI base units and per-count scales: viewers show "650 mm/s", not "650000 µm/s" (SIM-5).
 - `mmsim-gui` runs on eframe and egui 0.36 with the wgpu renderer instead of glow (GUI-2).

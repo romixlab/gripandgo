@@ -1,4 +1,5 @@
 use super::*;
+use crate::tracks::Wires;
 use eventfull_core::TrackId;
 use eventfull_store::RunReader;
 use eventfull_store::describe::track_def_id;
@@ -6,7 +7,7 @@ use mm_core::cad::CadModel;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
 use mm_core::quantity::Mass;
-use mm_core::record::{DriveMode, Format, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
+use mm_core::record::{DriveMode, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
 use mm_core::sim::{RunSummary, SimSettings};
 use mm_core::solver::SolverLink;
 use std::collections::BTreeMap;
@@ -850,67 +851,77 @@ fn every_typed_track_round_trips_through_a_tape() {
     );
 }
 
-/// Whether a run whose `run.format` names `format` opens.
-fn opens_as(format: Format) -> Result<(), ReadError> {
+/// Whether a run whose typed tracks state the wire versions `wires` opens.
+fn opens_as(wires: Wires) -> Result<(), ReadError> {
     let project = TapeProject::in_memory().unwrap();
     let mut sim = session(0.095, 0.5);
-    let mut recorder = project.begin_as(&sim, format).unwrap();
+    let mut recorder = project.begin_as(&sim, wires).unwrap();
     sim.run_observed(false, &mut recorder).unwrap();
     let id = recorder.finish(&sim).unwrap();
     RecordedRun::open(project.store(), id).map(|_| ())
 }
 
 #[test]
-fn a_run_of_another_wire_line_or_a_newer_revision_is_refused_by_name() {
-    let current = Format::CURRENT;
-    assert!(opens_as(current).is_ok(), "this build's format");
-    let next_line = Format {
-        records: current.records.next_line(),
-        ..current
+fn a_run_of_another_wire_line_is_refused_by_track() {
+    let built = Wires::BUILT;
+    let records = built.records.expect("mm-core declares its wire");
+    assert!(opens_as(built).is_ok(), "this build's wire versions");
+    let next_line = Wires {
+        records: Some(records.next_line()),
+        ..built
     };
     let refused = opens_as(next_line).unwrap_err();
     assert!(
-        matches!(refused, ReadError::Format { types: "mm-core", written, read }
-            if written == next_line.records && read == current.records),
+        matches!(&refused, ReadError::WireLine { track, error }
+            if track.starts_with("run.") && error.krate == "mm-core"
+                && error.wire == next_line.records && error.read == Some(records)),
         "{refused:?}"
     );
-    assert_eq!(
-        refused.to_string(),
-        "the run holds mm-core types at wire w2.0, which this build, at w1.2, does not read"
+    let message = refused.to_string();
+    let expected = format!(
+        "on wire {}: this reader reads line w{}",
+        records.next_line(),
+        records.line.0
     );
-    let newer = Format {
-        contract: current.contract.next_revision(),
-        ..current
+    assert!(
+        message.starts_with("track run.") && message.ends_with(&expected),
+        "{message}"
+    );
+    let contract = built.contract.expect("mm_api declares its wire");
+    let other = Wires {
+        contract: Some(contract.next_line()),
+        ..built
     };
     assert!(
-        matches!(
-            opens_as(newer),
-            Err(ReadError::Format {
-                types: "mm_api",
-                ..
-            })
-        ),
-        "a newer revision of the contract"
-    );
-    let design = Format {
-        contract: WireVersion::new(0, 0),
-        ..current
-    };
-    assert!(
-        matches!(
-            opens_as(design),
-            Err(ReadError::Format {
-                types: "mm_api",
-                ..
-            })
-        ),
-        "the design line"
+        matches!(opens_as(other), Err(ReadError::WireLine { error, .. }) if error.krate == "mm_api"),
+        "another line of the contract"
     );
 }
 
+#[test]
+fn every_revision_of_the_line_reads_and_the_writer_refuses_a_design_line() {
+    let built = Wires::BUILT;
+    let records = built.records.expect("mm-core declares its wire");
+    for revision in [records.next_revision(), WireVersion::new(records.line.0, 0)] {
+        let wires = Wires {
+            records: Some(revision),
+            ..built
+        };
+        assert!(opens_as(wires).is_ok(), "{revision} reads");
+    }
+    let project = TapeProject::in_memory().unwrap();
+    let sim = session(0.095, 0.5);
+    for contract in [Some(WireVersion::new(0, 3)), None] {
+        let wires = Wires { contract, ..built };
+        assert!(
+            project.begin_as(&sim, wires).is_err(),
+            "{contract:?}: a stored type comes from a crate on wire w1.0 or later"
+        );
+    }
+}
+
 /// The typed tracks and a field each must name.
-const TYPED: [(&str, &str, &str); 9] = [
-    ("run.format", "record::Format", "records"),
+const TYPED: [(&str, &str, &str); 8] = [
     ("run.maze", "record::Maze", "cell_size"),
     ("run.robot", "record::Robot", "mu_static"),
     ("run.cad", "record::Cad", "unit_yaw_inertia"),
@@ -990,5 +1001,5 @@ fn every_typed_track_states_its_crates_wire_version() {
         assert_eq!(ty.wire, wire, "{label}: its crate's SOURCE_WIRE");
         typed += 1;
     }
-    assert!(typed >= 10, "{typed} typed tracks");
+    assert_eq!(typed, 9, "the typed tracks");
 }

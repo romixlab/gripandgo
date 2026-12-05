@@ -22,14 +22,13 @@
 //! | `solver.phase`, `solver.status`, `drive.mode` | state | the solver's phase, its status line, the command's drive mode ([`DriveMode`]) |
 //! | `events.slipping`, `events.wall_contact` | spans | the tyres slide ([`FLAG_SLIPPING`], a warning); the chassis touches a wall ([`FLAG_WALL_CONTACT`], an error) |
 //! | `maze.cell`, `maze.goal`, `run.done` | instants | a cell entered, the first goal arrival, the end of the run ([`RunEnd`]) |
-//! | `run.format` | state | the wire versions of the run's types ([`Format`]) |
 //! | `run.maze`, `run.robot`, `run.cad`, `run.summary` | state, instant | the maze, the robot profile, its CAD model and the run summary |
 //!
 //! Every events item but the status line and the spans is a typed `shrink_wrap` value: the contract's `Cell` and
 //! `Phase`, and `mm-core`'s run records ([`mm_core::record`]). Each run carries the API bundles that describe them,
 //! [`CONTRACT_BUNDLE`] and [`RECORDS_BUNDLE`], with every definition in-line, so a reader sees their fields by name
-//! from the run alone. Both crates are on a stable wire line; [`RecordedRun::open`] refuses a run whose `run.format`
-//! names a line or a newer revision this build does not read ([`ReadError::Format`]).
+//! from the run alone. Both crates are on a stable wire line, which each typed track states; [`RecordedRun::open`]
+//! refuses a run with a track of another line than this build reads ([`ReadError::WireLine`]).
 //!
 //! The run's record holds the solver contract's `Config` of the run, so the runs of a sweep have ids of their own.
 //! Writes are deterministic: the same run gives the same bytes.
@@ -50,9 +49,9 @@ use eventfull_time::{Clock, ClockKey, ClockOrigin, ClockSpan, Rate};
 use mm_api::{Cell, Phase, SensorFrame};
 use mm_core::observe::{PhysicsStep, SessionObserver, SolverTick};
 use mm_core::physics::PhysicsState;
-use mm_core::record::{CadOwned, DriveMode, Format, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
+use mm_core::record::{CadOwned, DriveMode, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
 use mm_core::sim::SimulationSession;
-use tracks::{CommandFields, Payload, Scalar, SeriesTable, Shape};
+use tracks::{CommandFields, Payload, Scalar, SeriesTable, Shape, Wires};
 use ww_api::prelude::SerializeShrinkWrapOwned;
 use ww_tape::{Magnitude, Ratio64, Segment};
 
@@ -146,14 +145,14 @@ impl TapeProject {
 
     /// Start recording the run of `session`, which has not stepped yet; it shows over every run before it.
     pub fn begin(&self, session: &SimulationSession) -> Result<RunRecorder, TapeError> {
-        self.begin_as(session, Format::CURRENT)
+        self.begin_as(session, Wires::BUILT)
     }
 
-    /// [`Self::begin`], the run named as of `format`.
+    /// [`Self::begin`], the typed tracks stating the wire versions `wires`.
     fn begin_as(
         &self,
         session: &SimulationSession,
-        format: Format,
+        wires: Wires,
     ) -> Result<RunRecorder, TapeError> {
         let mut options = if self.live {
             RunOptions::live()
@@ -161,7 +160,7 @@ impl TapeProject {
             RunOptions::deterministic()
         };
         options.bundles = tracks::bundles();
-        RunRecorder::begin(&self.store, session, options, format)
+        RunRecorder::begin(&self.store, session, options, wires)
     }
 
     /// The store the project is open in, to read its runs; a timeline keeps a handle to it.
@@ -248,6 +247,8 @@ struct Tracks<'a> {
     clock: u32,
     number: u32,
     ids: Vec<TrackId>,
+    /// The wire versions the typed tracks state.
+    wires: Wires,
 }
 
 impl Tracks<'_> {
@@ -262,7 +263,8 @@ impl Tracks<'_> {
         payload: Payload,
         shape: Shape,
     ) -> Result<EventsWriter, TapeError> {
-        let def = tracks::events_def((self.next_number(), self.clock), path, payload, shape);
+        let numbers = (self.next_number(), self.clock);
+        let def = tracks::events_def(numbers, path, (payload, self.wires), shape);
         let writer = self.writer.add_events_track(&def)?;
         self.ids.push(writer.id());
         Ok(writer)
@@ -271,7 +273,6 @@ impl Tracks<'_> {
 
 /// The run's events tracks.
 struct Events {
-    format: EventsWriter,
     maze: EventsWriter,
     robot: EventsWriter,
     cad: EventsWriter,
@@ -291,7 +292,6 @@ impl Events {
         let (record, text, cell) = (Payload::Record, Payload::Text, Payload::Contract("Cell"));
         let spans = (Payload::Empty, Shape::FlaggedSpans);
         Ok(Self {
-            format: run.events(&["run", "format"], record("record::Format"), Shape::State)?,
             maze: run.events(&["run", "maze"], record("record::Maze"), Shape::State)?,
             robot: run.events(&["run", "robot"], record("record::Robot"), Shape::State)?,
             cad: run.events(&["run", "cad"], record("record::Cad"), Shape::State)?,
@@ -362,7 +362,7 @@ impl RunRecorder {
         store: &Store,
         session: &SimulationSession,
         options: RunOptions,
-        format: Format,
+        wires: Wires,
     ) -> Result<Self, TapeError> {
         if session.physics_steps() != 0 {
             return Err(TapeError::Started(session.physics_steps()));
@@ -380,6 +380,7 @@ impl RunRecorder {
             clock,
             number: 0,
             ids: Vec::new(),
+            wires,
         };
         let physics = SeriesSet::add(&mut run, tracks::PHYSICS, step_period)?;
         let physics_flags = SeriesSet::add(&mut run, tracks::PHYSICS_FLAGS, step_period)?;
@@ -405,15 +406,13 @@ impl RunRecorder {
             last: Last::default(),
             failed: None,
         };
-        recorder.start(session, format)?;
+        recorder.start(session)?;
         Ok(recorder)
     }
 
-    /// The run's format and setup, and the robot at tick 0.
-    fn start(&mut self, session: &SimulationSession, format: Format) -> Result<(), TapeError> {
+    /// The run's setup, and the robot at tick 0.
+    fn start(&mut self, session: &SimulationSession) -> Result<(), TapeError> {
         let zero = Tick(0);
-        let format = format.to_ww_bytes_owned()?;
-        self.events.format.push(zero, zero, 0, &format)?;
         let maze = MazeOwned::of(&session.maze)?.to_ww_bytes_owned()?;
         self.events.maze.push(zero, zero, 0, &maze)?;
         let robot = RobotOwned::of(&session.robot).to_ww_bytes_owned()?;
@@ -723,7 +722,7 @@ fn run_record(session: &SimulationSession) -> Result<RunRecordOwned, TapeError> 
             git_sha: String::new(),
         },
         settings: Some(TypedItemOwned {
-            ty: tracks::contract_type("Config"),
+            ty: tracks::contract_type("Config", Wires::BUILT.contract),
             value: config.to_ww_bytes_owned()?,
         }),
         inputs: Vec::new(),

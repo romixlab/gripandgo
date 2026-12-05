@@ -49,10 +49,10 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     quantities are exact_units f32 in SI units. Each run carries the API bundles of `mm_api` and `mm-core`, each
     crate's own `source_bundle!()` with every definition in-line, so a reader sees each field by name from the run
     alone. Tapes whose setup tracks hold JSON no longer read.
-  - The stored types are on a stable wire line: `mm_api` declares `w1.1`, `mm-core` `w1.2`. Each crate's
+  - The stored types are on a stable wire line: `mm_api` declares `w1.1`, `mm-core` `w2.0`. Each crate's
     `SOURCE_WIRE`, which `source_bundle!` reads from its manifest, names it, and every typed track states it.
-    Each run holds a `run.format` item (`record::Format`) with both wire versions. `RecordedRun::open` refuses a run of
-    another line or a newer revision with `ReadError::Format`, naming the crate and both versions.
+    `RecordedRun::open` checks each typed track with ww_tape's `check_read`: any revision of this build's line reads,
+    another line is refused with `ReadError::WireLine`, naming the track, the type and both versions.
   - `crates/mm-tape/tests/evolution.rs` compares both crates with their snapshots in `api_snapshots/` and fails on a
     change without the wire bump it needs. A release saves new snapshots with `WW_API_SAVE=1`; `just lint` refuses a
     change to a snapshot on main.
@@ -70,7 +70,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `a_recorded_run_reads_back_with_every_track_at_its_exact_period`,
     `two_recordings_of_one_run_are_the_same_bytes`, `the_runs_of_a_sweep_line_up_by_track_id`,
     `the_series_tracks_listed_are_those_a_run_holds` (each series' scale and base unit),
-    `a_run_of_another_wire_line_or_a_newer_revision_is_refused_by_name`,
+    `a_run_of_another_wire_line_is_refused_by_track`,
+    `every_revision_of_the_line_reads_and_the_writer_refuses_a_design_line`,
     `stored_types_change_only_with_the_wire_bump_they_need`.
     `a_run_shows_from_its_start_over_the_runs_before_it_while_it_is_written`,
     `a_live_project_takes_one_setup_again_as_a_run_of_its_own`.
