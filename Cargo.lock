@@ -162,7 +162,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "x11rb",
 ]
 
@@ -1080,7 +1080,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1101,7 +1101,7 @@ dependencies = [
 [[package]]
 name = "eventfull_core"
 version = "0.61.0"
-source = "git+https://github.com/vhrdtech/eventfull#f6ea24eee1466fd620835f12e877e5a9d2d4b1b1"
+source = "git+https://github.com/vhrdtech/eventfull#010bee0e3b90003c6593f4acbcc466cde97eb4d3"
 dependencies = [
  "eventfull_time",
  "exact_units",
@@ -1114,7 +1114,7 @@ dependencies = [
 [[package]]
 name = "eventfull_gpu"
 version = "0.61.0"
-source = "git+https://github.com/vhrdtech/eventfull#f6ea24eee1466fd620835f12e877e5a9d2d4b1b1"
+source = "git+https://github.com/vhrdtech/eventfull#010bee0e3b90003c6593f4acbcc466cde97eb4d3"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -1127,7 +1127,7 @@ dependencies = [
 [[package]]
 name = "eventfull_headless"
 version = "0.61.0"
-source = "git+https://github.com/vhrdtech/eventfull#f6ea24eee1466fd620835f12e877e5a9d2d4b1b1"
+source = "git+https://github.com/vhrdtech/eventfull#010bee0e3b90003c6593f4acbcc466cde97eb4d3"
 dependencies = [
  "egui-wgpu",
  "egui_kittest",
@@ -1136,7 +1136,7 @@ dependencies = [
 [[package]]
 name = "eventfull_picture"
 version = "0.61.0"
-source = "git+https://github.com/vhrdtech/eventfull#f6ea24eee1466fd620835f12e877e5a9d2d4b1b1"
+source = "git+https://github.com/vhrdtech/eventfull#010bee0e3b90003c6593f4acbcc466cde97eb4d3"
 dependencies = [
  "eventfull_time",
  "exact_units",
@@ -1145,7 +1145,7 @@ dependencies = [
 [[package]]
 name = "eventfull_store"
 version = "0.61.0"
-source = "git+https://github.com/vhrdtech/eventfull#f6ea24eee1466fd620835f12e877e5a9d2d4b1b1"
+source = "git+https://github.com/vhrdtech/eventfull#010bee0e3b90003c6593f4acbcc466cde97eb4d3"
 dependencies = [
  "blake3",
  "eventfull_core",
@@ -1164,7 +1164,7 @@ dependencies = [
 [[package]]
 name = "eventfull_time"
 version = "0.61.0"
-source = "git+https://github.com/vhrdtech/eventfull#f6ea24eee1466fd620835f12e877e5a9d2d4b1b1"
+source = "git+https://github.com/vhrdtech/eventfull#010bee0e3b90003c6593f4acbcc466cde97eb4d3"
 dependencies = [
  "exact_units",
  "shrink_wrap",
@@ -1173,7 +1173,7 @@ dependencies = [
 [[package]]
 name = "eventfull_timeline"
 version = "0.61.0"
-source = "git+https://github.com/vhrdtech/eventfull#f6ea24eee1466fd620835f12e877e5a9d2d4b1b1"
+source = "git+https://github.com/vhrdtech/eventfull#010bee0e3b90003c6593f4acbcc466cde97eb4d3"
 dependencies = [
  "egui",
  "eventfull_core",
@@ -1185,7 +1185,7 @@ dependencies = [
 [[package]]
 name = "eventfull_view"
 version = "0.61.0"
-source = "git+https://github.com/vhrdtech/eventfull#f6ea24eee1466fd620835f12e877e5a9d2d4b1b1"
+source = "git+https://github.com/vhrdtech/eventfull#010bee0e3b90003c6593f4acbcc466cde97eb4d3"
 dependencies = [
  "eventfull_core",
  "eventfull_picture",
@@ -1203,7 +1203,7 @@ dependencies = [
 [[package]]
 name = "exact_units"
 version = "0.1.0"
-source = "git+https://github.com/romixlab/exact_units#65be870c35bed2104c588c71d452386263a774bb"
+source = "git+https://github.com/romixlab/exact_units#820cf7d2e9cc58c1db15e5085db39c31369c5dcb"
 dependencies = [
  "libm",
  "serde",
@@ -2935,7 +2935,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4096,7 +4096,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
