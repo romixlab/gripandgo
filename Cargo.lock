@@ -1890,7 +1890,7 @@ dependencies = [
 
 [[package]]
 name = "micromouse-sdk"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mm_api",
  "tokio",
@@ -1936,7 +1936,7 @@ dependencies = [
 
 [[package]]
 name = "mm-builtin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mm-core",
  "rust-reference-solver",
@@ -1944,7 +1944,7 @@ dependencies = [
 
 [[package]]
 name = "mm-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "mm-builtin",
@@ -1957,7 +1957,7 @@ dependencies = [
 
 [[package]]
 name = "mm-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "exact_units",
  "micromouse-sdk",
@@ -1974,7 +1974,7 @@ dependencies = [
 
 [[package]]
 name = "mm-gui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "egui",
@@ -1997,7 +1997,7 @@ dependencies = [
 
 [[package]]
 name = "mm-launch"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "micromouse-sdk",
  "mm-core",
@@ -2010,7 +2010,7 @@ dependencies = [
 
 [[package]]
 name = "mm-solver-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "micromouse-sdk",
@@ -2020,7 +2020,7 @@ dependencies = [
 
 [[package]]
 name = "mm-tape"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eventfull_core",
  "eventfull_store",
@@ -2037,7 +2037,7 @@ dependencies = [
 
 [[package]]
 name = "mm_api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ww_api",
  "ww_si",
@@ -2871,7 +2871,7 @@ dependencies = [
 
 [[package]]
 name = "rust-reference-solver"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "micromouse-sdk",
  "mm-core",
@@ -2880,7 +2880,7 @@ dependencies = [
 
 [[package]]
 name = "rust-sdk-template"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "micromouse-sdk",
 ]
