@@ -430,6 +430,11 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `build-info/build.rs` (both crates' build script), `crates/mm-cli/src/main.rs`,
     `crates/mm-gui/src/main.rs`.
   - Tested: `the_version_names_the_commit` (both binaries), `help_prints_the_usage`.
+- ✅ **CLI-5 run-audio**
+  - `mmsim run --audio PATH.wav` writes the robot's sound, synthesized from the run (SND-1), as 48 kHz 16-bit mono
+    WAV. The run is read from its tape: the `--record` file, else one in memory.
+  - Where: `crates/mm-cli/src/main.rs`, `crates/mm-sound/src/wav.rs`.
+  - Tested: `audio_writes_the_runs_sound_to_a_wav_file`, through the binary.
 
 ## Sound (`SND`)
 

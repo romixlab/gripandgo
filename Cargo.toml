@@ -66,6 +66,7 @@ tokio = { version = "1", default-features = false }
 mm_api = { path = "crates/mm_api" }
 mm-core = { path = "crates/mm-core" }
 mm-tape = { path = "crates/mm-tape" }
+mm-sound = { path = "crates/mm-sound" }
 # float functions in pure Rust, the same bits on every platform
 libm = { version = "0.2", default-features = false }
 # WAV files, pure Rust without dependencies

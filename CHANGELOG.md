@@ -10,6 +10,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Heading, pose and drive mode lanes draw as icons; the pose in the maze's outline (GUI-13).
 - A robot profile's `[acoustics]` table sets gears, PWM, fan, buzzer and sound levels; runs record it (SIM-13).
 - `mm-sound` synthesizes a recorded run's sound: gear whine, PWM, fan, tyre scrub, wall knocks and buzzer (SND-1).
+- `mmsim run --audio PATH.wav` writes the run's synthesized sound as a WAV file (CLI-5).
 
 ### Changed
 

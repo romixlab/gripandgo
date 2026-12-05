@@ -20,4 +20,4 @@ let mut block = vec![0.0; 4800];
 let n = stream.read(&run, &mut block)?;
 ```
 
-`mm_sound::write_wav(&run, path)` writes a whole run to a 16-bit mono WAV file.
+`mm_sound::write_wav(&run, path)` writes a whole run to a 16-bit mono WAV file; `mmsim run --audio PATH.wav` does it from the command line.

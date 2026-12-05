@@ -191,6 +191,10 @@ struct RunArgs {
     #[arg(long, value_name = "PATH")]
     record: Option<PathBuf>,
 
+    /// Write the robot's sound, synthesized from the run, to a WAV file (48 kHz, 16-bit mono)
+    #[arg(long, value_name = "PATH")]
+    audio: Option<PathBuf>,
+
     /// Emit machine-readable JSON summary to stdout
     #[arg(long)]
     json: bool,
@@ -392,6 +396,7 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
         export_csv,
         csv_hz,
         record,
+        audio,
         json,
     } = args;
     let maze_obj = if let Some(spec) = gen_maze {
@@ -420,8 +425,9 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
 
     let mut session = SimulationSession::new(maze_obj, profile, cad_model, settings, solver)
         .map_err(|e| error_chain(&e))?;
-    // the renders and the CSV read the run from its tape: the one to keep, else one in memory
-    let reads_tape = render_png.is_some() || render_svg.is_some() || export_csv.is_some();
+    // the renders, the CSV and the sound read the run from its tape: the one to keep, else one in memory
+    let reads_tape =
+        render_png.is_some() || render_svg.is_some() || export_csv.is_some() || audio.is_some();
     let tape = match (&record, reads_tape) {
         (Some(path), _) => Some(create_tape(path)?),
         (None, true) => Some(TapeProject::in_memory().map_err(|e| error_chain(&e))?),
@@ -449,6 +455,10 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
         if let Some(ref csv_path) = export_csv {
             write_telemetry_csv(csv_path, &run, csv_every)?;
         }
+        if let Some(ref wav_path) = audio {
+            mm_sound::write_wav(&run, wav_path)
+                .map_err(|e| format!("{}: {}", wav_path.display(), error_chain(&e)))?;
+        }
     }
     close_tape(tape)?;
 
@@ -463,6 +473,7 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
             ("PNG   ", render_png),
             ("SVG   ", render_svg),
             ("CSV   ", export_csv),
+            ("Audio ", audio),
             ("Tape  ", record),
         ];
         for (what, path) in saved {
