@@ -28,9 +28,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - An evolution test checks the stored types against their `api_snapshots/`; a change needs its wire bump (SIM-5).
 - `mmsim run --csv-hz N` thins the CSV export to N rows a second, at the nearest physics steps (CLI-2).
 - The reference solver's fast run takes diagonals and wide turns, chosen by time over the known maze (SDK-5).
+- A maze leaves out posts with a space in `.maze` files or `absent_posts`; the solver's `Config` flags them (SIM-11).
 
 ### Changed
 
+- Every maze post stands unless the maze leaves it out; before, posts no wall met were missing (SIM-11).
 - Breaking: C ABI version 3 and contract w1.1: the robot carries its motor force and yaw inertia (SIM-8).
 - The reference solver plans corners and acceleration from the robot's track and grip, not fixed numbers (SDK-5).
 - Speeding up and turning share each wheel's motor and rim acceleration; a saturated wheel turns first (SIM-9).

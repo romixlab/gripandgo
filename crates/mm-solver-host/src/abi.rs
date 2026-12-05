@@ -2,8 +2,8 @@
 //! conversions from and to the `wire_weaver` contract (`mm_api`). The integers are the same on both sides.
 
 use mm_api::{
-    Acceleration, Angle, Cell, Command, ConfigOwned, GOALS_MAX, Phase, ReplyOwned, STATUS_LEN_MAX,
-    SensorFrame, SolverFault, Speed, YawRate,
+    Acceleration, Angle, Cell, Command, ConfigOwned, GOALS_MAX, POSTS_MAX, Phase, ReplyOwned,
+    STATUS_LEN_MAX, SensorFrame, SolverFault, Speed, YawRate,
 };
 
 /// `MM_ABI_VERSION`: what `mm_abi_version` must return.
@@ -18,6 +18,9 @@ pub struct MmCell {
     pub col: u8,
     pub row: u8,
 }
+
+/// `MM_POST_FLAG_BYTES_MAX`: the bytes of [`MmConfig::absent_posts`], a bit a post.
+pub const MM_POST_FLAG_BYTES_MAX: usize = POSTS_MAX / 8;
 
 /// `MmRobot`
 #[repr(C)]
@@ -36,7 +39,7 @@ pub struct MmRobot {
 
 /// `MmConfig`
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct MmConfig {
     pub maze_width: u8,
     pub maze_height: u8,
@@ -47,6 +50,7 @@ pub struct MmConfig {
     pub wall_thickness_um: i32,
     pub step_period_us: u32,
     pub robot: MmRobot,
+    pub absent_posts: [u8; MM_POST_FLAG_BYTES_MAX],
 }
 
 /// `MmRanges`
@@ -141,7 +145,7 @@ impl MmConfig {
     ///
     /// # Errors
     ///
-    /// [`SolverFault::Unsupported`] for more goals than the C contract holds.
+    /// [`SolverFault::Unsupported`] for more goals than the C contract holds, or post flags that are not one a post.
     pub fn from_config(c: &ConfigOwned) -> Result<Self, SolverFault> {
         let mut goals = [MmCell::default(); GOALS_MAX];
         let goal_count = u8::try_from(c.goals.len())
@@ -150,6 +154,21 @@ impl MmConfig {
             .ok_or(SolverFault::Unsupported)?;
         for (slot, &goal) in goals.iter_mut().zip(&c.goals) {
             *slot = cell(goal);
+        }
+        let posts = (usize::from(c.maze_width) + 1) * (usize::from(c.maze_height) + 1);
+        if !c.absent_posts.is_empty() && c.absent_posts.len() != posts {
+            return Err(SolverFault::Unsupported);
+        }
+        let mut absent_posts = [0u8; MM_POST_FLAG_BYTES_MAX];
+        for (i, _) in c
+            .absent_posts
+            .iter()
+            .enumerate()
+            .filter(|&(_, &absent)| absent)
+        {
+            if let Some(byte) = absent_posts.get_mut(i / 8) {
+                *byte |= 1 << (i % 8);
+            }
         }
         Ok(Self {
             maze_width: c.maze_width,
@@ -171,6 +190,7 @@ impl MmConfig {
                 motor_force_max_mn: c.robot.motor_force_max.get(),
                 yaw_inertia_g_mm2: c.robot.yaw_inertia.get(),
             },
+            absent_posts,
         })
     }
 }

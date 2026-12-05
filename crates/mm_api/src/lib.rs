@@ -126,6 +126,19 @@ pub struct Cell {
 /// The most goal cells a [Config] has.
 pub const GOALS_MAX: usize = 4;
 
+/// The most posts a maze has: one at each corner of its cells, 256 by 256 for the largest maze a [Config] carries,
+/// 255 cells a side.
+pub const POSTS_MAX: usize = 256 * 256;
+
+/// The place of the post at `col`, `row` in [`Config::absent_posts`].
+///
+/// The posts of a maze `maze_width` cells wide run row by row from the south, west to east within a row, both
+/// counted from 0 at the maze's south-west corner.
+#[must_use]
+pub fn post_index(maze_width: u8, col: u8, row: u8) -> usize {
+    usize::from(row) * (usize::from(maze_width) + 1) + usize::from(col)
+}
+
 /// The run's setup: the maze as the solver may know it, and the robot's build. Walls are not in it: the solver finds
 /// them with its sensors.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Debug, PartialEq, Clone))]
@@ -144,6 +157,12 @@ pub struct Config<'i> {
     /// The goal cells, any of which ends the search; 1 to [GOALS_MAX] of them.
     pub goals: RefVec<'i, Cell>,
     pub robot: Robot,
+    /// One flag for each post of the maze, `true` where the maze lacks it, in the order of [`post_index`]:
+    /// `(maze_width + 1) * (maze_height + 1)` flags, one bit each on the wire. Empty from a host that does not say:
+    /// then every post stands. No wall meets an absent post.
+    #[since = "w1.1"]
+    #[default = Default::default()]
+    pub absent_posts: RefVec<'i, bool>,
 }
 
 /// The robot's build.

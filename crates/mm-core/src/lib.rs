@@ -50,7 +50,7 @@ mod tests {
     use crate::cad::{
         CadModel, CadUnits, encode_binary_stl, encode_obj, generate_parametric_mouse_tris,
     };
-    use crate::maze::Maze;
+    use crate::maze::{CardinalDir, Maze};
     use crate::physics::{Drive, PhysicsState, RobotProfile, step_vehicle_physics};
     use crate::quantity::{
         Acceleration, Angle, Force, Mass, Position, Ratio, Speed, Time, YawRate,
@@ -58,6 +58,16 @@ mod tests {
     use crate::sim::{SimSettings, SimulationSession};
     use crate::solver::{BUILTIN_DEMO_NAME, SolverLink};
     use exact_units::Fixed;
+
+    /// A `width` by `height` arena with its outer walls and no post that no wall meets.
+    fn open_arena(width: u32, height: u32) -> Maze {
+        let mut maze = Maze::empty_enclosed(width, height);
+        maze.absent_posts = (1..width)
+            .flat_map(|col| (1..height).map(move |row| (col, row)))
+            .filter(|&(col, row)| !maze.post_meets_wall(col, row))
+            .collect();
+        maze
+    }
 
     #[test]
     fn test_cad_stl_and_obj_roundtrip() {
@@ -92,6 +102,8 @@ mod tests {
         let mut five_goals = Maze::empty_enclosed(4, 4);
         five_goals.goals = vec![(0, 1), (1, 1), (2, 1), (3, 1), (3, 2)];
         let wider_than_a_u8 = Maze::empty_enclosed(256, 1);
+        let mut absent_post_on_a_wall = Maze::empty_enclosed(4, 4);
+        absent_post_on_a_wall.absent_posts = vec![(1, 0)];
 
         for (name, maze) in [
             ("short_cells", short_cells),
@@ -99,6 +111,7 @@ mod tests {
             ("zero_width", zero_width),
             ("five_goals", five_goals),
             ("wider_than_a_u8", wider_than_a_u8),
+            ("absent_post_on_a_wall", absent_post_on_a_wall),
         ] {
             let path = dir.join(format!("{name}.json"));
             std::fs::write(&path, serde_json::to_string(&maze).unwrap()).unwrap();
@@ -124,9 +137,124 @@ mod tests {
     }
 
     #[test]
+    fn every_post_stands_unless_the_maze_says_it_does_not() {
+        let apec = Maze::load_from_path(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../assets/mazes/apec_classic_16x16.maze"),
+        )
+        .unwrap();
+        assert!(
+            apec.post_exists(8, 8),
+            "APEC's file draws the goal's centre post"
+        );
+        assert_eq!(apec.absent_posts, []);
+        let generated = Maze::generate_solvable(16, 16, 2026);
+        assert!(
+            generated.post_exists(8, 8),
+            "a maze with no file has every post"
+        );
+        let json = r#"{"name":"open","width":2,"height":2,"cell_size_m":0.18,"wall_thickness_m":0.012,
+            "start":[0,0],"goals":[[1,1]],"cells":[12,6,9,3]}"#;
+        let open: Maze = serde_json::from_str(json).unwrap();
+        assert!(
+            open.post_exists(1, 1),
+            "a JSON maze without absent posts has every post"
+        );
+
+        // the goal's centre post left out: a space where the `+` stands, in the wall line of post row 8
+        let centre_line = 2 + 2 * 8;
+        let ascii: String = apec
+            .to_ascii()
+            .lines()
+            .enumerate()
+            .map(|(i, line)| {
+                line.chars()
+                    .enumerate()
+                    .map(|(j, c)| if (i, j) == (centre_line, 32) { ' ' } else { c })
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let lacking = Maze::from_ascii(&ascii, "lacking").unwrap();
+        assert_eq!(lacking.absent_posts, vec![(8, 8)]);
+        assert_eq!(lacking.cells, apec.cells);
+        let again = Maze::from_ascii(&lacking.to_ascii(), "again").unwrap();
+        assert_eq!(
+            again.absent_posts,
+            vec![(8, 8)],
+            "ASCII keeps the absent post"
+        );
+        let json_again: Maze =
+            serde_json::from_str(&serde_json::to_string(&lacking).unwrap()).unwrap();
+        assert_eq!(json_again.absent_posts, vec![(8, 8)], "JSON keeps it");
+
+        let at_centre = |maze: &Maze| {
+            let p = 8.0 * maze.cell_size_m;
+            maze.local_obstacles(8, 8, 1).iter().any(|r| {
+                r.max_x - r.min_x < 0.02
+                    && r.max_y - r.min_y < 0.02
+                    && (r.min_x + r.max_x - 2.0 * p).abs() < 1e-4
+                    && (r.min_y + r.max_y - 2.0 * p).abs() < 1e-4
+            })
+        };
+        assert!(at_centre(&apec), "the physics and sensors meet the post");
+        assert!(!at_centre(&lacking), "they pass where it is absent");
+
+        let record = crate::record::MazeOwned::of(&lacking).unwrap();
+        assert_eq!(record.to_maze(), lacking, "the tape keeps it");
+        let mut walled = lacking.clone();
+        walled.set_wall(7, 7, CardinalDir::North, true);
+        assert!(
+            walled.post_exists(8, 8),
+            "a new wall puts back the posts at its ends"
+        );
+    }
+
+    #[test]
+    fn the_solver_gets_a_flag_for_each_post() {
+        let mut lacking = Maze::load_from_path(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../assets/mazes/apec_classic_16x16.maze"),
+        )
+        .unwrap();
+        lacking.absent_posts = vec![(8, 8)];
+        lacking.validate().unwrap();
+        let config = crate::contract::config(
+            &lacking,
+            &RobotProfile::default(),
+            &CadModel::default_classic_chassis(),
+            &SimSettings::default(),
+        )
+        .unwrap();
+        let flagged: Vec<usize> = (0..config.absent_posts.len())
+            .filter(|&i| config.absent_posts.get(i) == Some(&true))
+            .collect();
+        assert_eq!(
+            flagged,
+            [mm_api::post_index(16, 8, 8)],
+            "the solver is told"
+        );
+        assert_eq!(config.absent_posts.len(), 17 * 17, "a flag for each post");
+        let arena = open_arena(8, 8);
+        let config = crate::contract::config(
+            &arena,
+            &RobotProfile::default(),
+            &CadModel::default_classic_chassis(),
+            &SimSettings::default(),
+        )
+        .unwrap();
+        let absent = config.absent_posts.iter().filter(|&&a| a).count();
+        assert_eq!(
+            absent,
+            arena.absent_posts.len(),
+            "an open arena has no limit"
+        );
+    }
+
+    #[test]
     fn test_cornering_traction_breakaway_physics() {
-        // Open 8x8 arena (only perimeter walls) so we isolate pure tire cornering physics
-        let maze = Maze::empty_enclosed(8, 8);
+        // an open arena, outer walls only, so the tyres alone decide the cornering
+        let maze = open_arena(8, 8);
         let cad = CadModel::default_classic_chassis();
 
         // Cornering at 1.05 m/s with 20 deg steering (~0.75 G lateral centripetal load):
@@ -183,7 +311,7 @@ mod tests {
     /// The classic mouse after one physics step of `cmd` from going straight ahead at `vx_mps`: its forward and yaw
     /// acceleration.
     fn one_step(profile: &RobotProfile, vx_mps: f32, cmd: &Drive) -> (f32, f32) {
-        let maze = Maze::empty_enclosed(8, 8);
+        let maze = open_arena(8, 8);
         let cad = CadModel::default_classic_chassis();
         let start = Position::bounded(0.72);
         let mut state = PhysicsState::new_at_pose(start, start, Angle::bounded(0.0));
@@ -285,7 +413,7 @@ mod tests {
 
     #[test]
     fn a_spin_reaches_its_yaw_rate_sooner_than_the_old_58_rad_per_s2_cap_allowed() {
-        let maze = Maze::empty_enclosed(8, 8);
+        let maze = open_arena(8, 8);
         let cad = CadModel::default_classic_chassis();
         let profile = RobotProfile::default();
         let start = Position::bounded(0.72);

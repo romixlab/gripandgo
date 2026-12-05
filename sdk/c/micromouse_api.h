@@ -28,6 +28,10 @@ extern "C" {
 /** The most goal cells a run has. */
 #define MM_GOALS_MAX 4u
 
+/** The most posts a maze has, 256 by 256 for the largest maze of 255 cells a side, and the bytes of their flags. */
+#define MM_POSTS_MAX 65536u
+#define MM_POST_FLAG_BYTES_MAX (MM_POSTS_MAX / 8u)
+
 /** The longest status line, in bytes, without its terminating NUL. */
 #define MM_STATUS_LEN_MAX 63u
 
@@ -75,7 +79,22 @@ typedef struct MmConfig {
     /** Time between two `mm_step` calls. */
     uint32_t step_period_us;
     MmRobot robot;
+    /**
+     * One bit for each post, set where the maze lacks it; `mm_post_absent` reads it. Posts run row by row from the
+     * south, west to east within a row, from 0 at the maze's south-west corner: post `row * (maze_width + 1) + col`
+     * is bit `i % 8` of byte `i / 8`. No wall meets an absent post.
+     */
+    uint8_t absent_posts[MM_POST_FLAG_BYTES_MAX];
 } MmConfig;
+
+/** Whether the maze of `config` lacks the post at `col`, `row`; 0 for a post outside the maze. */
+static inline int mm_post_absent(const MmConfig* config, uint32_t col, uint32_t row) {
+    if (col > config->maze_width || row > config->maze_height) {
+        return 0;
+    }
+    uint32_t i = row * ((uint32_t)config->maze_width + 1u) + col;
+    return (config->absent_posts[i / 8u] >> (i % 8u)) & 1u;
+}
 
 /** The five rangefinders, from each sensor to the wall it sees. */
 typedef struct MmRanges {

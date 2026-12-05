@@ -211,12 +211,7 @@ fn c_conversions_match_exact_units() {
         }
     };
     for x in floats {
-        for helper in [
-            "mm_to_micro",
-            "mm_to_milli",
-            "mm_to_nano",
-            "mm_deg_to_urad",
-        ] {
+        for helper in ["mm_to_micro", "mm_to_milli", "mm_to_nano", "mm_deg_to_urad"] {
             writeln!(
                 program,
                 "    {{ bool ok = {helper}({}, &o); i(ok, o); }}",

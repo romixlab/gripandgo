@@ -71,6 +71,10 @@ pub struct Maze {
     pub goals: Vec<(u32, u32)>,
     /// Row-major `row * width + col` bitmask (`WALL_NORTH | WALL_EAST | WALL_SOUTH | WALL_WEST`).
     pub cells: Vec<u8>,
+    /// The posts the maze lacks, as `(col, row)` from 0 at the south-west corner to `(width, height)`; every other
+    /// post stands. No wall meets an absent post: [`Self::set_wall`] puts back the posts a new wall needs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub absent_posts: Vec<(u32, u32)>,
 }
 
 impl Maze {
@@ -87,6 +91,7 @@ impl Maze {
             start: (0, 0),
             goals: Self::default_center_goals(w, h),
             cells: vec![0u8; (w * h) as usize],
+            absent_posts: Vec::new(),
         };
         maze.enforce_perimeter();
         // Classic Micromouse rule: start cell (0,0) has wall on East so mouse starts facing North
@@ -149,6 +154,10 @@ impl Maze {
             return;
         };
         set_bit(bits, dir.bit());
+        if present {
+            let ends = Self::wall_ends(col, row, dir);
+            self.absent_posts.retain(|post| !ends.contains(post));
+        }
 
         if let Some((nc, nr)) = self.neighbor(col, row, dir)
             && let Some(bits) = self.cell_bits_mut(nc, nr)
@@ -264,6 +273,7 @@ impl Maze {
             start: (0, 0),
             goals: Self::default_center_goals(w, h),
             cells: vec![WALL_NORTH | WALL_EAST | WALL_SOUTH | WALL_WEST; (w * h) as usize],
+            absent_posts: Vec::new(),
         };
 
         // Simple xorshift64* PRNG so generation is deterministic across platforms without extra deps
@@ -381,8 +391,8 @@ impl Maze {
     }
 
     /// Check what a maze from outside must hold before it is used: a size within
-    /// `1..=MAZE_SIDE_CELLS_MAX` per side, one wall byte per cell, start and goals inside, and at most
-    /// [`mm_api::GOALS_MAX`] goals.
+    /// `1..=MAZE_SIDE_CELLS_MAX` per side, one wall byte per cell, start and goals inside, at most
+    /// [`mm_api::GOALS_MAX`] goals, and absent posts inside the maze and clear of walls.
     pub fn validate(&self) -> Result<(), String> {
         let side_ok = |side: u32| (1..=MAZE_SIDE_CELLS_MAX).contains(&side);
         if !side_ok(self.width) || !side_ok(self.height) {
@@ -406,6 +416,15 @@ impl Maze {
         }
         if let Some(goal) = self.goals.iter().find(|&&g| !inside(g)) {
             return Err(format!("goal {goal:?} lies outside the maze"));
+        }
+        if let Some(post) = self
+            .absent_posts
+            .iter()
+            .find(|&&(c, r)| c > self.width || r > self.height || self.post_meets_wall(c, r))
+        {
+            return Err(format!(
+                "absent post {post:?} lies outside the maze or a wall meets it"
+            ));
         }
         if self.goals.len() > mm_api::GOALS_MAX {
             return Err(format!(
@@ -439,17 +458,19 @@ impl Maze {
             self.name, self.cell_size_m, self.wall_thickness_m
         );
 
+        let post = |c: u32, r: u32| if self.post_exists(c, r) { '+' } else { ' ' };
         for r in (0..self.height).rev() {
             // Top wall line of row `r`
             for c in 0..self.width {
-                out.push('+');
+                out.push(post(c, r + 1));
                 if self.has_wall(c, r, CardinalDir::North) {
                     out.push_str("---");
                 } else {
                     out.push_str("   ");
                 }
             }
-            out.push_str("+\n");
+            out.push(post(self.width, r + 1));
+            out.push('\n');
 
             // Cell interior & West/East wall line of row `r`
             for c in 0..self.width {
@@ -476,7 +497,7 @@ impl Maze {
 
         // Bottom South boundary of row 0
         for c in 0..self.width {
-            out.push('+');
+            out.push(post(c, 0));
             if self.has_wall(c, 0, CardinalDir::South) {
                 out.push_str("---");
             } else {
@@ -538,6 +559,7 @@ impl Maze {
             start: (0, 0),
             goals: Vec::new(),
             cells: vec![0u8; (width * height) as usize],
+            absent_posts: Vec::new(),
         };
 
         let mut found_start = false;
@@ -578,6 +600,17 @@ impl Maze {
                         }
                         _ => {}
                     }
+                }
+            }
+        }
+
+        // a post stands where its wall line has `+`, or any mark but a space; one a wall meets stands always
+        for (post_row, line) in (0..=height).rev().zip(grid_lines.iter().step_by(2)) {
+            for post_col in 0..=width {
+                if char_at(line, (post_col * 4) as usize) == ' '
+                    && !maze.post_meets_wall(post_col, post_row)
+                {
+                    maze.absent_posts.push((post_col, post_row));
                 }
             }
         }
@@ -655,7 +688,7 @@ impl Maze {
             }
         }
 
-        // Add corner posts (skipping interior post of open 2x2 goal room if no walls touch it)
+        // the posts that stand
         for pr in r_min..=(r_max + 1) {
             for pc in c_min..=(c_max + 1) {
                 if self.post_exists(pc, pr) {
@@ -674,18 +707,31 @@ impl Maze {
         rects
     }
 
-    /// In Micromouse, every grid vertex has a 12mmx12mm post EXCEPT an interior vertex
-    /// where all 4 incident wall slots are empty (such as the center of the 2x2 goal).
+    /// The posts at either end of the wall of `(col, row)` toward `dir`.
+    fn wall_ends(col: u32, row: u32, dir: CardinalDir) -> [(u32, u32); 2] {
+        match dir {
+            CardinalDir::North => [(col, row + 1), (col + 1, row + 1)],
+            CardinalDir::East => [(col + 1, row), (col + 1, row + 1)],
+            CardinalDir::South => [(col, row), (col + 1, row)],
+            CardinalDir::West => [(col, row), (col, row + 1)],
+        }
+    }
+
+    /// Whether the post at `(post_col, post_row)` stands: every post does but those [`Self::absent_posts`] lists.
     pub fn post_exists(&self, post_col: u32, post_row: u32) -> bool {
+        !self.absent_posts.contains(&(post_col, post_row))
+    }
+
+    /// Whether a wall meets the post at `(post_col, post_row)`; the maze's outer walls meet every post on its edge.
+    pub fn post_meets_wall(&self, post_col: u32, post_row: u32) -> bool {
         if post_col == 0 || post_row == 0 || post_col >= self.width || post_row >= self.height {
             return true;
         }
-        // Check the 4 wall edges meeting at (post_col, post_row)
-        let n_edge = self.has_wall(post_col - 1, post_row, CardinalDir::East);
-        let s_edge = self.has_wall(post_col - 1, post_row - 1, CardinalDir::East);
-        let e_edge = self.has_wall(post_col, post_row - 1, CardinalDir::North);
-        let w_edge = self.has_wall(post_col - 1, post_row - 1, CardinalDir::North);
-        n_edge || s_edge || e_edge || w_edge
+        let (c, r) = (post_col - 1, post_row - 1);
+        self.has_wall(c, r, CardinalDir::North)
+            || self.has_wall(c, r, CardinalDir::East)
+            || self.has_wall(post_col, post_row, CardinalDir::South)
+            || self.has_wall(post_col, post_row, CardinalDir::West)
     }
 
     pub fn all_wall_rects(&self) -> Vec<ObstacleRect> {

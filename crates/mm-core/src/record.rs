@@ -101,6 +101,11 @@ pub struct Maze<'i> {
     pub goals: RefVec<'i, Cell>,
     /// The walls of each cell, row by row from the south, west to east in a row.
     pub walls: RefVec<'i, CellWalls>,
+    /// A flag for each post, `true` where the maze lacks it, as the solver contract orders them
+    /// (`mm_api::post_index`); none in a run recorded before, when every post stood.
+    #[since = "w1.1"]
+    #[default = Default::default()]
+    pub absent_posts: RefVec<'i, bool>,
 }
 
 /// How a CAD file's numbers are read.
@@ -292,6 +297,7 @@ impl MazeOwned {
                 .map(|&g| cell("goal cell", g))
                 .collect::<Result<_, _>>()?,
             walls,
+            absent_posts: crate::contract::absent_posts(maze),
         })
     }
 
@@ -319,6 +325,11 @@ impl MazeOwned {
                         | bit(w.south, WALL_SOUTH)
                         | bit(w.west, WALL_WEST)
                 })
+                .collect(),
+            absent_posts: (0..=u32::from(self.height))
+                .flat_map(|row| (0..=u32::from(self.width)).map(move |col| (col, row)))
+                .zip(&self.absent_posts)
+                .filter_map(|(post, &absent)| absent.then_some(post))
                 .collect(),
         }
     }

@@ -10,10 +10,14 @@ The contract is a wire_weaver API, defined once in the `mm_api` crate (`crates/m
 
 A run makes two kinds of calls:
 
-1. `init(config)`, once before the first tick. The `Config` holds the maze's size, start and goal cells, the cell size, the tick period and the robot's build. It holds no walls: the solver finds them with its sensors.
+1. `init(config)`, once before the first tick. The `Config` holds the maze's size, start and goal cells, the cell size, the tick period, the robot's build and the posts the maze lacks. It holds no walls: the solver finds them with its sensors.
 2. `step(frame)`, once per sensor tick, 50 times a second by default. The `SensorFrame` holds the five rangefinders, the wall flags, the gyroscope and accelerometer, and the wheel odometry. The solver answers with a `Reply`: a drive `Command` and a status line for people.
 
 The robot's build gives its size, mass, tyre friction, the motors' largest force and the body's yaw moment of inertia. From these a solver works out how hard the robot can turn: the motors push the wheels apart with a couple of `motor_force_max * wheel_track / 2`, and the yaw inertia turns that couple into a yaw acceleration. A host of contract version w1.0 sends no motor force or inertia, and a solver reads both as 0.
+
+A post stands at every corner where cells meet, unless the maze leaves it out. Some mazes leave out the post at the centre of the goal area, for example, so that a robot may cut across it. `Config::absent_posts` holds one flag for each post, `true` where the maze lacks it. The posts run row by row from the south and west to east within a row, from 0 at the maze's south-west corner, so a 16 by 16 maze has 17 × 17 flags; `post_index` gives a post's place. On the wire each flag is one bit. No wall meets an absent post.
+
+In C, `MmConfig::absent_posts` holds the same flags as bits, room for the largest maze, and `mm_post_absent(config, col, row)` reads one. A host of contract version w1.0 sends no flags, and then every post stands.
 
 ```mermaid
 sequenceDiagram

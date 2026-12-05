@@ -105,6 +105,29 @@ fn cell(
     })
 }
 
+/// A flag for each post of `maze`, `true` where it lacks the post, in the contract's order (`mm_api::post_index`):
+/// row by row from the south, west to east within a row.
+pub fn absent_posts(maze: &Maze) -> Vec<bool> {
+    (0..=maze.height)
+        .flat_map(|row| (0..=maze.width).map(move |col| !maze.post_exists(col, row)))
+        .collect()
+}
+
+/// The robot's build as the contract's: the profile `robot` on the chassis `cad`.
+fn robot_build(robot: &RobotProfile, cad: &CadModel) -> Result<Robot, ConvertError> {
+    Ok(Robot {
+        length: quantize("robot length", metres::<BodyLength>(cad.length_m))?,
+        width: quantize("robot width", metres::<Width>(cad.width_m))?,
+        wheel_track: quantize("wheel_track", robot.wheel_track(cad))?,
+        wheelbase: quantize("wheelbase", robot.wheelbase(cad))?,
+        mass: quantize("mass", robot.mass)?,
+        mu_static: quantize("mu_static", robot.mu_static)?,
+        mu_kinetic: quantize("mu_kinetic", robot.mu_kinetic)?,
+        motor_force_max: quantize("motor_force_max", robot.motor_force())?,
+        yaw_inertia: quantize("yaw_inertia", robot.yaw_inertia(cad))?,
+    })
+}
+
 /// The run's setup as the solver gets it in `init`.
 ///
 /// # Errors
@@ -139,17 +162,8 @@ pub fn config(
         )?,
         start: cell("start col", "start row", maze.start)?,
         goals,
-        robot: Robot {
-            length: quantize("robot length", metres::<BodyLength>(cad.length_m))?,
-            width: quantize("robot width", metres::<Width>(cad.width_m))?,
-            wheel_track: quantize("wheel_track", robot.wheel_track(cad))?,
-            wheelbase: quantize("wheelbase", robot.wheelbase(cad))?,
-            mass: quantize("mass", robot.mass)?,
-            mu_static: quantize("mu_static", robot.mu_static)?,
-            mu_kinetic: quantize("mu_kinetic", robot.mu_kinetic)?,
-            motor_force_max: quantize("motor_force_max", robot.motor_force())?,
-            yaw_inertia: quantize("yaw_inertia", robot.yaw_inertia(cad))?,
-        },
+        robot: robot_build(robot, cad)?,
+        absent_posts: absent_posts(maze),
     })
 }
 

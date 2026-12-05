@@ -135,6 +135,24 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Fix: the body's force is the tyres' force less `f_roll`; the motors still pay for it within their bounds.
   - Where: `crates/mm-core/src/physics.rs` (`step_vehicle_physics`: `f_roll` and `fx_dem` in step 3, `dvx_dt` in
     step 6).
+- ✅ **SIM-11 maze-posts**
+  - A post stands at every corner where cells meet, unless the maze leaves it out. `Maze::absent_posts` lists the
+    posts a maze lacks, with no limit; no wall meets one, and a wall set later puts its posts back. Before, the
+    simulator left out every post no wall met, the goal area's centre post included.
+  - An ASCII `.maze` file marks an absent post with a space for its `+`; a `.toml` or `.json` maze lists
+    `absent_posts`. A maze file that says nothing, and a generated maze, has every post.
+  - The physics, the rangefinders and the 2D view meet the posts that stand. The tape's `record::Maze` (mm-core
+    w1.1) and the solver contract's `Config::absent_posts` carry a flag for each post, one bit on the wire, in the
+    order of `mm_api::post_index`. C has them as bits of `MmConfig::absent_posts`, room for a maze of 255 cells a
+    side, and reads one with `mm_post_absent`.
+  - The reference solver's runs with the classic mouse do not change: APEC 10.11 s to the goal, a 4.08 s fast run,
+    over at 36.2 s; seed 2026 17.89 s, 5.82 s, 57.5 s. No hits or slips with any robot on the bundled mazes and
+    seeds 1 to 40.
+  - Where: `crates/mm-core/src/maze.rs` (`absent_posts`, `post_exists`, `from_ascii`, `to_ascii`, `validate`),
+    `contract.rs` (`config`), `record.rs` (`Maze`).
+  - Tested: `every_post_stands_unless_the_maze_says_it_does_not`,
+    `test_maze_file_with_inconsistent_grid_is_rejected`, `the_c_config_carries_a_bit_for_each_post`, the ABI
+    layout test (`mm_post_absent`).
 
 ## Solvers (`SDK`)
 

@@ -20,7 +20,7 @@ fn layout() -> Vec<(String, usize)> {
     fields!(out, MmRobot: length_um, width_um, wheel_track_um, wheelbase_um, mass_mg, mu_static_milli, mu_kinetic_milli,
         motor_force_max_mn, yaw_inertia_g_mm2);
     fields!(out, MmConfig: maze_width, maze_height, goal_count, start, goals, cell_size_um, wall_thickness_um,
-        step_period_us, robot);
+        step_period_us, robot, absent_posts);
     fields!(out, MmRanges: front_um, front_left_um, front_right_um, left_um, right_um);
     fields!(out, MmWalls: front, left, right, front_left, front_right);
     fields!(out, MmImu: yaw_urad, yaw_rate_urad_per_s, accel_long_mm_per_s2, accel_lat_mm_per_s2);
@@ -43,7 +43,10 @@ fn rust_mirror_matches_the_c_header() {
     for (expr, _) in &layout {
         writeln!(program, "    printf(\"%zu\\n\", (size_t){expr});").unwrap();
     }
-    writeln!(program, "    printf(\"%u %u %u\\n\", MM_ABI_VERSION, MM_GOALS_MAX, MM_STATUS_LEN_MAX);\n    return 0;\n}}").unwrap();
+    writeln!(program, "    printf(\"%u %u %u %u\\n\", MM_ABI_VERSION, MM_GOALS_MAX, MM_POSTS_MAX, MM_STATUS_LEN_MAX);").unwrap();
+    // post (8, 8) of a 16 by 16 maze, 17 posts a row, is post 144: bit 0 of byte 18
+    writeln!(program, "    static MmConfig c;\n    c.maze_width = 16;\n    c.maze_height = 16;\n    c.absent_posts[18] = 1;").unwrap();
+    writeln!(program, "    printf(\"%d %d %d\\n\", mm_post_absent(&c, 8, 8), mm_post_absent(&c, 9, 8), mm_post_absent(&c, 17, 8));\n    return 0;\n}}").unwrap();
     let src = dir.join("abi.c");
     let bin = dir.join("abi");
     std::fs::write(&src, program).unwrap();
@@ -69,10 +72,16 @@ fn rust_mirror_matches_the_c_header() {
     assert_eq!(
         lines.next().unwrap(),
         format!(
-            "{MM_ABI_VERSION} {} {}",
+            "{MM_ABI_VERSION} {} {} {}",
             mm_api::GOALS_MAX,
+            mm_api::POSTS_MAX,
             mm_api::STATUS_LEN_MAX
         )
+    );
+    assert_eq!(
+        lines.next().unwrap(),
+        "1 0 0",
+        "mm_post_absent reads the post's bit"
     );
 }
 
@@ -195,4 +204,54 @@ fn a_library_without_the_contract_is_refused() {
         CSolver::load(std::path::Path::new("libm.so.6")),
         Err(LoadError::Missing("mm_abi_version"))
     ));
+}
+
+#[test]
+fn the_c_config_carries_a_bit_for_each_post() {
+    use mm_api::{Cell, Robot, post_index};
+    let robot = Robot {
+        length: mm_api::Length::bounded(96_000),
+        width: mm_api::Length::bounded(76_000),
+        wheel_track: mm_api::Length::bounded(65_000),
+        wheelbase: mm_api::Length::bounded(52_000),
+        mass: mm_api::Mass::bounded(95_000),
+        mu_static: mm_api::Friction::bounded(850),
+        mu_kinetic: mm_api::Friction::bounded(600),
+        motor_force_max: mm_api::Force::bounded(1_350),
+        yaw_inertia: mm_api::MomentOfInertia::bounded(72_000),
+    };
+    let centre = post_index(16, 8, 8);
+    let absent_posts = (0..17 * 17).map(|i| i == centre).collect();
+    let mut config = mm_api::ConfigOwned {
+        maze_width: 16,
+        maze_height: 16,
+        cell_size: mm_api::Length::bounded(180_000),
+        wall_thickness: mm_api::Length::bounded(12_000),
+        step_period: mm_api::Period::bounded(20_000),
+        start: Cell { col: 0, row: 0 },
+        goals: vec![Cell { col: 7, row: 7 }],
+        robot,
+        absent_posts,
+    };
+    let c = MmConfig::from_config(&config).unwrap();
+    // post (8, 8) of a maze 17 posts wide is post 144: bit 0 of byte 18
+    assert_eq!(c.absent_posts[18], 1);
+    assert_eq!(
+        c.absent_posts.iter().map(|b| b.count_ones()).sum::<u32>(),
+        1
+    );
+    assert_eq!(c.robot.motor_force_max_mn, 1_350);
+    assert_eq!(c.robot.yaw_inertia_g_mm2, 72_000);
+    config.absent_posts = Vec::new();
+    let c = MmConfig::from_config(&config).unwrap();
+    assert!(
+        c.absent_posts.iter().all(|&b| b == 0),
+        "no flags: every post stands"
+    );
+    config.absent_posts = vec![false; 17 * 16];
+    assert_eq!(
+        MmConfig::from_config(&config).unwrap_err(),
+        mm_api::SolverFault::Unsupported,
+        "a flag for each post, or none"
+    );
 }

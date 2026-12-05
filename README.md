@@ -27,6 +27,7 @@ A Linux-native desktop application (`mmsim-gui`) and full-featured companion CLI
   - Vivid gradient trail (`Run Progress` spectrum or `Speed & Grip` mode highlighting tire slip in red-orange).
   - Play, Pause (`Space`), Reset (`R`), single-tick `Step` (Shift+click: one physics step; keys L and J forward and back, K play), speed presets (`0.25x` – `10x`), and timeline scrubbing.
   - Built-in interactive **Wall Editor** in the GUI + ASCII `.maze` / `.toml` / `.json` support.
+  - A post stands at every corner unless the maze leaves it out: a space for its `+` in a `.maze` file, `absent_posts` in `.toml` / `.json`.
 - **Powerhouse Companion CLI (`mmsim`)**:
   - Headless runs, high-DPI **PNG** & **SVG** trail rendering, **CSV** exports, replays of recorded runs, multi-parameter **weight $\times$ traction sweeps**, maze generation/editing, CAD analysis, and one-command project scaffolding.
 
