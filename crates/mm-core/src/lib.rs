@@ -516,12 +516,14 @@ mod tests {
             SolverLink::in_process(Spinner).unwrap(),
         )
         .unwrap();
-        for step in 1..=150_000u64 {
+        for step in 1..150_000u64 {
             sim.advance_by(0.001).unwrap();
-            // the tick before step n + 1 fires at n = 0, 20, 40, ...
-            assert_eq!(sim.sensor_ticks, (step - 1) / 20 + 1, "after step {step}");
+            // the ticks at n = 0, 20, 40, ...: one due at the end of step n is taken in it
+            assert_eq!(sim.sensor_ticks, step / 20 + 1, "after step {step}");
         }
+        sim.advance_by(0.001).unwrap();
         assert!(sim.is_finished());
+        assert_eq!(sim.sensor_ticks, 7_500, "none after the run's last step");
     }
 
     #[test]

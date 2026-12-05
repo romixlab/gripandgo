@@ -181,6 +181,8 @@ pub struct SimulationSession {
     next_sensor_step: u64,
     pub sensor_ticks: u64,
     wall_contact_latch: bool,
+    /// The solver stopped the robot at the last tick: the run ends with the physics step after it.
+    stop_after_step: bool,
 
     pub first_goal_time_s: Option<f32>,
     pub solver_completed: bool,
@@ -246,6 +248,7 @@ impl SimulationSession {
             next_sensor_step: 0,
             sensor_ticks: 0,
             wall_contact_latch: false,
+            stop_after_step: false,
             first_goal_time_s: None,
             solver_completed: false,
             total_distance_m: 0.0,
@@ -306,7 +309,7 @@ impl SimulationSession {
         self.next_sensor_step += u64::from(self.settings.sensor_every_steps());
 
         if self.last_drive == Drive::Stop && self.state.speed().get() < 0.04 {
-            self.solver_completed = true;
+            self.stop_after_step = true;
         }
         Ok(())
     }
@@ -350,11 +353,15 @@ impl SimulationSession {
                 break;
             }
 
-            // the solver ticks every `sensor_every_steps` physics steps, counted exactly
+            // the solver ticks every `sensor_every_steps` physics steps, counted exactly: the first at the start
             if self.physics_step_count >= self.next_sensor_step {
                 self.poll_solver(observer.as_deref_mut())?;
             }
             self.step_physics(dt, dt_phys, observer.as_deref_mut());
+            // a tick due at the end of this step is taken in it, so an advance that ends there holds its sample
+            if !self.is_finished() && self.physics_step_count >= self.next_sensor_step {
+                self.poll_solver(observer.as_deref_mut())?;
+            }
         }
         Ok(())
     }
@@ -380,7 +387,7 @@ impl SimulationSession {
         self.sim_time_s = (self.physics_step_count as f32) * dt_phys;
 
         let tally = self.tally_step(prev_x, prev_y);
-        if self.last_drive == Drive::Stop && tally.speed < 0.025 {
+        if self.stop_after_step || (self.last_drive == Drive::Stop && tally.speed < 0.025) {
             self.solver_completed = true;
         }
         if let Some(observer) = observer {

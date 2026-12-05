@@ -8,9 +8,11 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 
 - ✅ **SIM-1 cornering-physics**
   - Rigid-body chassis at 1 kHz: tyre load, static and kinetic friction, friction circle, sideslip, wall and post collisions.
-  - The solver ticks every `physics_hz / sensor_hz` physics steps (rounded), counted in whole steps.
+  - The solver ticks every `physics_hz / sensor_hz` physics steps (rounded), counted in whole steps. A tick due at
+    the end of a step is taken in that step, so an advance that ends on a tick holds its sensor sample.
   - Where: `crates/mm-core/src/physics.rs`, `sim.rs`.
-  - Tested: `the_solver_ticks_every_twentieth_physics_step_for_a_whole_run`.
+  - Tested: `the_solver_ticks_every_twentieth_physics_step_for_a_whole_run`,
+    `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`.
 - ✅ **SIM-2 cad-chassis**
   - STL and OBJ import: bounds, volume, centre of mass, yaw inertia, collision hull.
   - Where: `crates/mm-core/src/cad.rs`.
@@ -294,7 +296,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     both ways on the `sim` clock. A cursor put on the timeline pauses the run and stays at its tick; the view shows
     the step at or before it. While live, the cursor and the maze view stand at the tape's live edge, the tick up to
     which every track is written, so every lane holds a value at the cursor. Step moves to the next sensor
-    tick (20 ms at 50 Hz); Shift+Step and the scrubber move one physics step (1 ms). Step's tooltip says both and names the keys. As in a video editor, L steps forward and J
+    tick (20 ms at 50 Hz), where the sensor lanes show that tick's sample; Shift+Step and the scrubber move one physics
+    step (1 ms). Step's tooltip says both and names the keys. As in a video editor, L steps forward and J
     back a sensor tick, Shift+L and Shift+J one physics step, and K plays and pauses; no shortcut acts while a text
     field has focus.
   - The time under the timeline's pointer is a ring on the trail, and a timeline selection draws its stretch of
@@ -308,7 +311,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `the_live_cursor_is_the_covered_edge_the_maze_view_shows`, `while_live_every_lane_holds_a_value_at_the_cursor`,
     `a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one`,
     `a_step_moves_to_the_next_sensor_tick_along_the_tape_then_the_run_takes_it`,
-    `l_and_j_step_a_sensor_tick_shift_a_physics_step_and_k_plays`, `a_key_typed_into_a_text_field_does_not_step`.
+    `l_and_j_step_a_sensor_tick_shift_a_physics_step_and_k_plays`, `a_key_typed_into_a_text_field_does_not_step`,
+    `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`.
 - ✅ **GUI-7 eventfull-theme**
   - The whole app takes eventfull's dark theme, so the side panel, maze view and playback bar look like the
     timeline. egui's visuals come from eventfull's `Colors::DARK`: surfaces, raised fills, hairlines and ink levels.

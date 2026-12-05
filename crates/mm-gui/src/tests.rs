@@ -521,15 +521,12 @@ const LAYOUT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 const TALL_H: f32 = 4000.0;
 const TIMELINE_TALL_H: f32 = 3600.0;
 
-#[test]
-fn while_live_every_lane_holds_a_value_at_the_cursor() {
-    let mut app = demo_app();
-    app.playing = true;
-    let mut harness = egui_kittest::Harness::builder()
+/// `app` in a headless window with a timeline panel tall enough for every lane, as if the person dragged its edge up.
+fn tall_harness(app: MicromouseGuiApp) -> egui_kittest::Harness<'static, MicromouseGuiApp> {
+    let harness = egui_kittest::Harness::builder()
         .with_size(Vec2::new(SCREEN_W, TALL_H))
         .with_step_dt(1.0 / 60.0)
         .build_ui_state(|ui, app: &mut MicromouseGuiApp| app.render_ui(ui), app);
-    // a timeline panel tall enough for every lane, as if the person dragged its edge up
     let panel = egui::containers::panel::PanelState {
         outer_rect: Rect::from_min_max(
             Pos2::new(0.0, TALL_H - TIMELINE_TALL_H),
@@ -539,6 +536,14 @@ fn while_live_every_lane_holds_a_value_at_the_cursor() {
     harness
         .ctx
         .data_mut(|d| d.insert_persisted(egui::Id::new("timeline"), panel));
+    harness
+}
+
+#[test]
+fn while_live_every_lane_holds_a_value_at_the_cursor() {
+    let mut app = demo_app();
+    app.playing = true;
+    let mut harness = tall_harness(app);
     let mut read = std::collections::BTreeSet::new();
     let mut settled = 0;
     for _ in 0..LIVE_FRAMES {
@@ -585,6 +590,67 @@ fn while_live_every_lane_holds_a_value_at_the_cursor() {
         .map(|s| s.label)
         .collect();
     assert_eq!(read, series, "every series lane read at the cursor");
+}
+
+/// The sample index each `sensors.*` lane of `app`'s timeline shows at the cursor, by label, once its lanes are laid
+/// out with the cursor at `at`; none before they are.
+fn sensor_samples_at(
+    harness: &mut egui_kittest::Harness<'static, MicromouseGuiApp>,
+    at: Tick,
+) -> Option<Vec<(String, CursorSample)>> {
+    let timeline = harness.state_mut().timeline.widget_mut()?;
+    if !(0..2).any(|_| timeline.settle(LAYOUT_WAIT)) {
+        return None;
+    }
+    let mut samples = Vec::new();
+    for facts in timeline.tracks().facts() {
+        let Some(Body::Series(lane)) = timeline.body(facts.id) else {
+            continue;
+        };
+        let cursor = lane.cursor.as_ref()?;
+        if cursor.tick != at {
+            return None;
+        }
+        if facts.label.starts_with("sensors.") {
+            samples.push((facts.label.clone(), cursor.at));
+        }
+    }
+    Some(samples)
+}
+
+#[test]
+fn after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample() {
+    let mut app = demo_app();
+    app.advance(0.5);
+    app.sync_shown();
+    let mut harness = tall_harness(app);
+    // the first frames bind the fonts before the app draws or takes keys
+    harness.run_steps(2);
+    harness.key_press(egui::Key::L);
+    harness.step();
+    let app = harness.state_mut();
+    assert_eq!(
+        app.session.physics_steps(),
+        520,
+        "L takes the run to a tick"
+    );
+    let at = app.playhead().at;
+    assert_eq!(at, tick_of(520), "the cursor on the tick");
+    let samples = (0..LIVE_FRAMES)
+        .find_map(|_| {
+            harness.step();
+            sensor_samples_at(&mut harness, at)
+        })
+        .expect("the lanes laid out at the cursor");
+    assert!(!samples.is_empty(), "the sensor lanes are drawn");
+    for (label, sample) in samples {
+        // the 27th sample, 520 ms from the first
+        assert_eq!(
+            sample,
+            CursorSample::Exact(26),
+            "{label}: the tick's own sample"
+        );
+    }
 }
 
 #[test]
