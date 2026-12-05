@@ -509,7 +509,7 @@ fn the_series_tracks_listed_are_those_a_run_holds() {
         );
         assert_eq!(grid.scale, info.scale, "{}", info.label);
         assert!(
-            ["", "m", "m/s", "m/s²", "rad", "rad/s", "g", "°"].contains(&info.symbol),
+            ["", "m", "m/s", "m/s²", "rad", "rad/s", "g_n", "°"].contains(&info.symbol),
             "{}: {} is a unit without a prefix",
             info.label,
             info.symbol
@@ -991,6 +991,8 @@ fn the_runs_bundles_name_the_fields_of_every_typed_track() {
         ("run.robot wheel_speed_max", "3.500 m/s"),
         ("run.summary sensor_rate", "50.00 Hz"),
         ("run.summary total_sim_time", "2.000 s"),
+        // standard gravities take no prefix
+        ("run.summary peak_lateral_g", "0.1590 g_n"),
     ] {
         assert_eq!(shown.get(line).map(String::as_str), Some(value), "{line}");
     }

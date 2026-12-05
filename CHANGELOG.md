@@ -36,6 +36,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mmsim run --maze g1-16x16-2026` runs the generated maze of that id (CLI-3).
 - Every typed tape track states its crate's wire version, read from the crate's manifest (SIM-5).
 - Timeline lanes take colour families: motion, sensors, commands, states and faults, each lane its own shade (SIM-5).
+- Lateral g on tapes is in standard gravities and shows as "0.16 g_n", not a bare ratio (SIM-7).
 
 ### Changed
 

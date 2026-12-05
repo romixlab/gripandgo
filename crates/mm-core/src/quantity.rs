@@ -22,6 +22,8 @@ pub type Position<B = Unbounded> = Point<MazeCorner, Fixed<Meter, One, f32, B>>;
 pub type Speed<B = Unbounded> = Fixed<units::Speed, One, f32, B>;
 /// An acceleration, in m/s².
 pub type Acceleration<B = Unbounded> = Fixed<units::Acceleration, One, f32, B>;
+/// An acceleration in standard gravities (g_n, 9.80665 m/s² exactly): a lateral acceleration as people read it.
+pub type Gravities<B = Unbounded> = Fixed<units::StandardGravity, One, f32, B>;
 /// An angle or a heading, in radians.
 pub type Angle<B = Unbounded> = Fixed<units::Radian, One, f32, B>;
 /// An angle in degrees, as people read it.

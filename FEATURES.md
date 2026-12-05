@@ -95,6 +95,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `physics.rs` and `sensor.rs`.
   - Lengths name their quantity as the contract's do; positions are points from the maze's corner. Integrated and
     computed values are `MaybeNan`; the contract's edge refuses a NaN.
+  - Lateral acceleration in g is in standard gravities (`Gravities`, exact_units' `StandardGravity`, g_n), not a
+    bare ratio: the `physics.lateral_g` series and the summary's `peak_lateral_g` show as "0.16 g_n", unprefixed.
   - The formulas of a step run on the values' numbers: exact_units counts the radian as a dimension and has no
     trigonometry on its values.
   - The robot profile's TOML is unchanged. The session's settings and summary stay plain numbers; runs are kept

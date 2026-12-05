@@ -21,8 +21,8 @@ use crate::maze::{self, WALL_EAST, WALL_NORTH, WALL_SOUTH, WALL_WEST};
 use crate::maze_id::MazeId;
 use crate::physics::RobotProfile;
 use crate::quantity::{
-    BodyLength, Degrees, Distance, Force, Length, Mass, PathLength, Ratio, Speed, Thickness, Time,
-    Width,
+    BodyLength, Degrees, Distance, Force, Gravities, Length, Mass, PathLength, Ratio, Speed,
+    Thickness, Time, Width,
 };
 use exact_units::prefix::One;
 use exact_units::quantities::Height;
@@ -175,8 +175,8 @@ pub struct Summary<'i> {
     pub total_sim_time: Time,
     pub total_distance: Length<PathLength>,
     pub peak_speed: Speed,
-    /// The highest lateral acceleration, in g.
-    pub peak_lateral_g: Ratio,
+    /// The highest lateral acceleration, in standard gravities.
+    pub peak_lateral_g: Gravities,
     pub peak_slip_angle: Degrees,
     /// The share of the moving steps the tyres slid in.
     pub slip_fraction: Ratio,

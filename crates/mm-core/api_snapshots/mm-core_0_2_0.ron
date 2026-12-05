@@ -1,6 +1,6 @@
 // mm-core 0.2.0 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: c236910c81b9fb5199facbffee2fb98c7d29c5b5c251271811cddf1900add469
+// shrink_wrap sha256: d6d4078fc5cc573ca47af1986cd406cee8e053b0503828b31f3fc97d5d2636fe
 (magic: 2837124336, ww_self_version: (major: 0, minor: 8, patch: 0), root: (docs: [
     "The simulator\'s engine: CAD import, maze, sensors, cornering physics, the simulation session, the solver client and the 2D renderer.",
 ], crate_idx: 0, trait_name: "mm-core", items: [], compact_id: None, meta: None), types: [
@@ -328,6 +328,24 @@
         82,
         163,
     ]),
+    SkippedFullVersion(crate_idx: 1, type_name: "units::StandardGravity", signature: [
+        187,
+        62,
+        124,
+        221,
+        50,
+        164,
+        220,
+        43,
+        105,
+        175,
+        162,
+        171,
+        101,
+        142,
+        214,
+        201,
+    ]),
     SkippedFullVersion(crate_idx: 1, type_name: "units::Volume", signature: [
         191,
         10,
@@ -375,7 +393,7 @@
         ], slot: None, series_opaque: false),
         (ident: Some("length"), default: None, since: None, ty: Instance(type_idx: 0, args: [
             Type(Instance(type_idx: 14, args: [
-                Type(OutOfLine(type_idx: 21)),
+                Type(OutOfLine(type_idx: 22)),
                 Type(OutOfLine(type_idx: 12)),
             ])),
             Type(OutOfLine(type_idx: 3)),
@@ -401,7 +419,7 @@
             Type(OutOfLine(type_idx: 1)),
         ]), docs: [], slot: None, series_opaque: false),
         (ident: Some("volume"), default: None, since: None, ty: Instance(type_idx: 0, args: [
-            Type(OutOfLine(type_idx: 18)),
+            Type(OutOfLine(type_idx: 19)),
             Type(OutOfLine(type_idx: 3)),
             Type(NumericAny(Base(F32))),
             Type(OutOfLine(type_idx: 1)),
@@ -422,10 +440,10 @@
         ]), docs: [
             "The yaw moment of inertia per unit of mass.",
         ], slot: None, series_opaque: false),
-        (ident: Some("footprint_hull"), default: None, since: None, ty: Vec(OutOfLine(type_idx: 19)), docs: [
+        (ident: Some("footprint_hull"), default: None, since: None, ty: Vec(OutOfLine(type_idx: 20)), docs: [
             "The convex hull of the footprint, counter-clockwise, which collides with walls.",
         ], slot: None, series_opaque: false),
-        (ident: Some("projected"), default: None, since: None, ty: Vec(OutOfLine(type_idx: 22)), docs: [
+        (ident: Some("projected"), default: None, since: None, ty: Vec(OutOfLine(type_idx: 23)), docs: [
             "The chassis seen from above, back to front.",
         ], slot: None, series_opaque: false),
     ]), sparse: false, path: Some([
@@ -452,7 +470,7 @@
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "A triangle of the chassis seen from above, as the maze view draws it.",
     ], ident: "Triangle", generics: [], fields: Named([
-        (ident: Some("corners"), default: None, since: None, ty: Array(len: Fixed(3), ty: OutOfLine(type_idx: 19)), docs: [], slot: None, series_opaque: false),
+        (ident: Some("corners"), default: None, since: None, ty: Array(len: Fixed(3), ty: OutOfLine(type_idx: 20)), docs: [], slot: None, series_opaque: false),
         (ident: Some("height"), default: None, since: None, ty: Instance(type_idx: 0, args: [
             Type(OutOfLine(type_idx: 12)),
             Type(OutOfLine(type_idx: 3)),
@@ -553,7 +571,7 @@
         ], slot: None, series_opaque: false),
         (ident: Some("wall_thickness"), default: None, since: None, ty: Instance(type_idx: 0, args: [
             Type(Instance(type_idx: 14, args: [
-                Type(OutOfLine(type_idx: 28)),
+                Type(OutOfLine(type_idx: 29)),
                 Type(OutOfLine(type_idx: 12)),
             ])),
             Type(OutOfLine(type_idx: 3)),
@@ -562,16 +580,16 @@
         ]), docs: [
             "A wall from one face to the other.",
         ], slot: None, series_opaque: false),
-        (ident: Some("start"), default: None, since: None, ty: OutOfLine(type_idx: 29), docs: [], slot: None, series_opaque: false),
-        (ident: Some("goals"), default: None, since: None, ty: Vec(OutOfLine(type_idx: 29)), docs: [], slot: None, series_opaque: false),
-        (ident: Some("walls"), default: None, since: None, ty: Vec(OutOfLine(type_idx: 24)), docs: [
+        (ident: Some("start"), default: None, since: None, ty: OutOfLine(type_idx: 30), docs: [], slot: None, series_opaque: false),
+        (ident: Some("goals"), default: None, since: None, ty: Vec(OutOfLine(type_idx: 30)), docs: [], slot: None, series_opaque: false),
+        (ident: Some("walls"), default: None, since: None, ty: Vec(OutOfLine(type_idx: 25)), docs: [
             "The walls of each cell, row by row from the south, west to east in a row.",
         ], slot: None, series_opaque: false),
         (ident: Some("absent_posts"), default: Some(Bool(false)), since: Some((line: 1, revision: 1)), ty: Vec(Bool), docs: [
             "A flag for each post, `true` where the maze lacks it, as the solver contract orders them",
             "(`mm_api::post_index`); none in a run recorded before, when every post stood.",
         ], slot: None, series_opaque: false),
-        (ident: Some("id"), default: Some(Bool(false)), since: Some((line: 1, revision: 2)), ty: Option(some_ty: OutOfLine(type_idx: 26)), docs: [
+        (ident: Some("id"), default: Some(Bool(false)), since: Some((line: 1, revision: 2)), ty: Option(some_ty: OutOfLine(type_idx: 27)), docs: [
             "The generated maze this is, which its id gives again; none for a maze from a file, an edited one, or in a run",
             "recorded before.",
         ], slot: None, series_opaque: false),
@@ -621,7 +639,7 @@
         (ident: Some("cad_file"), default: None, since: None, ty: Option(some_ty: String), docs: [
             "The CAD file the chassis comes from, as the profile names it; none for the built-in chassis.",
         ], slot: None, series_opaque: false),
-        (ident: Some("cad_units"), default: None, since: None, ty: OutOfLine(type_idx: 23), docs: [], slot: None, series_opaque: false),
+        (ident: Some("cad_units"), default: None, since: None, ty: OutOfLine(type_idx: 24), docs: [], slot: None, series_opaque: false),
         (ident: Some("mass"), default: None, since: None, ty: Instance(type_idx: 0, args: [
             Type(OutOfLine(type_idx: 10)),
             Type(OutOfLine(type_idx: 2)),
@@ -752,12 +770,12 @@
             Type(OutOfLine(type_idx: 1)),
         ]), docs: [], slot: None, series_opaque: false),
         (ident: Some("peak_lateral_g"), default: None, since: None, ty: Instance(type_idx: 0, args: [
-            Type(OutOfLine(type_idx: 15)),
+            Type(OutOfLine(type_idx: 18)),
             Type(OutOfLine(type_idx: 3)),
             Type(NumericAny(Base(F32))),
             Type(OutOfLine(type_idx: 1)),
         ]), docs: [
-            "The highest lateral acceleration, in g.",
+            "The highest lateral acceleration, in standard gravities.",
         ], slot: None, series_opaque: false),
         (ident: Some("peak_slip_angle"), default: None, since: None, ty: Instance(type_idx: 0, args: [
             Type(OutOfLine(type_idx: 9)),

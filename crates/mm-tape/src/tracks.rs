@@ -298,7 +298,8 @@ pub(crate) type Channel<S, T> = (&'static str, fn(&S) -> T);
 /// The physics after each step: f32 in SI units, at the physics rate.
 pub(crate) const PHYSICS: &[SeriesTable<PhysicsState, f32>] = {
     use mm_core::quantity::{
-        Acceleration, Angle, Degrees, Length, MaybeNan, PathLength, Position, Ratio, Speed, YawRate,
+        Acceleration, Angle, Degrees, Gravities, Length, MaybeNan, PathLength, Position, Ratio,
+        Speed, YawRate,
     };
     &[
         SeriesTable {
@@ -355,9 +356,9 @@ pub(crate) const PHYSICS: &[SeriesTable<PhysicsState, f32>] = {
         },
         SeriesTable {
             path: &["physics", "lateral_g"],
-            unit: Some(unit_of::<Ratio<MaybeNan>>),
-            scale: scale_of::<Ratio<MaybeNan>>(),
-            symbol: "g",
+            unit: Some(unit_of::<Gravities<MaybeNan>>),
+            scale: scale_of::<Gravities<MaybeNan>>(),
+            symbol: "g_n",
             channels: &[("lateral_g", |s| s.lateral_g.get())],
         },
         SeriesTable {

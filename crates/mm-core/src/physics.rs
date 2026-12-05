@@ -4,8 +4,8 @@
 use crate::cad::{CadModel, CadUnits};
 use crate::maze::{Maze, ObstacleRect, saturating_i32};
 use crate::quantity::{
-    Acceleration, Angle, Degrees, Distance, Force, Length, Mass, MaybeNan, MomentOfInertia,
-    PathLength, Position, Ratio, Speed, Time, Width, YawRate, of_number,
+    Acceleration, Angle, Degrees, Distance, Force, Gravities, Length, Mass, MaybeNan,
+    MomentOfInertia, PathLength, Position, Ratio, Speed, Time, Width, YawRate, of_number,
 };
 use exact_units::Fixed;
 use serde::{Deserialize, Serialize};
@@ -173,7 +173,7 @@ pub struct PhysicsState {
     /// Ratio of demanded horizontal tire force to maximum static friction limit.
     pub traction_utilization: Ratio<MaybeNan>,
     /// Lateral acceleration expressed in G's (|`a_lat`| / 9.81).
-    pub lateral_g: Ratio<MaybeNan>,
+    pub lateral_g: Gravities<MaybeNan>,
     /// Chassis sideslip angle atan2(vy, |vx|).
     pub slip_angle: Degrees<MaybeNan>,
     /// True when tires have exceeded static grip and are sliding on kinetic friction.
