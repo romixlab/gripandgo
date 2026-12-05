@@ -592,6 +592,17 @@ fn while_live_every_lane_holds_a_value_at_the_cursor() {
     assert_eq!(read, series, "every series lane read at the cursor");
 }
 
+/// Takes the lists the worker finishes until the one drawn answers the newest request, with no frame run meanwhile:
+/// a list finished first may answer an older frame's request. False when no list comes within [`LAYOUT_WAIT`].
+fn settle_on_newest(timeline: &mut eventfull_timeline::widget::Timeline) -> bool {
+    while !timeline.settle(LAYOUT_WAIT) {
+        if !timeline.wait(LAYOUT_WAIT) {
+            return false;
+        }
+    }
+    true
+}
+
 #[test]
 fn a_live_layout_draws_nothing_past_its_cursor() {
     let mut app = demo_app();
@@ -604,9 +615,10 @@ fn a_live_layout_draws_nothing_past_its_cursor() {
         let Some(timeline) = harness.state_mut().timeline.widget_mut() else {
             continue;
         };
-        if !timeline.settle(LAYOUT_WAIT) {
-            continue;
-        }
+        assert!(
+            settle_on_newest(timeline),
+            "the lanes of the frame laid out"
+        );
         for facts in timeline.tracks().facts() {
             let Some(Body::Series(lane)) = timeline.body(facts.id) else {
                 continue;
