@@ -27,7 +27,7 @@ use std::process::ExitCode;
 #[derive(Parser)]
 #[command(
     name = "mmsim",
-    version,
+    version = env!("MM_VERSION"),
     about = "Micromouse Physics & Multi-Language Maze-Solving Simulator CLI"
 )]
 struct Cli {

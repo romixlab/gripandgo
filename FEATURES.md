@@ -402,6 +402,13 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     not read.
   - Where: `crates/mm-cli/src/main.rs` (`resolve_maze`).
   - Tested: `a_maze_id_runs_its_generated_maze`, through the binary.
+- ✅ **CLI-4 version-names-commit**
+  - `mmsim --version` and `mmsim-gui --version` (or `-V`) print the version, the git SHA, `-dirty` with local
+    changes, and the commit's time: `mmsim 0.2.0 (a1b2c3d, commit 5 Dec 2026 18:20 UTC)`. SHA and time are
+    `unknown` without git. `mmsim-gui` answers `--version` and `--help` without opening a window.
+  - Where: `build-info/build.rs` (both crates' build script), `crates/mm-cli/src/main.rs`,
+    `crates/mm-gui/src/main.rs`.
+  - Tested: `the_version_names_the_commit` (both binaries), `help_prints_the_usage`.
 
 ## Documentation (`DOC`)
 

@@ -58,7 +58,7 @@ impl std::error::Error for MainError {
 
 #[expect(
     clippy::print_stdout,
-    reason = "--help prints the usage on stdout and exits"
+    reason = "--help and --version print on stdout and exit"
 )]
 fn main() -> Result<(), MainError> {
     // a C or C++ solver runs in this executable's solver host subcommand, started by `mm_launch`
@@ -71,6 +71,7 @@ fn main() -> Result<(), MainError> {
         println!(
             "Usage: mmsim-gui [--maze <file>] [--algo <file|id>] [--cad <file>] [--record <file.wwt>] [--paused]"
         );
+        println!("       mmsim-gui --help | --version");
         println!();
         let builtins: Vec<&str> = mm_builtin::ALL.iter().map(|b| b.id).collect();
         println!(
@@ -82,6 +83,10 @@ fn main() -> Result<(), MainError> {
             "Every run is recorded to an eventfull project: a temporary one removed at exit, or the new"
         );
         println!("project at --record's path, kept.");
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("mmsim-gui {}", env!("MM_VERSION"));
         return Ok(());
     }
     let recording = recording_of(&args)?;

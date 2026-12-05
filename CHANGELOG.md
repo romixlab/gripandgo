@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- `mmsim --version` and `mmsim-gui --version` print version, git SHA and commit time (CLI-4).
 - Heading, pose and drive mode lanes draw as icons; the pose in the maze's outline (GUI-13).
 
 ### Changed

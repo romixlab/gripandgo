@@ -1,5 +1,8 @@
 //! `mmsim` driven through its binary, as a person runs it.
 
+#[path = "../../../../build-info/check.rs"]
+mod check;
+
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -37,4 +40,12 @@ fn a_maze_id_runs_its_generated_maze() {
         stderr.contains("it is no maze id: generator g2 is not in this build, which has g1"),
         "{stderr}"
     );
+}
+
+#[test]
+fn the_version_names_the_commit() {
+    let out = mmsim(&["--version"]);
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    check::assert_version_line(&stdout, "mmsim", env!("CARGO_PKG_VERSION"));
 }

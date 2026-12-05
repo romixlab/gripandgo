@@ -14,6 +14,7 @@ gripandgo is a micromouse simulator: rigid-body cornering physics at 1 kHz, a 3D
 
 | Path | Crate | What |
 |---|---|---|
+| `build-info/` | | The build script of both binaries, setting what `--version` prints, and the tests' check of it |
 | `crates/mm_api/` | `mm_api` | The solver contract: the wire_weaver API with `ww_si` fixed-point quantities |
 | `sdk/rust/` | `micromouse-sdk` | The `MicromouseSolver` trait and the server: `run` in a solver binary, in process for tests |
 | `sdk/c/` | | The C11 header, the C++20 wrapper, the generated `micromouse_units.h` and the vendored `sw_requantize` |

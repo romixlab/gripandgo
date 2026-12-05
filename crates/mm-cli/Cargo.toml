@@ -7,6 +7,8 @@ rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish = false
+# sets MM_VERSION for `--version`, the same script for both binaries
+build = "../../build-info/build.rs"
 description = "Full-featured CLI for Micromouse physics & maze-solving simulation"
 
 [[bin]]
