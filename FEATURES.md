@@ -35,12 +35,18 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - 🚧 **SIM-5 tape-recording**
   - Runs recorded at full rate as eventfull runs on ww_tape: series, state, span and instant tracks, one project per sweep.
   - `mmsim run --record PATH` writes one run, `mmsim sweep --record PATH` one run per sweep point into one project.
-  - Every track runs on the `sim` clock: nanoseconds from the run's start. At the defaults the physics series has a
-    period of exactly 1 ms, the sensor and command series one of exactly 20 ms.
+  - Every track runs on the `sim` clock: nanoseconds from the start of the project's first run. At the defaults the
+    physics series has a period of exactly 1 ms, the sensor and command series one of exactly 20 ms.
   - Track identities depend on names alone, so the runs of a sweep line up.
-  - Each run shows from tick 0 on, over the runs before it: a viewer shows the newest run whole. A reader in the
-    recording process sees the run as it is written, up to `RunRecorder::flush`. Each flush moves the run's live
-    edge (`RecordedRun::covered`, eventfull's `Store::covered`) to the newest step flushed.
+  - The runs of a project lie one after another on its time axis: run k starts where run k-1 ended plus the
+    project's run gap (`TapeProject::with_run_gap`, 1 s unless set; `mmsim sweep --run-gap-s`). Each track is one
+    lane across the runs; each run owns its stretch, from its start to the next run's. One run is recorded at a
+    time: a second `begin` while one is open is refused. A reader takes a run's start from its setup item, so its
+    `StepClock` gives ticks on the project's axis and seconds from the run's start. A reader in the recording
+    process sees the run as it is written, up to `RunRecorder::flush`. Each flush moves the run's live edge
+    (`RecordedRun::covered`, eventfull's `Store::covered`) to the newest step flushed.
+  - Open: a ruler of time since each run's start; eventfull's ruler measures from the project's tick 0 or a
+    pinned tick only.
   - Tracks: the physics state as f32 series with their exact_units unit, the sensor frame and the command as the
     contract's integers. Each series names its SI base unit (m/s, rad) and its type's scale of a stored number
     (1e-6 for µm/s). A viewer then writes values with SI prefixes. Phase, status and drive mode are state tracks,
@@ -78,7 +84,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `a_run_of_another_wire_line_is_refused_by_track`,
     `every_revision_of_the_line_reads_and_the_writer_refuses_a_design_line`,
     `stored_types_change_only_with_the_wire_bump_they_need`.
-    `a_run_shows_from_its_start_over_the_runs_before_it_while_it_is_written`,
+    `the_runs_of_a_project_lie_one_after_another_with_the_gap_between`,
+    `a_recorded_sweep_lays_its_runs_one_after_another` (mm-cli),
     `a_live_project_takes_one_setup_again_as_a_run_of_its_own`.
     Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,
     and a recorded 140 s C template run and 4-point sweep, read back.
@@ -309,6 +316,11 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - eventfull's timeline beside the maze view, its cursor and selection linked to the trail.
   - The app records every run it plays into one live eventfull project through `mm-tape`, each restart a run of its
     own. The project is in a temporary folder removed at exit, or at the new path `mmsim-gui --record PATH` names.
+    Each run lies after the run before it, `--run-gap-s` apart (1 s unless given). The timeline numbers a marker
+    at each run's start and draws every run; its ruler counts from the first run's start.
+  - The maze view shows the run whose stretch holds the cursor: its maze, robot and trail, as the tape holds them.
+    Live shows the newest run. Run time, first goal and the scrubber count from the run's own start. A step past an
+    earlier run's end goes to the next run's start; a replay plays on over the gap into the next runs.
   - A resizable timeline panel under the maze view shows that project. It has the physics, sensor and command
     series with their units, the heading wrapping at ±π. It has the solver's phase and status and the drive mode
     as coloured bands, each state while it is in force. Every typed item shows its
@@ -340,7 +352,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `a_step_moves_to_the_next_sensor_tick_along_the_tape_then_the_run_takes_it`,
     `l_and_j_step_a_sensor_tick_shift_a_physics_step_and_k_plays`, `a_key_typed_into_a_text_field_does_not_step`,
     `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`, `a_live_layout_draws_nothing_past_its_cursor`,
-    `stepping_keeps_the_cursor_in_view_as_live_follow_does`, `while_live_every_series_lane_ends_at_the_live_line`.
+    `stepping_keeps_the_cursor_in_view_as_live_follow_does`, `while_live_every_series_lane_ends_at_the_live_line`,
+    `a_restart_lies_after_the_run_before_it_and_the_cursor_shows_either`,
+    `each_run_of_one_setup_is_a_run_of_the_project_kept_at_its_path`.
 - ✅ **GUI-7 eventfull-theme**
   - The whole app takes eventfull's dark theme, so the side panel, maze view and playback bar look like the
     timeline. egui's visuals come from eventfull's `Colors::DARK`: surfaces, raised fills, hairlines and ink levels.

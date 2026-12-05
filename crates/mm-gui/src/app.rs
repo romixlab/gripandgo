@@ -340,10 +340,17 @@ impl MicromouseGuiApp {
         }
     }
 
-    /// Reads the run shown on from the tape, and the robot at the place shown; a read that fails shows why.
+    /// Reads the run at the place shown on from the tape, and the robot there; a read that fails shows why.
+    ///
+    /// Live shows the newest run; a place on the time axis shows the run whose stretch holds it.
     pub(crate) fn sync_shown(&mut self) {
+        let id = match self.place {
+            Place::Live => self.recording.newest(),
+            Place::At(t) => self.recording.run_at(t),
+        };
+        let next = id.and_then(|id| self.recording.next_start(id));
         let read = match self.recording.store() {
-            Some(store) => self.shown.sync(store, self.recording.shown(), self.place),
+            Some(store) => self.shown.sync(store, (id, next), self.place),
             None => Ok(()),
         };
         if let Err(e) = read {
@@ -352,13 +359,10 @@ impl MicromouseGuiApp {
         }
     }
 
-    /// Shows the run at `place`, the robot there read from the tape.
+    /// Shows the tape at `place`: the run there and the robot in it, read from the tape.
     pub(crate) fn show_place(&mut self, place: Place) {
         self.place = place;
-        if let Err(e) = self.shown.show(place) {
-            self.banner_message =
-                Some((format!("Cannot read the tape: {}", error_chain(&e)), true));
-        }
+        self.sync_shown();
     }
 
     /// Moves the maze view one physics step on: along the tape, or, at its newest step, the run takes one.

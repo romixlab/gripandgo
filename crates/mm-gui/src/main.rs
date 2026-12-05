@@ -20,6 +20,7 @@ use eframe::egui;
 use mm_solver_host::Invocation;
 use recording::{Recording, RecordingError};
 use std::path::Path;
+use std::time::Duration;
 
 /// Why the app ended with an error.
 #[derive(Debug)]
@@ -30,8 +31,11 @@ enum MainError {
     Host(mm_solver_host::HostError),
     /// The tape the runs are recorded to could not be made.
     Record(RecordingError),
-    /// An option without the value it takes.
-    Usage(&'static str),
+    /// An option without the value it takes, and what it takes.
+    Usage {
+        option: &'static str,
+        takes: &'static str,
+    },
 }
 
 impl std::fmt::Display for MainError {
@@ -40,7 +44,7 @@ impl std::fmt::Display for MainError {
             Self::Gui(e) => write!(f, "{e}"),
             Self::Host(e) => write!(f, "{e}"),
             Self::Record(_) => f.write_str("cannot record the runs"),
-            Self::Usage(option) => write!(f, "{option} takes a value"),
+            Self::Usage { option, takes } => write!(f, "{option} takes {takes}"),
         }
     }
 }
@@ -51,7 +55,7 @@ impl std::error::Error for MainError {
             Self::Gui(e) => Some(e),
             Self::Host(e) => std::error::Error::source(e),
             Self::Record(e) => Some(e),
-            Self::Usage(_) => None,
+            Self::Usage { .. } => None,
         }
     }
 }
@@ -69,7 +73,7 @@ fn main() -> Result<(), MainError> {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("mmsim-gui — Micromouse Physics & Maze-Solving Desktop Simulator");
         println!(
-            "Usage: mmsim-gui [--maze <file>] [--algo <file|id>] [--cad <file>] [--record <file.wwt>] [--paused]"
+            "Usage: mmsim-gui [--maze <file>] [--algo <file|id>] [--cad <file>] [--record <file.wwt>] [--run-gap-s <s>] [--paused]"
         );
         println!("       mmsim-gui --help | --version");
         println!();
@@ -82,7 +86,13 @@ fn main() -> Result<(), MainError> {
         println!(
             "Every run is recorded to an eventfull project: a temporary one removed at exit, or the new"
         );
-        println!("project at --record's path, kept.");
+        println!(
+            "project at --record's path, kept. The runs lie one after another on the project's time axis,"
+        );
+        println!(
+            "--run-gap-s seconds apart ({} s unless given).",
+            mm_tape::RUN_GAP_DEFAULT.as_secs_f64()
+        );
         return Ok(());
     }
     if args.iter().any(|a| a == "--version" || a == "-V") {
@@ -107,11 +117,30 @@ fn main() -> Result<(), MainError> {
     .map_err(MainError::Gui)
 }
 
-/// The tape to record the runs to: a new project at `--record`'s path, else a temporary one.
+/// The tape to record the runs to: a new project at `--record`'s path, else a temporary one, its runs `--run-gap-s`
+/// apart.
 fn recording_of(args: &[String]) -> Result<Recording, MainError> {
+    let gap = run_gap(args)?;
     let Some(at) = args.iter().position(|a| a == "--record") else {
-        return Recording::temporary().map_err(MainError::Record);
+        return Recording::temporary(gap).map_err(MainError::Record);
     };
-    let path = args.get(at + 1).ok_or(MainError::Usage("--record"))?;
-    Recording::at(Path::new(path)).map_err(MainError::Record)
+    let path = args.get(at + 1).ok_or(MainError::Usage {
+        option: "--record",
+        takes: "a path",
+    })?;
+    Recording::at(Path::new(path), gap).map_err(MainError::Record)
+}
+
+/// The time from the end of one run to the start of the next: `--run-gap-s`'s seconds, else the default.
+fn run_gap(args: &[String]) -> Result<Duration, MainError> {
+    let Some(at) = args.iter().position(|a| a == "--run-gap-s") else {
+        return Ok(mm_tape::RUN_GAP_DEFAULT);
+    };
+    args.get(at + 1)
+        .and_then(|s| s.parse::<f64>().ok())
+        .and_then(|s| Duration::try_from_secs_f64(s).ok())
+        .ok_or(MainError::Usage {
+            option: "--run-gap-s",
+            takes: "a time in seconds, 0 or more",
+        })
 }

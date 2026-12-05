@@ -5,13 +5,16 @@
 //! ([`SessionObserver`]) and writes each physics step and each solver tick as it
 //! comes. [`RunRecorder::finish`] closes the run.
 //!
-//! Each run is shown on the project's timeline from its start: its tracks from tick 0 on, over every run before it.
-//! A reader in the recording process, such as an eventfull timeline over [`TapeProject::store`], sees the run as it
-//! is written, up to the last [`RunRecorder::flush`]. Each flush moves the run's live edge, [`Store::covered`] on the
-//! `sim` clock, to the newest physics step flushed: every track is written up to there.
+//! The runs of a project lie one after another on its time axis: the first starts at tick 0, and each later run starts
+//! where the run before it ended, plus the project's run gap ([`TapeProject::with_run_gap`]). Each run is shown on the
+//! project's timeline from its start on, so every track stays one lane across the runs. A reader in the recording
+//! process, such as an eventfull timeline over [`TapeProject::store`], sees the run as it is written, up to the last
+//! [`RunRecorder::flush`]. Each flush moves the run's live edge, [`Store::covered`] on the `sim` clock, to the newest
+//! physics step flushed: every track is written up to there.
 //!
-//! The tracks run on one clock, `sim`: nanoseconds from the run's start, which counts the session's physics steps
-//! exactly. Their identities depend on their names alone, so every run of a project holds the same tracks:
+//! The tracks run on one clock, `sim`: nanoseconds from the start of the project's first run, which count the
+//! session's physics steps exactly. A run's [`StepClock`] gives the tick of each of its steps. The tracks' identities
+//! depend on their names alone, so every run of a project holds the same tracks:
 //!
 //! | Tracks | Kind | What |
 //! |---|---|---|
@@ -39,6 +42,8 @@ mod tracks;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::time::Duration;
 
 use eventfull_core::{ProducerOwned, RunRecordOwned, TrackHints, TrackId, TypedItemOwned};
 use eventfull_store::describe::track_def_id;
@@ -79,12 +84,57 @@ const BUFFER_VALUES: usize = 4096;
 /// The name of the run's producer in its record.
 const PRODUCER: &str = "mmsim";
 
+/// The time from the end of one run of a project to the start of the next, unless [`TapeProject::with_run_gap`] sets
+/// another.
+pub const RUN_GAP_DEFAULT: Duration = Duration::from_secs(1);
+
 /// An eventfull project file holding recorded runs.
 #[derive(Debug)]
 pub struct TapeProject {
     store: Arc<Store>,
     /// Each run gets an id of its own and the wall time, instead of the same bytes for the same run.
     live: bool,
+    /// Where the runs recorded lie on the `sim` axis.
+    axis: Arc<Axis>,
+    /// The time from the end of one run to the start of the next.
+    run_gap: Duration,
+}
+
+/// Where the runs of a project lie on its `sim` axis, shared by the project and the recorder of its open run.
+#[derive(Debug)]
+struct Axis {
+    /// The tick the newest run ends at; [`Axis::EMPTY`] before the first run.
+    end: AtomicI64,
+    /// A recorder of the project is open.
+    writing: AtomicBool,
+}
+
+impl Axis {
+    /// The end of an axis that holds no run yet.
+    const EMPTY: i64 = i64::MIN;
+
+    fn new() -> Self {
+        Self {
+            end: AtomicI64::new(Self::EMPTY),
+            writing: AtomicBool::new(false),
+        }
+    }
+}
+
+/// The place of the open run on its project's axis. When the recorder goes, the axis ends where the run ended and
+/// takes the next run.
+#[derive(Debug)]
+struct Placed {
+    axis: Arc<Axis>,
+    /// The tick the run ends at so far; the end before it until the run is begun in the store.
+    end: i64,
+}
+
+impl Drop for Placed {
+    fn drop(&mut self) {
+        self.axis.end.store(self.end, Ordering::Release);
+        self.axis.writing.store(false, Ordering::Release);
+    }
 }
 
 impl TapeProject {
@@ -106,19 +156,43 @@ impl TapeProject {
         let bound = MemoryBound {
             bytes_max: MEMORY_PROJECT_BYTES_MAX,
         };
-        Ok(Self {
-            store: Arc::new(Store::memory(StoreOptions::deterministic(), bound)?),
-            live: false,
-        })
+        Ok(Self::of(
+            Store::memory(StoreOptions::deterministic(), bound)?,
+            false,
+        ))
     }
 
     /// The project file at `path`, to read its runs: nothing can be recorded into it.
     pub fn open_read(path: &Path) -> Result<Self, TapeError> {
         let options = StoreOptions::deterministic();
-        Ok(Self {
-            store: Arc::new(Store::open_read(path, options, Follow::OnRefresh)?),
-            live: false,
-        })
+        Ok(Self::of(
+            Store::open_read(path, options, Follow::OnRefresh)?,
+            false,
+        ))
+    }
+
+    /// The project with the run gap `gap`: the time from the end of one run to the start of the next.
+    #[must_use]
+    pub fn with_run_gap(self, gap: Duration) -> Self {
+        Self {
+            run_gap: gap,
+            ..self
+        }
+    }
+
+    /// The time from the end of one run to the start of the next.
+    pub fn run_gap(&self) -> Duration {
+        self.run_gap
+    }
+
+    /// The project open in `store`, holding no run recorded here yet.
+    fn of(store: Store, live: bool) -> Self {
+        Self {
+            store: Arc::new(store),
+            live,
+            axis: Arc::new(Axis::new()),
+            run_gap: RUN_GAP_DEFAULT,
+        }
     }
 
     /// The project's runs, in the order they began.
@@ -138,13 +212,18 @@ impl TapeProject {
         if path.exists() {
             return Err(TapeError::Exists(path.to_owned()));
         }
-        Ok(Self {
-            store: Arc::new(Store::open(path, StoreOptions::deterministic())?),
+        Ok(Self::of(
+            Store::open(path, StoreOptions::deterministic())?,
             live,
-        })
+        ))
     }
 
-    /// Start recording the run of `session`, which has not stepped yet; it shows over every run before it.
+    /// Start recording the run of `session`, which has not stepped yet: it starts where the run before it ended, plus
+    /// the run gap, and at tick 0 when it is the first.
+    ///
+    /// # Errors
+    ///
+    /// [`TapeError::Writing`] while the recorder of another run of the project is still open.
     pub fn begin(&self, session: &SimulationSession) -> Result<RunRecorder, TapeError> {
         self.begin_as(session, Wires::BUILT)
     }
@@ -161,7 +240,21 @@ impl TapeProject {
             RunOptions::deterministic()
         };
         options.bundles = tracks::bundles();
-        RunRecorder::begin(&self.store, session, options, wires)
+        if self.axis.writing.swap(true, Ordering::Acquire) {
+            return Err(TapeError::Writing);
+        }
+        let end = self.axis.end.load(Ordering::Acquire);
+        let place = Placed {
+            axis: Arc::clone(&self.axis),
+            end,
+        };
+        let gap = i64::try_from(self.run_gap.as_nanos()).unwrap_or(i64::MAX);
+        let start = if end == Axis::EMPTY {
+            Tick(0)
+        } else {
+            Tick(end.saturating_add(gap))
+        };
+        RunRecorder::begin(&self.store, session, (options, wires), (start, place))
     }
 
     /// The store the project is open in, to read its runs; a timeline keeps a handle to it.
@@ -189,7 +282,7 @@ struct SeriesSet<S: 'static, T: Scalar> {
 }
 
 impl<S: 'static, T: Scalar> SeriesSet<S, T> {
-    /// The tracks of `tables` added to `run`, a sample every `period` ticks from tick 0.
+    /// The tracks of `tables` added to `run`, a sample every `period` ticks from the run's start.
     fn add(
         run: &mut Tracks<'_>,
         tables: &'static [SeriesTable<S, T>],
@@ -207,7 +300,7 @@ impl<S: 'static, T: Scalar> SeriesSet<S, T> {
             run.hint(table.path, &def)?;
             let writer = run
                 .writer
-                .add_series_track(&def, Tick(0), None, SeriesChain::Shared)?;
+                .add_series_track(&def, run.start, None, SeriesChain::Shared)?;
             run.ids.push(writer.id());
             tracks.push(Buffered {
                 writer,
@@ -243,10 +336,12 @@ impl<S: 'static, T: Scalar> SeriesSet<S, T> {
     }
 }
 
-/// The run's writer while its tracks are added: its clock, the last track number given and the tracks added.
+/// The run's writer while its tracks are added: its clock, where the run starts, the last track number given and the
+/// tracks added.
 struct Tracks<'a> {
     writer: &'a mut StoreWriter,
     clock: u32,
+    start: Tick,
     number: u32,
     ids: Vec<TrackId>,
     /// The wire versions the typed tracks state.
@@ -367,29 +462,36 @@ pub struct RunRecorder {
     events: Events,
     last: Last,
     failed: Option<TapeError>,
+    /// The run's place on the project's axis.
+    place: Placed,
 }
 
 impl RunRecorder {
+    /// Begin the run of `session` in `store` with `options`, the typed tracks stating the wire versions `wires`, at
+    /// tick `start`, its place on the project's axis `place`.
     fn begin(
         store: &Store,
         session: &SimulationSession,
-        options: RunOptions,
-        wires: Wires,
+        (options, wires): (RunOptions, Wires),
+        (start, mut place): (Tick, Placed),
     ) -> Result<Self, TapeError> {
         if session.physics_steps() != 0 {
             return Err(TapeError::Started(session.physics_steps()));
         }
         let (steps, sensor_every) = rates(session)?;
+        let steps = steps.starting_at(start);
         let physics_hz = steps.physics_hz();
         let step_period = period(physics_hz, 1)?;
         let tick_period = period(physics_hz, sensor_every)?;
 
         let mut writer = store.begin_run(&run_record(session)?, options)?;
+        place.end = start.0;
         let sim = sim_clock()?;
         let clock = writer.add_clock(&sim)?;
         let mut run = Tracks {
             writer: &mut writer,
             clock,
+            start,
             number: 0,
             ids: Vec::new(),
             wires,
@@ -402,7 +504,7 @@ impl RunRecorder {
         let command = SeriesSet::add(&mut run, tracks::COMMAND, tick_period)?;
         let events = Events::add(&mut run)?;
         let ids = run.ids;
-        show_from_start(store, writer.id(), &ids)?;
+        show_from_start(store, writer.id(), &ids, start)?;
         let mut recorder = Self {
             writer,
             sim,
@@ -417,14 +519,15 @@ impl RunRecorder {
             events,
             last: Last::default(),
             failed: None,
+            place,
         };
         recorder.start(session)?;
         Ok(recorder)
     }
 
-    /// The run's setup, and the robot at tick 0.
+    /// The run's setup, and the robot at the run's start.
     fn start(&mut self, session: &SimulationSession) -> Result<(), TapeError> {
-        let zero = Tick(0);
+        let zero = self.steps.start();
         let maze = MazeOwned::of(&session.maze)?.to_ww_bytes_owned()?;
         self.events.maze.push(zero, zero, 0, &maze)?;
         let robot = RobotOwned::of(&session.robot).to_ww_bytes_owned()?;
@@ -444,6 +547,16 @@ impl RunRecorder {
     /// The run's id.
     pub fn id(&self) -> RunId {
         self.writer.id()
+    }
+
+    /// The ticks of the run's physics steps on the project's `sim` axis.
+    pub fn steps(&self) -> StepClock {
+        self.steps
+    }
+
+    /// The tick of the newest step recorded: where the run ends so far.
+    pub fn newest_tick(&self) -> Tick {
+        self.steps.tick_of(self.last.step)
     }
 
     fn tick(&mut self, t: &SolverTick<'_>) -> Result<(), TapeError> {
@@ -504,6 +617,7 @@ impl RunRecorder {
             FLAG_WALL_CONTACT,
         )?;
         self.last.step = s.step;
+        self.place.end = at.0;
         Ok(())
     }
 
@@ -656,10 +770,15 @@ fn rates(session: &SimulationSession) -> Result<(StepClock, u64), TapeError> {
     Ok((clock, u64::from(session.settings.sensor_every_steps())))
 }
 
-/// Show run `run` over its tracks `ids` from tick 0 on, over every run before it: past its end too, so an older run's
-/// longer tail does not show behind it.
-fn show_from_start(store: &Store, run: RunId, ids: &[TrackId]) -> Result<(), TapeError> {
-    let from_start = TickSpan::new(Tick(0), Tick(i64::MAX)).expect("0 comes before i64::MAX");
+/// Show run `run` over its tracks `ids` from its start at tick `start` on. The runs before it end before `start`; past
+/// its own end it shows its gap to the next run, not a run under it.
+fn show_from_start(
+    store: &Store,
+    run: RunId,
+    ids: &[TrackId],
+    start: Tick,
+) -> Result<(), TapeError> {
+    let from_start = TickSpan::new(start, Tick(i64::MAX)).ok_or(TapeError::Axis(start))?;
     let range = ClockSpan {
         clock: sim_clock_key(),
         span: from_start,
@@ -702,7 +821,8 @@ fn period(physics_hz: u64, steps: u64) -> Result<Ratio64, TapeError> {
         .ok_or(TapeError::Period { physics_hz, steps })
 }
 
-/// The `sim` clock every track runs on: nanoseconds from the run's start, the same clock in every run.
+/// The `sim` clock every track runs on: nanoseconds from the start of the project's first run, the same clock in every
+/// run.
 pub fn sim_clock() -> Result<Clock, TapeError> {
     let rate = Rate::new(Magnitude::pow10(9));
     Ok(Clock::with_tick_resolution(

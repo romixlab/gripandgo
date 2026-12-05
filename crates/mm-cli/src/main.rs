@@ -18,11 +18,12 @@ use mm_core::sim::{RunSummary, SimSettings, SimulationSession, TrailColorMode};
 use mm_core::solver::SolverLink;
 use mm_launch::{Built, Host, build, launch, start};
 use mm_solver_host::Invocation;
-use mm_tape::{RecordedRun, RunId, TapeProject, Tick};
+use mm_tape::{RUN_GAP_DEFAULT, RecordedRun, RunId, TapeProject, Tick};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 #[derive(Parser)]
 #[command(
@@ -236,6 +237,18 @@ struct SweepArgs {
     /// Record every sweep point at full rate into one new eventfull project file (`.wwt`), a run each
     #[arg(long, value_name = "PATH")]
     record: Option<PathBuf>,
+
+    /// Seconds from the end of one recorded run to the start of the next on the project's time axis
+    #[arg(long, default_value_t = RUN_GAP_DEFAULT.as_secs_f64(), value_parser = run_gap)]
+    run_gap_s: f64,
+}
+
+/// `text`, a run gap in seconds: a time of 0 s or more.
+fn run_gap(text: &str) -> Result<f64, String> {
+    let seconds: f64 = text.parse().map_err(|e| format!("{e}"))?;
+    Duration::try_from_secs_f64(seconds)
+        .map(|_| seconds)
+        .map_err(|e| format!("{e}: a time of 0 s or more"))
 }
 
 #[derive(Args)]
@@ -487,6 +500,7 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
         stop_on_first_goal,
         export_csv,
         record,
+        run_gap_s,
     } = args;
     let maze_obj = resolve_maze(root, maze.as_deref())?;
     let cad_model = if let Some(cp) = cad {
@@ -511,7 +525,11 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
         "mass_g,mu_static,mu_kinetic,goal_reached,first_goal_time_s,total_time_s,peak_speed_mps,peak_lateral_g,slip_percent,collisions\n",
     );
 
-    let tape = record.as_deref().map(create_tape).transpose()?;
+    let gap = Duration::from_secs_f64(run_gap_s);
+    let tape = record
+        .as_deref()
+        .map(|path| create_tape(path).map(|t| t.with_run_gap(gap)))
+        .transpose()?;
     // one solver process for the whole sweep: each run starts it over with `init`
     let mut solver = Some(resolve_solver(root, sdk_root, &algo)?);
     for &mg in &masses {
@@ -800,9 +818,11 @@ fn run_replay(args: ReplayArgs) -> Result<(), String> {
 
     let newest = newest_step(&recorded)?;
     // a time past i64's nanoseconds saturates, past the run's end
+    let clock = recorded.clock();
+    // `--at-time` counts from the run's start; a time past i64's nanoseconds saturates, past the run's end
     let step = at_time.map_or(newest, |t| {
-        let at = Tick((t * 1e9).round() as i64);
-        recorded.clock().step_at(at).min(newest)
+        let at = Tick(clock.start().0.saturating_add((t * 1e9).round() as i64));
+        clock.step_at(at).min(newest)
     });
     let opts = RenderOptions {
         width_px: 1080,
@@ -1164,7 +1184,7 @@ fn telemetry_csv(run: &RecordedRun, every: Option<CsvRate>) -> Result<String, St
             .iter()
             .filter(|r| every.is_none_or(|e| e.keeps(r.step)))
         {
-            let time_s = clock.tick_of(r.step).0 as f64 / 1e9;
+            let time_s = clock.seconds_of(r.step);
             writeln!(
                 out,
                 "{:.4},{:.5},{:.5},{:.2},{:.4},{:.4},{:.4},{:.2},{:.4},{:.4},{:.2},{},{},\"{}\"",

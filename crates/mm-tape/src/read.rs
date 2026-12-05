@@ -3,7 +3,7 @@
 //! [`RecordedRun`] reads one run of a project, closed or still written in this process. A run being written shows up
 //! to the recorder's last [`flush`](crate::RunRecorder::flush) once [`RecordedRun::read_on`] took it in. Physics
 //! steps count from the run's start: step 0 is the robot as it starts, step k the robot after k physics steps, at
-//! the tick [`StepClock::tick_of`] gives.
+//! the tick [`StepClock::tick_of`] gives on the project's `sim` axis, where the run starts at [`StepClock::start`].
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -25,21 +25,32 @@ use ww_tape::{ItemsOwned, Sample, StoredType, TrackDefOwned, TrackKindOwned, Wir
 use crate::TICKS_PER_S;
 use crate::tracks::Wires;
 
-/// The `sim` clock of a run's physics steps: step k ends at tick k × 10⁹ / the physics rate, rounded down, as the
-/// recorder writes it.
+/// The `sim` clock of a run's physics steps: step k ends at the run's start plus k × 10⁹ / the physics rate ticks,
+/// rounded down, as the recorder writes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StepClock {
     /// Physics steps a second, above 0.
     physics_hz: u64,
+    /// The tick of step 0 on the project's `sim` axis.
+    start: Tick,
 }
 
 impl StepClock {
-    /// The clock of a run at `physics_hz` steps a second; none for 0.
+    /// The clock of a run at `physics_hz` steps a second, starting at tick 0; none for 0.
     pub const fn new(physics_hz: u64) -> Option<Self> {
         if physics_hz == 0 {
             return None;
         }
-        Some(Self { physics_hz })
+        Some(Self {
+            physics_hz,
+            start: Tick(0),
+        })
+    }
+
+    /// The same clock for a run that starts at tick `start`.
+    #[must_use]
+    pub const fn starting_at(self, start: Tick) -> Self {
+        Self { start, ..self }
     }
 
     /// Physics steps a second.
@@ -47,16 +58,31 @@ impl StepClock {
         self.physics_hz
     }
 
+    /// The tick of step 0: where the run starts on the project's `sim` axis.
+    pub const fn start(self) -> Tick {
+        self.start
+    }
+
     /// The tick of the end of physics step `step`.
     pub fn tick_of(self, step: u64) -> Tick {
+        Tick(self.start.0.saturating_add(self.since_start(step)))
+    }
+
+    /// The seconds from the run's start to the end of physics step `step`.
+    pub fn seconds_of(self, step: u64) -> f64 {
+        self.since_start(step) as f64 / TICKS_PER_S as f64
+    }
+
+    /// The ticks from the run's start to the end of physics step `step`.
+    fn since_start(self, step: u64) -> i64 {
         let ns = u128::from(step) * u128::from(TICKS_PER_S) / u128::from(self.physics_hz);
         // i64::MAX ns is 292 years of simulated time
-        Tick(i64::try_from(ns).unwrap_or(i64::MAX))
+        i64::try_from(ns).unwrap_or(i64::MAX)
     }
 
     /// The last step whose tick is at or before `t`; step 0 for a tick before the run's start.
     pub fn step_at(self, t: Tick) -> u64 {
-        let Ok(t) = u128::try_from(t.0) else {
+        let Ok(t) = u128::try_from(i128::from(t.0) - i128::from(self.start.0)) else {
             return 0;
         };
         // the last k with floor(k × 10⁹ / hz) <= t: k × 10⁹ < (t + 1) × hz
@@ -66,11 +92,12 @@ impl StepClock {
 
     /// The steps whose ticks `span` holds, both of its ends included.
     pub fn steps_in(self, span: TickSpan) -> Range<u64> {
-        let first = match span.start().0.checked_sub(1) {
-            Some(before) if span.start().0 > 0 => self.step_at(Tick(before)) + 1,
-            _ => 0,
+        let first = if span.start() > self.start {
+            self.step_at(Tick(span.start().0 - 1)) + 1
+        } else {
+            0
         };
-        let end = if span.end().0 < 0 {
+        let end = if span.end() < self.start {
             0
         } else {
             self.step_at(span.end()) + 1
@@ -269,13 +296,21 @@ impl RecordedRun {
             .filter(|_| whole)
             .and_then(StepClock::new)
             .ok_or(ReadError::Rate)?;
-        Ok(Self {
+        let mut run = Self {
             store: Arc::clone(store),
             id,
             run: store.read_run(id)?,
             ids,
             clock,
-        })
+        };
+        // the setup goes in at the run's start, before its first step
+        let start = run
+            .items((MAZE, ids.maze))?
+            .first()
+            .map(|setup| Tick(setup.start))
+            .ok_or(ReadError::NoSetup(MAZE))?;
+        run.clock = clock.starting_at(start);
+        Ok(run)
     }
 
     /// The run's id.
@@ -315,6 +350,12 @@ impl RecordedRun {
             .chain_of(self.ids.position)
             .series_timeline(self.ids.position)?;
         Ok(timeline.stretches().last().map_or(0, |s| s.end_item.get()))
+    }
+
+    /// The tick of the run's newest step, its start before the recorder wrote one: where it ends on the `sim` axis
+    /// as far as it is read.
+    pub fn end(&self) -> Result<Tick, ReadError> {
+        Ok(self.clock.tick_of(self.steps()?.saturating_sub(1)))
     }
 
     /// The robot at each step of `steps`.

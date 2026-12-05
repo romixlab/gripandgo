@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use eventfull_store::StoreError;
-use eventfull_time::ClockError;
+use eventfull_time::{ClockError, Tick};
 use mm_core::contract::ConvertError;
 
 /// Why a run could not be recorded.
@@ -31,6 +31,10 @@ pub enum TapeError {
     Cell((u32, u32)),
     /// The project was to close while another handle to its store, such as a timeline's, was held.
     Shared,
+    /// A run was to begin while the recorder of another run of the project was open.
+    Writing,
+    /// A run was to start at this tick, past the end of the project's time axis.
+    Axis(Tick),
 }
 
 impl std::fmt::Display for TapeError {
@@ -59,6 +63,12 @@ impl std::fmt::Display for TapeError {
             ),
             Self::Cell((col, row)) => write!(f, "cell ({col}, {row}) is past 255"),
             Self::Shared => f.write_str("another handle to the project's store is still held"),
+            Self::Writing => f.write_str("another run of the project is still being recorded"),
+            Self::Axis(at) => write!(
+                f,
+                "a run cannot start at tick {}, the end of the time axis",
+                at.0
+            ),
         }
     }
 }
@@ -76,7 +86,9 @@ impl std::error::Error for TapeError {
             | Self::Started(_)
             | Self::OffGrid { .. }
             | Self::Cell(_)
-            | Self::Shared => None,
+            | Self::Shared
+            | Self::Writing
+            | Self::Axis(_) => None,
         }
     }
 }

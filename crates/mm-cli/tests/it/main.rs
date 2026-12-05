@@ -49,3 +49,58 @@ fn the_version_names_the_commit() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     check::assert_version_line(&stdout, "mmsim", env!("CARGO_PKG_VERSION"));
 }
+
+#[test]
+fn a_recorded_sweep_lays_its_runs_one_after_another() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sweep_in_order");
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).expect("an old scratch folder goes");
+    }
+    std::fs::create_dir_all(&dir).expect("a scratch folder");
+    let tape = dir.join("sweep.wwt");
+    let tape_arg = tape.to_str().expect("a UTF-8 path");
+    let out = mmsim(&[
+        "sweep",
+        "--maze",
+        "g1-8x8-3",
+        "--masses-g",
+        "58,95",
+        "--mu-statics",
+        "1.0",
+        "--max-time",
+        "0.4",
+        "--record",
+        tape_arg,
+        "--run-gap-s",
+        "0.25",
+    ]);
+    assert!(out.status.success(), "{out:?}");
+
+    let project = mm_tape::TapeProject::open_read(&tape).expect("the sweep's project");
+    let runs: Vec<_> = project
+        .runs()
+        .into_iter()
+        .map(|id| project.read(id).expect("each run reads"))
+        .collect();
+    let [first, second] = runs.as_slice() else {
+        panic!("a run a point, not {}", runs.len());
+    };
+    assert_eq!(first.clock().start().0, 0, "the first run from tick 0");
+    let gap = second.clock().start().0 - first.end().expect("an end").0;
+    assert_eq!(gap, 250_000_000, "the second after the first, 0.25 s apart");
+
+    let svg = dir.join("second.svg");
+    let svg_arg = svg.to_str().expect("a UTF-8 path");
+    let at = ["--run", "2", "--at-time", "0.2", "--render-svg", svg_arg];
+    let out = mmsim(&[&["replay", tape_arg][..], &at[..]].concat());
+    assert!(out.status.success(), "{out:?}");
+    assert!(
+        svg.exists(),
+        "the second run renders at 0.2 s from its start"
+    );
+
+    let out = mmsim(&["sweep", "--run-gap-s=-1"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("a time of 0 s or more"), "{stderr}");
+}

@@ -38,11 +38,7 @@ impl MicromouseGuiApp {
             self.pan_px = Vec2::ZERO;
         }
 
-        let maze = if self.edit_walls_mode {
-            &self.maze
-        } else {
-            &self.session.maze
-        };
+        let (maze, cad) = self.drawn_setup();
 
         let pad = 34.0f32;
         let arena_w_m = maze.width as f32 * maze.cell_size_m;
@@ -131,20 +127,14 @@ impl MicromouseGuiApp {
                 slipping: robot.slipping,
             };
             let show_sensors = self.show_sensors && !self.edit_walls_mode;
-            draw_mouse(
-                &painter,
-                &view,
-                mark,
-                &self.session.cad,
-                show_sensors.then_some(maze),
-            );
+            draw_mouse(&painter, &view, mark, cad, show_sensors.then_some(maze));
         }
 
-        // The time under the pointer on the timeline, on the trail
+        // The time under the pointer on the timeline, on the trail, while it is inside the run shown
         if !self.edit_walls_mode
             && let Some(t) = self.timeline.skim()
-            && let Some(steps) = steps
-            && let Some(at) = self.shown.pose_at(steps.clock.step_at(t).min(steps.newest))
+            && let Some(steps) = steps.filter(|s| s.holds(t))
+            && let Some(at) = self.shown.pose_at(steps.clock.step_at(t))
         {
             draw_skim_marker(&painter, &view, maze, at);
         }
@@ -155,6 +145,17 @@ impl MicromouseGuiApp {
         if let Some((c, r, dir)) = pending_toggle {
             self.maze.toggle_wall(c, r, dir);
             self.session.maze = self.maze.clone();
+        }
+    }
+}
+
+impl MicromouseGuiApp {
+    /// The maze and robot the canvas draws: the maze being edited, else those the tape holds for the run shown.
+    fn drawn_setup(&self) -> (&Maze, &CadModel) {
+        match self.shown.setup() {
+            _ if self.edit_walls_mode => (&self.maze, &self.session.cad),
+            Some(setup) => setup,
+            None => (&self.session.maze, &self.session.cad),
         }
     }
 }

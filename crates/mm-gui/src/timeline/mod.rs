@@ -1,7 +1,8 @@
 //! The eventfull timeline under the maze view, over the app's tape, its time linked to the trail.
 //!
-//! The timeline and the trail share time on the `sim` clock ([link]). The app puts the timeline's cursor at the frame
-//! it shows and keeps the cursor in view while the run plays live, at the tape's live edge; a cursor the person puts on
+//! The timeline and the trail share time on the `sim` clock ([link]). The runs of the tape lie one after another on
+//! it, each track one lane across them, a numbered marker at each run's start. The app puts the timeline's cursor at
+//! the frame it shows and keeps the cursor in view while the run plays live, at the tape's live edge; a cursor the person puts on
 //! the timeline scrubs the maze view to the frame there. The canvas reads the time under the pointer on the timeline
 //! and the timeline's selection, and marks them on the trail.
 
@@ -18,6 +19,7 @@ use eventfull_time::{AxisAnchor, Tick, TickSpan};
 use eventfull_timeline::surface::SurfaceProvider;
 use eventfull_timeline::theme::{Theme, install_fonts};
 use eventfull_timeline::widget::{Frame, Timeline};
+use eventfull_timeline::window::Marker;
 use eventfull_view::arrange::NarrowRuler;
 use eventfull_view::{CursorBy, LayoutOwned, ViewState, Window, WindowError};
 use std::sync::Arc;
@@ -35,7 +37,7 @@ const PANEL_MIN_PT: f32 = 120.0;
 pub(crate) struct Playhead {
     /// The time of the frame the maze view shows; the tape's live edge while the run plays live.
     pub(crate) at: Tick,
-    /// The run's newest tick: the end of the run the timeline draws.
+    /// The newest tick of the tape's newest run: the end of the runs the timeline draws.
     pub(crate) end: Tick,
     /// The run plays live: the cursor is kept in view.
     pub(crate) live: bool,
@@ -60,6 +62,8 @@ pub(crate) struct TimelinePanel {
     was_live: bool,
     /// The maze outline the widget's decoders draw pose icons in; none before the widget is made.
     bounds: Option<[f64; 4]>,
+    /// The start of each run of the tape, in order, and its marker's name.
+    run_marks: Vec<(Tick, String)>,
     error: Option<String>,
 }
 
@@ -84,8 +88,20 @@ impl TimelinePanel {
             shown: None,
             was_live: false,
             bounds: None,
+            run_marks: Vec::new(),
             error: None,
         }
+    }
+
+    /// Marks the start of each run of the tape, `starts` in the order the runs lie on the time axis.
+    pub(crate) fn mark_runs(&mut self, starts: impl ExactSizeIterator<Item = Tick>) {
+        if starts.len() == self.run_marks.len() {
+            return;
+        }
+        self.run_marks = starts
+            .enumerate()
+            .map(|(k, at)| (at, format!("run {}", k + 1)))
+            .collect();
     }
 
     /// The time under the pointer on the timeline.
@@ -109,6 +125,12 @@ impl TimelinePanel {
     #[cfg(test)]
     pub(crate) fn widget_mut(&mut self) -> Option<&mut Timeline> {
         self.widget.as_mut()
+    }
+
+    /// The markers at the runs' starts: each start and its marker's name.
+    #[cfg(test)]
+    pub(crate) fn run_marks(&self) -> &[(Tick, String)] {
+        &self.run_marks
     }
 
     /// The span selected on the timeline.
@@ -170,10 +192,19 @@ impl TimelinePanel {
             .lanes
             .get_or_insert_with(|| GpuLanes::new(ui.ctx(), self.render_state.as_ref()));
         let provider = lanes.as_mut().ok().map(|l| l as &mut dyn SurfaceProvider);
+        // the markers at the runs' starts, numbered from 1 in their order
+        let markers: Vec<Marker<'_>> = (1..)
+            .zip(&self.run_marks)
+            .map(|(number, (tick, name))| Marker {
+                tick: *tick,
+                number,
+                name,
+            })
+            .collect();
         let frame = Frame {
-            title: "the run the maze view plays",
+            title: "the runs of the tape, the maze view playing one",
             clock_name: "sim · 1 ns",
-            markers: &[],
+            markers: &markers,
             run: TickSpan::new(Tick(0), playhead.end),
             narrow_ruler: NarrowRuler::AsSet,
         };

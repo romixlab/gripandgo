@@ -1,12 +1,16 @@
-//! The run the maze view shows, read from the app's tape: its steps, its trail and the robot at the step shown.
+//! The run the maze view shows, read from the app's tape: its setup, its steps, its trail and the robot at the step
+//! shown.
 //!
-//! Each frame the app reads on the run its recording writes ([`ShownRun::sync`]): the steps flushed since, their trail
-//! points, and the robot at the step its playhead is at. Nothing comes from the session itself, so the view shows
-//! any step of the run as the tape holds it.
+//! The run shown is the newest while the view is live, else the run whose stretch of the time axis holds the place
+//! shown. Each frame the app reads on that run ([`ShownRun::sync`]): the steps flushed since, their trail points, and
+//! the robot at the step its playhead is at. Nothing comes from the session itself, so the view shows any step of any
+//! run as the tape holds it.
 
 use crate::timeline::link::{Place, Steps};
 use eventfull_store::Store;
 use eventfull_time::Tick;
+use mm_core::cad::CadModel;
+use mm_core::maze::Maze;
 use mm_core::render2d::TrailPoint;
 use mm_core::sensor::Pose;
 use mm_tape::{ReadError, RecordedRun, RobotAt, RunId};
@@ -17,6 +21,10 @@ use std::sync::Arc;
 #[derive(Default)]
 pub(crate) struct ShownRun {
     run: Option<RecordedRun>,
+    /// The maze the run was driven in and the robot's CAD model, read as it opened.
+    setup: Option<(Maze, CadModel)>,
+    /// Where the run after it starts; none for the newest run.
+    next: Option<Tick>,
     /// A point a step from the run's start, every step read so far.
     trail: Vec<TrailPoint>,
     /// The robot at the step shown.
@@ -28,7 +36,8 @@ pub(crate) struct ShownRun {
 }
 
 impl ShownRun {
-    /// Read run `id` of `store` on, opened anew when it is another run than before, and the robot at `place`.
+    /// Read run `id` of `store` on, opened anew with its setup when it is another run than before, the run after it
+    /// starting at `next`, and the robot at `place`.
     ///
     /// # Errors
     ///
@@ -36,17 +45,23 @@ impl ShownRun {
     pub(crate) fn sync(
         &mut self,
         store: &Arc<Store>,
-        id: Option<RunId>,
+        (id, next): (Option<RunId>, Option<Tick>),
         place: Place,
     ) -> Result<(), ReadError> {
         let Some(id) = id else {
             *self = Self::default();
             return Ok(());
         };
-        if self.run.as_ref().is_none_or(|r| r.id() != id) {
-            *self = Self::default();
-            self.run = Some(RecordedRun::open(store, id)?);
+        if self.id() != Some(id) {
+            let run = RecordedRun::open(store, id)?;
+            let setup = (run.maze()?, run.cad()?);
+            *self = Self {
+                run: Some(run),
+                setup: Some(setup),
+                ..Self::default()
+            };
         }
+        self.next = next;
         let Some(run) = &mut self.run else {
             return Ok(());
         };
@@ -82,11 +97,22 @@ impl ShownRun {
         Ok(())
     }
 
-    /// The run's steps as read: its clock, newest step and live edge; none before its start is on the tape.
+    /// The run's steps as read: its clock, newest step, live edge and the start of the run after it; none before its
+    /// start is on the tape.
     pub(crate) fn steps(&self) -> Option<Steps> {
         let clock = self.run.as_ref()?.clock();
         let newest = (self.trail.len() as u64).checked_sub(1)?;
-        Some(Steps::new(clock, newest, self.covered))
+        Some(Steps::new(clock, newest, self.covered, self.next))
+    }
+
+    /// The id of the run shown; none before the first.
+    pub(crate) fn id(&self) -> Option<RunId> {
+        self.run.as_ref().map(RecordedRun::id)
+    }
+
+    /// The maze the run was driven in and the robot's CAD model, as the tape holds them.
+    pub(crate) fn setup(&self) -> Option<(&Maze, &CadModel)> {
+        self.setup.as_ref().map(|(maze, cad)| (maze, cad))
     }
 
     /// The robot at the step shown.

@@ -1,6 +1,6 @@
 use crate::app::MicromouseGuiApp;
 use crate::presets::select_solver;
-use crate::recording::Recording;
+use crate::recording::{Recording, RunStart};
 use crate::theme;
 use crate::timeline::link::Place;
 use eframe::egui::{self, Pos2, Rect, Vec2};
@@ -88,7 +88,7 @@ fn verify_egui_tessellation_has_zero_artifact_spikes_and_renders_walls() {
     let ctx = egui::Context::default();
     // A root without presets: the first built-in solver runs in this process. A solver preset would start this
     // test binary as its solver host, which it cannot be.
-    let recording = Recording::temporary().unwrap();
+    let recording = Recording::temporary(mm_tape::RUN_GAP_DEFAULT).unwrap();
     let mut app =
         MicromouseGuiApp::new_in(PathBuf::from(env!("CARGO_MANIFEST_DIR")), &[], recording);
     assert_eq!(
@@ -159,7 +159,11 @@ fn the_algo_argument_selects_that_solver() {
         "--algo".to_owned(),
         template.display().to_string(),
     ];
-    let app = MicromouseGuiApp::new_in(manifest, &args, Recording::temporary().unwrap());
+    let app = MicromouseGuiApp::new_in(
+        manifest,
+        &args,
+        Recording::temporary(mm_tape::RUN_GAP_DEFAULT).unwrap(),
+    );
     let selected = app.algo_presets.get(app.selected_algo_idx);
     assert_eq!(
         selected.and_then(|e| e.path()),
@@ -177,8 +181,11 @@ fn the_builtin_solvers_are_listed_and_start_at_once() {
             "--algo".to_owned(),
             builtin.id.to_owned(),
         ];
-        let mut app =
-            MicromouseGuiApp::new_in(manifest.clone(), &args, Recording::temporary().unwrap());
+        let mut app = MicromouseGuiApp::new_in(
+            manifest.clone(),
+            &args,
+            Recording::temporary(mm_tape::RUN_GAP_DEFAULT).unwrap(),
+        );
         let selected = app
             .algo_presets
             .get(app.selected_algo_idx)
@@ -265,7 +272,11 @@ fn a_solver_to_build_starts_on_a_worker_and_its_run_begins_when_installed() {
         "--algo".to_owned(),
         template.display().to_string(),
     ];
-    let mut app = MicromouseGuiApp::new_in(manifest, &args, Recording::temporary().unwrap());
+    let mut app = MicromouseGuiApp::new_in(
+        manifest,
+        &args,
+        Recording::temporary(mm_tape::RUN_GAP_DEFAULT).unwrap(),
+    );
     assert_eq!(
         app.starter.starting(),
         Some("template.c"),
@@ -300,7 +311,7 @@ fn every_run_the_app_plays_is_a_run_of_its_tape() {
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("runs.wwt");
-    let recording = Recording::at(&path).unwrap();
+    let recording = Recording::at(&path, mm_tape::RUN_GAP_DEFAULT).unwrap();
     let mut app =
         MicromouseGuiApp::new_in(PathBuf::from(env!("CARGO_MANIFEST_DIR")), &[], recording);
     app.advance(0.5);
@@ -327,7 +338,7 @@ fn a_new_sensor_rate_restarts_the_run_and_the_tape_takes_it() {
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("runs.wwt");
-    let recording = Recording::at(&path).unwrap();
+    let recording = Recording::at(&path, mm_tape::RUN_GAP_DEFAULT).unwrap();
     let mut app =
         MicromouseGuiApp::new_in(PathBuf::from(env!("CARGO_MANIFEST_DIR")), &[], recording);
     let playing = app.playing;
@@ -368,7 +379,7 @@ const TIMELINE_COLOURS_MIN: usize = 24;
 #[test]
 fn the_app_renders_with_its_timeline_drawn_through_wgpu() {
     let (builder, render_state) = eventfull_headless::gpu_harness();
-    let recording = Recording::temporary().unwrap();
+    let recording = Recording::temporary(mm_tape::RUN_GAP_DEFAULT).unwrap();
     let mut app =
         MicromouseGuiApp::new_in(PathBuf::from(env!("CARGO_MANIFEST_DIR")), &[], recording);
     app.timeline = crate::timeline::TimelinePanel::new(Some(render_state));
@@ -418,7 +429,7 @@ fn demo_app() -> MicromouseGuiApp {
             "--algo".to_owned(),
             "demo".to_owned(),
         ],
-        Recording::temporary().unwrap(),
+        Recording::temporary(mm_tape::RUN_GAP_DEFAULT).unwrap(),
     );
     app.playing = false;
     app
@@ -471,11 +482,104 @@ fn a_cursor_at_any_tick_shows_the_robot_of_that_tick() {
     );
 }
 
+/// The tick `ms` milliseconds into the tape's time axis.
+fn ms(ms: i64) -> Tick {
+    Tick(ms * 1_000_000)
+}
+
+/// The demo app, paused, after a run of 0.5 s and a restart run for 0.3 s, its runs 250 ms apart on its tape; the
+/// two runs.
+fn two_runs_app() -> (MicromouseGuiApp, RunStart, RunStart) {
+    let mut app = MicromouseGuiApp::new_in(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+        &[
+            "mmsim-gui".to_owned(),
+            "--algo".to_owned(),
+            "demo".to_owned(),
+        ],
+        Recording::temporary(std::time::Duration::from_millis(250)).unwrap(),
+    );
+    app.playing = false;
+    app.advance(0.5);
+    app.rebuild_simulation(false);
+    app.advance(0.3);
+    app.sync_shown();
+    assert_eq!(app.banner_message, None, "the tape takes both runs");
+    let &[first, second] = app.recording.runs() else {
+        panic!("two runs, not {:?}", app.recording.runs());
+    };
+    (app, first, second)
+}
+
+#[test]
+fn a_restart_lies_after_the_run_before_it_and_the_cursor_shows_either() {
+    let (mut app, first, second) = two_runs_app();
+    assert_eq!(
+        (first.start, second.start),
+        (ms(0), ms(750)),
+        "the restart 250 ms after the first run's end"
+    );
+    assert_eq!(app.shown.id(), Some(second.id), "live shows the newest run");
+    assert_eq!(app.shown.robot().map(|r| r.step), Some(300));
+    assert_eq!(app.playhead().end, ms(1050), "the timeline draws both runs");
+
+    for (put, run, step) in [(250, first, 250), (600, first, 500), (900, second, 150)] {
+        app.cursor_put(ms(put));
+        assert_eq!(app.shown.id(), Some(run.id), "the run at {put} ms");
+        assert_eq!(app.shown.robot().map(|r| r.step), Some(step), "at {put} ms");
+        assert_eq!(
+            app.playhead().at,
+            ms(put),
+            "the cursor stays where it was put"
+        );
+    }
+    let steps = app.shown.steps().expect("the second run's steps");
+    assert!(
+        (steps.clock.seconds_of(150) - 0.15).abs() < 1e-9,
+        "times from the run's start"
+    );
+
+    let mut harness = tall_harness(app);
+    harness.run_steps(2);
+    let marks = harness.state().timeline.run_marks().to_vec();
+    assert_eq!(
+        marks,
+        [(ms(0), "run 1".to_owned()), (ms(750), "run 2".to_owned())],
+        "a numbered marker at each run's start"
+    );
+}
+
+#[test]
+fn a_step_past_a_runs_end_goes_to_the_next_runs_start() {
+    let (mut app, _, second) = two_runs_app();
+    app.cursor_put(ms(450));
+    app.step_once();
+    assert_eq!(
+        app.shown.robot().map(|r| r.step),
+        Some(451),
+        "a step inside the first run"
+    );
+    app.cursor_put(ms(600));
+    app.step_once();
+    assert_eq!(
+        app.place,
+        Place::At(ms(750)),
+        "the step after the first run's end"
+    );
+    assert_eq!(app.shown.id(), Some(second.id));
+    assert_eq!(app.shown.robot().map(|r| r.step), Some(0));
+    assert_eq!(
+        app.session.physics_steps(),
+        300,
+        "the run takes no step for it"
+    );
+}
+
 /// The tape's live edge: the tick up to which the recorder has written every track of the run shown.
 fn covered(app: &MicromouseGuiApp) -> Option<Tick> {
     let store = app.recording.store()?;
     let clock = mm_tape::sim_clock().expect("a constant clock").key();
-    store.covered(app.recording.shown()?, clock)
+    store.covered(app.recording.newest()?, clock)
 }
 
 /// The tick of the step the maze view shows.
@@ -999,7 +1103,11 @@ fn a_screenshot_due_after_the_run_ended_is_taken_at_its_end() {
         shot.display().to_string(),
     ];
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let mut app = MicromouseGuiApp::new_in(manifest, &args, Recording::temporary().unwrap());
+    let mut app = MicromouseGuiApp::new_in(
+        manifest,
+        &args,
+        Recording::temporary(mm_tape::RUN_GAP_DEFAULT).unwrap(),
+    );
     while !app.session.is_finished() {
         app.advance(5.0);
     }

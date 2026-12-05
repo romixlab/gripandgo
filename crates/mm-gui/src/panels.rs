@@ -17,7 +17,7 @@ use mm_core::physics::RobotProfile;
 use mm_core::quantity::of_number;
 use mm_core::render2d::{RenderOptions, RobotMark, RunPicture, render_run_png};
 use mm_core::sim::TrailColorMode;
-use mm_tape::RobotAt;
+use mm_tape::{RobotAt, StepClock};
 use std::path::Path;
 
 /// The playback speeds the bar offers, with their labels.
@@ -423,8 +423,7 @@ impl MicromouseGuiApp {
 
     fn telemetry_card(&mut self, ui: &mut egui::Ui) {
         if let (Some(robot), Some(steps)) = (self.shown.robot(), self.shown.steps()) {
-            let at = steps.clock.tick_of(robot.step);
-            self.telemetry(ui, robot, at);
+            self.telemetry(ui, robot, steps.clock);
         }
 
         ui.add_space(8.0);
@@ -453,7 +452,9 @@ impl MicromouseGuiApp {
     }
 
     /// The status line, the metrics and the tyre grip bar of `robot`, at tick `at`.
-    fn telemetry(&self, ui: &mut egui::Ui, robot: &RobotAt, at: Tick) {
+    /// The robot of the run shown at its step, times from the run's start on `clock`.
+    fn telemetry(&self, ui: &mut egui::Ui, robot: &RobotAt, clock: StepClock) {
+        let at = clock.tick_of(robot.step);
         let status_color = if robot.slipping { C.error } else { C.ink };
 
         ui.label(
@@ -468,12 +469,16 @@ impl MicromouseGuiApp {
             .num_columns(2)
             .spacing([14.0, 4.0])
             .show(ui, |ui| {
-                metric_row(ui, "Run Time", &format!("{:.3} s", seconds(at)));
+                metric_row(
+                    ui,
+                    "Run Time",
+                    &format!("{:.3} s", clock.seconds_of(robot.step)),
+                );
                 let goal_txt = self
                     .shown
                     .first_goal()
                     .filter(|&goal| goal <= at)
-                    .map(|goal| format!("{:.2} s", seconds(goal)))
+                    .map(|goal| format!("{:.2} s", since_start(clock, goal)))
                     .unwrap_or_else(|| "Searching...".into());
                 metric_row(ui, "First Goal", &goal_txt);
                 metric_row(ui, "Speed", &format!("{:.2} m/s", robot.speed_mps()));
@@ -584,6 +589,8 @@ impl MicromouseGuiApp {
             return;
         };
         let bounds = crate::timeline::maze_bounds(&self.maze);
+        let starts = self.recording.runs().iter().map(|r| r.start);
+        self.timeline.mark_runs(starts);
         if let Some(t) = self.timeline.show(ui, store, playhead, bounds) {
             self.cursor_put(t);
         }
@@ -596,14 +603,13 @@ impl MicromouseGuiApp {
         self.show_place(Place::At(t));
     }
 
-    /// Where the timeline's cursor goes: at the place shown, the tape's live edge in view while the run plays live.
+    /// Where the timeline's cursor goes: at the place shown, the tape's live edge in view while the run plays live;
+    /// the tape ends at the newest step of its newest run.
     pub(crate) fn playhead(&self) -> Playhead {
-        let (at, end) = self.shown.steps().map_or((Tick(0), Tick(0)), |s| {
-            (s.tick(self.place), s.clock.tick_of(s.newest))
-        });
+        let at = self.shown.steps().map_or(Tick(0), |s| s.tick(self.place));
         Playhead {
             at,
-            end,
+            end: self.recording.end().unwrap_or(at).max(at),
             live: self.playing && self.place == Place::Live && !self.edit_walls_mode,
             stepped: self.stepped,
         }
@@ -670,8 +676,8 @@ impl MicromouseGuiApp {
             self.playing = false;
             self.show_place(steps.scrubbed(step));
         }
-        let cur_t = seconds(steps.clock.tick_of(steps.step(self.place)));
-        let max_t = seconds(steps.clock.tick_of(steps.newest));
+        let cur_t = steps.clock.seconds_of(steps.step(self.place));
+        let max_t = steps.clock.seconds_of(steps.newest);
         ui.label(
             RichText::new(format!("{cur_t:.3}s / {max_t:.3}s"))
                 .monospace()
@@ -736,8 +742,8 @@ fn rounded(value: f32, decimals: usize) -> String {
 }
 
 /// Seconds from the run's start of tick `t`.
-fn seconds(t: Tick) -> f64 {
-    t.0 as f64 / 1e9
+fn since_start(clock: StepClock, t: Tick) -> f64 {
+    t.0.saturating_sub(clock.start().0) as f64 / 1e9
 }
 
 /// The tyre grip load of `robot` as a bar, red while slipping.

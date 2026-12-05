@@ -3,6 +3,7 @@ use crate::tracks::Wires;
 use eventfull_core::TrackId;
 use eventfull_store::RunReader;
 use eventfull_store::describe::track_def_id;
+use eventfull_store::timeline::Timeline;
 use mm_core::cad::CadModel;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
@@ -12,6 +13,7 @@ use mm_core::sim::{RunSummary, SimSettings};
 use mm_core::solver::SolverLink;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::Duration;
 use ww_api::prelude::DeserializeShrinkWrapOwned;
 use ww_api::ww_version::WireVersion;
 use ww_tape::{ItemsOwned, TrackDefOwned, TrackKindOwned};
@@ -426,43 +428,73 @@ fn list_a_recording() {
     }
 }
 
+/// The stretches of `span` on `track` and the run that owns each.
+fn owners(timeline: &Timeline, track: TrackId, span: TickSpan) -> Vec<(TickSpan, RunId)> {
+    timeline
+        .coverage(track, span)
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.span, c.owner.expect("a run reaches every tick").run))
+        .collect()
+}
+
 #[test]
-fn a_run_shows_from_its_start_over_the_runs_before_it_while_it_is_written() {
-    let dir = scratch("shown");
-    let project = TapeProject::create(&dir.join("runs.wwt")).unwrap();
-    let (first, _, _) = record(&project, session(0.095, 8.0));
+fn the_runs_of_a_project_lie_one_after_another_with_the_gap_between() {
+    let dir = scratch("in_order");
+    let gap = Duration::from_millis(750);
+    let project = TapeProject::create(&dir.join("runs.wwt"))
+        .unwrap()
+        .with_run_gap(gap);
+    assert_eq!(project.run_gap(), gap);
+    let (first, _, first_steps) = record(&project, session(0.095, 8.0));
     let position = {
         let run = project.store().read_run(first).unwrap();
         tracks(&run).get("physics.position").expect("recorded").0
     };
+    let ms = |n: u64| Tick(i64::try_from(n).unwrap() * 1_000_000);
+    let first_end = ms(first_steps);
+    assert_eq!(project.read(first).unwrap().end().unwrap(), first_end);
 
     let mut second = session(0.12, 8.0);
     let mut recorder = project.begin(&second).unwrap();
+    let start = Tick(first_end.0 + 750_000_000);
+    assert_eq!(
+        recorder.steps().start(),
+        start,
+        "the end before it, plus the gap"
+    );
     second.advance_observed(1.0, &mut recorder).unwrap();
     recorder.flush();
     assert!(recorder.failure().is_none(), "every write went in");
 
     let timeline = project.store().timeline().unwrap();
-    let whole = TickSpan::new(Tick(0), Tick(10_000_000_000)).unwrap();
-    let owners: Vec<RunId> = timeline
-        .coverage(position, whole)
-        .unwrap()
-        .into_iter()
-        .map(|c| c.owner.expect("the newest run reaches every tick").run)
-        .collect();
-    let &[owner] = owners.as_slice() else {
-        panic!("one run owns the whole range, not {owners:?}");
+    let whole = TickSpan::new(Tick(0), Tick(start.0 + 10_000_000_000)).unwrap();
+    let owners = owners(&timeline, position, whole);
+    let &[(early, older), (late, newer)] = owners.as_slice() else {
+        panic!("each run owns its own stretch, not {owners:?}");
     };
-    assert_ne!(owner, first, "the first run's longer tail is hidden");
+    assert_eq!((older, early.start(), early.end()), (first, Tick(0), start));
+    assert_eq!(late.start(), start, "the second run from its start on");
 
     let merge = timeline.track(position).unwrap().series_merge().unwrap();
     let last = merge.stretches.last().and_then(|s| s.last_tick());
-    let end = i64::try_from(second.physics_steps()).unwrap() * 1_000_000;
+    let end = start.0 + i64::try_from(second.physics_steps()).unwrap() * 1_000_000;
     assert_eq!(last, Some(end), "a reader sees every step written so far");
 
     let id = recorder.finish(&second).unwrap();
-    assert_eq!(owner, id);
-    drop(timeline);
+    assert_eq!(newer, id);
+    let read = project.read(id).unwrap();
+    assert_eq!(read.clock().start(), start, "the run reads its start");
+    let steps: Vec<u64> = read.robots(0..1).unwrap().iter().map(|r| r.step).collect();
+    assert_eq!(steps, [0], "steps count from it");
+    let older = project.read(first).unwrap();
+    assert_eq!(
+        older.steps().unwrap(),
+        first_steps + 1,
+        "the first run reads whole"
+    );
+    assert_eq!(older.clock().start(), Tick(0));
+    drop((timeline, read, older));
     let held = Arc::clone(project.store());
     assert!(matches!(project.close(), Err(TapeError::Shared)));
     drop(held);
@@ -768,6 +800,36 @@ fn the_live_edge_is_the_newest_step_flushed() {
 }
 
 #[test]
+fn a_run_dropped_unfinished_ends_where_it_got_to_and_the_next_follows() {
+    let project = TapeProject::in_memory()
+        .unwrap()
+        .with_run_gap(Duration::from_millis(250));
+    let (first, _, _) = record(&project, session(0.095, 1.0));
+    let first_end = project.read(first).unwrap().end().unwrap();
+    let mut second = session(0.13, 1.0);
+    let mut recorder = project.begin(&second).unwrap();
+    assert_eq!(
+        recorder.steps().start(),
+        Tick(first_end.0 + 250_000_000),
+        "each run after the one before"
+    );
+    assert!(
+        matches!(project.begin(&session(0.15, 1.0)), Err(TapeError::Writing)),
+        "one run of a project is written at a time"
+    );
+    second.advance_observed(0.2, &mut recorder).unwrap();
+    let second_end = recorder.newest_tick();
+    assert_eq!(second_end, recorder.steps().tick_of(second.physics_steps()));
+    drop(recorder);
+    let third = project.begin(&session(0.14, 1.0)).unwrap();
+    assert_eq!(
+        third.steps().start(),
+        Tick(second_end.0 + 250_000_000),
+        "a recorder dropped unfinished ends its run where it got to"
+    );
+}
+
+#[test]
 fn a_step_is_the_tick_the_recorder_writes_and_back() {
     let khz = StepClock::new(1000).unwrap();
     let ms = |n: i64| Tick(n * 1_000_000);
@@ -801,6 +863,22 @@ fn a_step_is_the_tick_the_recorder_writes_and_back() {
         );
     }
     assert_eq!(StepClock::new(0), None);
+}
+
+#[test]
+fn a_run_later_on_the_axis_counts_its_steps_from_its_start() {
+    let ms = |n: i64| Tick(n * 1_000_000);
+    let span = |a, b| TickSpan::new(a, b).unwrap();
+    let later = StepClock::new(1000).unwrap().starting_at(ms(5000));
+    assert_eq!(later.start(), ms(5000));
+    assert_eq!(later.tick_of(0), ms(5000), "step 0 at the run's start");
+    assert_eq!(later.tick_of(1500), ms(6500));
+    assert_eq!(later.seconds_of(1500), 1.5, "seconds from the run's start");
+    assert_eq!(later.step_at(ms(6500)), 1500);
+    assert_eq!(later.step_at(ms(4000)), 0, "before the run: its start");
+    assert_eq!(later.steps_in(span(ms(4000), ms(5002))), 0..3);
+    assert_eq!(later.steps_in(span(ms(5250), ms(5750))), 250..751);
+    assert_eq!(later.steps_in(span(ms(1), ms(2))), 0..0, "before the run");
 }
 
 /// The item of setup track `label`, put at the run's start.
