@@ -904,6 +904,11 @@ fn every_typed_track_round_trips_through_a_tape() {
     );
     assert_eq!(read.cad().unwrap(), cad);
     assert_eq!(read.summary().unwrap(), Some(summary));
+    assert_eq!(
+        read.robot().unwrap(),
+        robot,
+        "the profile, acoustics and all"
+    );
 
     let run = project.store().read_run(id).unwrap();
     let tracks = Tracks(tracks(&run));

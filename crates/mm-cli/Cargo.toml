@@ -23,6 +23,7 @@ mm-builtin.workspace = true
 mm-launch.workspace = true
 mm-solver-host.workspace = true
 mm-tape.workspace = true
+mm-sound.workspace = true
 
 [lints]
 workspace = true

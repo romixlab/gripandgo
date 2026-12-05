@@ -57,7 +57,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     quantities are exact_units f32 in SI units. Each run carries the API bundles of `mm_api` and `mm-core`, each
     crate's own `source_bundle!()` with every definition in-line, so a reader sees each field by name from the run
     alone. Tapes whose setup tracks hold JSON no longer read.
-  - The stored types are on a stable wire line: `mm_api` declares `w1.1`, `mm-core` `w2.0`. Each crate's
+  - The stored types are on a stable wire line: `mm_api` declares `w1.1`, `mm-core` `w2.1`. Each crate's
     `SOURCE_WIRE`, which `source_bundle!` reads from its manifest, names it, and every typed track states it.
     `RecordedRun::open` checks each typed track with ww_tape's `check_read`: any revision of this build's line reads,
     another line is refused with `ReadError::WireLine`, naming the track, the type and both versions.
@@ -184,6 +184,27 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `an_id_round_trips_through_its_text`, `a_text_that_is_no_id_says_why`,
     `a_part_that_does_not_fit_says_which`, `the_same_id_gives_the_same_maze`,
     `every_typed_track_round_trips_through_a_tape`.
+- ✅ **SIM-13 robot-acoustics**
+  - A robot profile's `[acoustics]` table sets what the robot sounds like (SND-1). Each number names its unit; a
+    value left out takes its default.
+
+    | Key | Default | What |
+    |---|---|---|
+    | `wheel_radius_m` | 0.012 | The drive wheels' radius |
+    | `pinion_teeth`, `spur_teeth` | 9, 40 | The gears from motor to wheel: the ratio is spur over pinion |
+    | `pwm_hz` | 10000 | The motor drive's PWM frequency |
+    | `fan_blades`, `fan_hz` | 7, 500 | The suction fan's blades and turns a second; only a robot with downforce has a fan |
+    | `buzzer_hz` | 4000 | The buzzer's tone |
+    | `motor_level`, `pwm_level`, `fan_level`, `scrub_level`, `knock_level`, `buzzer_level` | 1 each | A gain on each source; 0 mutes it |
+
+  - The tape's `record::Robot` (mm-core w2.1) carries them as `record::Acoustics`. A run recorded before has none
+    and sounds as the defaults. `RecordedRun::robot` gives a run's profile back; `RecordedRun::goals` gives every
+    goal arrival.
+  - Where: `crates/mm-core/src/record.rs` (`Acoustics`, `Robot`), `physics.rs` (`RobotProfile`),
+    `crates/mm-tape/src/read.rs`.
+  - Tested: `a_profile_without_acoustics_sounds_as_the_defaults_and_its_table_sets_them`,
+    `a_robot_record_gives_its_profile_back_and_an_old_one_the_default_acoustics`,
+    `every_typed_track_round_trips_through_a_tape`, `stored_types_change_only_with_the_wire_bump_they_need`.
 
 ## Solvers (`SDK`)
 
@@ -405,6 +426,13 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `crates/mm-gui/src/panels.rs` (`take_screenshot`).
   - Tested: `a_screenshot_due_after_the_run_ended_is_taken_at_its_end`.
 
+- 📋 **GUI-14 live-run-sound**
+  - `mmsim-gui` plays the robot's sound (SND-1) while a run records and while its timeline plays or scrubs, through
+    eventfull's sound output: a `SoundRead` over `RunSound`, played by `eventfull_player` on `CpalOut`.
+  - Open: everything. It waits on eventfull: `eventfull_player::Player` needs a `VideoRead` and takes its extent
+    from the video's frame index, so there is no player for sound alone, nor one whose extent grows with a run
+    still recording. `CpalOut` builds `alsa-sys` on Linux, which the `no-sys-crates` allow list does not name yet.
+
 ## CLI (`CLI`)
 
 - ✅ **CLI-1 mmsim**
@@ -429,6 +457,36 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `build-info/build.rs` (both crates' build script), `crates/mm-cli/src/main.rs`,
     `crates/mm-gui/src/main.rs`.
   - Tested: `the_version_names_the_commit` (both binaries), `help_prints_the_usage`.
+- ✅ **CLI-5 run-audio**
+  - `mmsim run --audio PATH.wav` writes the robot's sound, synthesized from the run (SND-1), as 48 kHz 16-bit mono
+    WAV. The run is read from its tape: the `--record` file, else one in memory.
+  - Where: `crates/mm-cli/src/main.rs`, `crates/mm-sound/src/wav.rs`.
+  - Tested: `audio_writes_the_runs_sound_to_a_wav_file`, through the binary.
+
+## Sound (`SND`)
+
+- ✅ **SND-1 run-sound-synthesis**
+  - `mm-sound` synthesizes the robot's sound from a recorded run, without samples. Each source follows what the
+    physics recorded at each step, interpolated to 48 kHz:
+
+    | Source | Driven by |
+    |---|---|
+    | Gear whine, per wheel | Wheel speed sets the gear-mesh frequency (wheel turns a second times `spur_teeth`); motor current, from the body's acceleration and turn, sets its loudness |
+    | PWM tone | `pwm_hz`, louder at a higher duty |
+    | Suction fan | Blade-pass whine at `fan_blades` times `fan_hz`; only a robot with downforce has a fan |
+    | Tyre scrub | Band-passed noise only while a tyre slides, louder at a larger slip angle and sideways speed |
+    | Wall knock | A damped resonator struck where a wall contact begins, harder at a faster impact |
+    | Buzzer | Beeps at the run's start, twice at each goal arrival, and a long one at its end |
+
+  - Oscillators carry a few harmonics and a slight deterministic drift; a small room reverb and a soft limiter end
+    the mix. A run sounds the same bits every time. A robot standing still without a fan is silent.
+  - The sound covers the run's own steps, from its first to its last, wherever the run lies on the project's
+    clock. `RunSound::stream(step)` starts at any step; `write_wav` writes a whole run as 16-bit mono WAV.
+  - Where: `crates/mm-sound/`.
+  - Tested: `the_whine_follows_the_wheel_speed` (Goertzel peak at the mesh frequency),
+    `a_robot_standing_still_is_silent`, `a_wall_contact_knocks_at_its_step_harder_at_a_faster_impact`,
+    `the_tyres_scrub_only_while_they_slide`, `the_buzzer_beeps_at_the_start_and_twice_at_a_goal`,
+    `a_recorded_run_sounds_from_its_first_step_to_its_last`, `a_run_writes_to_a_wav_file_that_reads_back`.
 
 ## Documentation (`DOC`)
 

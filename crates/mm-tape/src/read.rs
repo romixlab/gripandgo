@@ -14,7 +14,8 @@ use eventfull_store::{EventItem, HeldRun, Store, StoreError};
 use eventfull_time::{Tick, TickSpan};
 use mm_core::cad::CadModel;
 use mm_core::maze::Maze;
-use mm_core::record::{CadOwned, MazeOwned, SummaryOwned};
+use mm_core::physics::RobotProfile;
+use mm_core::record::{CadOwned, MazeOwned, RobotOwned, SummaryOwned};
 use mm_core::render2d::TrailPoint;
 use mm_core::sensor::Pose;
 use mm_core::sim::RunSummary;
@@ -212,6 +213,7 @@ const GOAL: &str = "maze.goal";
 const WALL_CONTACT: &str = "events.wall_contact";
 const MAZE: &str = "run.maze";
 const CAD: &str = "run.cad";
+const ROBOT: &str = "run.robot";
 const SUMMARY: &str = "run.summary";
 
 /// The ids of the tracks a read takes.
@@ -230,6 +232,7 @@ struct Ids {
     wall_contact: TrackId,
     maze: TrackId,
     cad: TrackId,
+    robot: TrackId,
     summary: TrackId,
 }
 
@@ -277,6 +280,7 @@ impl RecordedRun {
             wall_contact: find(WALL_CONTACT)?,
             maze: find(MAZE)?,
             cad: find(CAD)?,
+            robot: find(ROBOT)?,
             summary: find(SUMMARY)?,
         };
         let period = defs
@@ -465,6 +469,18 @@ impl RecordedRun {
     pub fn first_goal(&self) -> Result<Option<Tick>, ReadError> {
         let goals = self.items((GOAL, self.ids.goal))?;
         Ok(goals.first().map(|g| Tick(g.start)))
+    }
+
+    /// The ticks of the run's goal arrivals, in order.
+    pub fn goals(&self) -> Result<Vec<Tick>, ReadError> {
+        let goals = self.items((GOAL, self.ids.goal))?;
+        Ok(goals.iter().map(|g| Tick(g.start)).collect())
+    }
+
+    /// The robot profile the run drove, its acoustics the defaults where the run recorded none.
+    pub fn robot(&self) -> Result<RobotProfile, ReadError> {
+        let bytes = self.setup((ROBOT, self.ids.robot))?;
+        Ok(decode::<RobotOwned>(ROBOT, &bytes)?.to_profile())
     }
 
     /// The maze the run was driven in.

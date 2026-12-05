@@ -104,3 +104,39 @@ fn a_recorded_sweep_lays_its_runs_one_after_another() {
     assert!(!out.status.success());
     assert!(stderr.contains("a time of 0 s or more"), "{stderr}");
 }
+
+#[test]
+fn audio_writes_the_runs_sound_to_a_wav_file() {
+    let wav = Path::new(env!("CARGO_TARGET_TMPDIR")).join("mmsim-run-audio.wav");
+    let path = wav.to_str().expect("a UTF-8 temp path");
+    let out = mmsim(&[
+        "run",
+        "--maze",
+        "g1-8x8-3",
+        "--algo",
+        "demo",
+        "--max-time",
+        "0.5",
+        "--audio",
+        path,
+    ]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("Saved Audio : "), "{stdout}");
+    let bytes = std::fs::read(&wav).unwrap();
+    let field = |at: usize, len: usize| bytes.get(at..at + len).expect("the WAV header");
+    assert_eq!(field(0, 4), b"RIFF");
+    assert_eq!(field(8, 4), b"WAVE");
+    assert_eq!(field(22, 2), 1u16.to_le_bytes(), "mono");
+    assert_eq!(field(24, 4), 48_000u32.to_le_bytes(), "48 kHz");
+    assert_eq!(field(34, 2), 16u16.to_le_bytes(), "16-bit");
+    let samples = (bytes.len() - 44) / 2;
+    assert!(
+        (23_000..=24_100).contains(&samples),
+        "about 0.5 s at 48 kHz: {samples} samples"
+    );
+}

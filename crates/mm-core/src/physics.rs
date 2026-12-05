@@ -7,6 +7,7 @@ use crate::quantity::{
     Acceleration, Angle, Degrees, Distance, Force, Gravities, Length, Mass, MaybeNan,
     MomentOfInertia, PathLength, Position, Ratio, Speed, Time, Width, YawRate, of_number,
 };
+use crate::record::Acoustics;
 use exact_units::Fixed;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -46,6 +47,9 @@ pub struct RobotProfile {
     /// Maximum wheel linear top speed.
     #[serde(default = "default_wheel_speed_max", rename = "max_wheel_speed_mps")]
     pub wheel_speed_max: Speed,
+    /// What the robot sounds like: the profile's `[acoustics]` table.
+    #[serde(default)]
+    pub acoustics: Acoustics,
 }
 
 fn default_rolling_resistance() -> Ratio {
@@ -71,6 +75,7 @@ impl Default for RobotProfile {
             downforce: Force::bounded(0.0),
             motor_force_max: default_motor_force_max(),
             wheel_speed_max: default_wheel_speed_max(),
+            acoustics: Acoustics::default(),
         }
     }
 }

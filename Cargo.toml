@@ -7,6 +7,7 @@ members = [
   "crates/mm-solver-host",
   "crates/mm-launch",
   "crates/mm-tape",
+  "crates/mm-sound",
   "crates/mm-builtin",
   "crates/mm-cli",
   "crates/mm-gui",
@@ -65,6 +66,11 @@ tokio = { version = "1", default-features = false }
 mm_api = { path = "crates/mm_api" }
 mm-core = { path = "crates/mm-core" }
 mm-tape = { path = "crates/mm-tape" }
+mm-sound = { path = "crates/mm-sound" }
+# float functions in pure Rust, the same bits on every platform
+libm = { version = "0.2", default-features = false }
+# WAV files, pure Rust without dependencies
+hound = { version = "3.5", default-features = false }
 # eventfull's writer side, pinned by Cargo.lock (`cargo update -p eventfull_store` moves it):
 # runs, tracks and the project file on ww_tape
 eventfull_core = { git = "https://github.com/vhrdtech/eventfull", default-features = false }
