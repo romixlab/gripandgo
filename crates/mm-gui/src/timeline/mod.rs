@@ -17,7 +17,7 @@ use eventfull_timeline::surface::SurfaceProvider;
 use eventfull_timeline::theme::{Theme, install_fonts};
 use eventfull_timeline::widget::{Frame, Timeline};
 use eventfull_view::arrange::NarrowRuler;
-use eventfull_view::{CursorBy, LayoutOwned, ViewState, Window};
+use eventfull_view::{CursorBy, LayoutOwned, ViewState, Window, WindowError};
 use std::sync::Arc;
 
 /// The seconds of the run the timeline shows at first.
@@ -37,6 +37,9 @@ pub(crate) struct Playhead {
     pub(crate) end: Tick,
     /// The run plays live: the cursor is kept in view.
     pub(crate) live: bool,
+    /// The person stepped to `at` since the frame before: the cursor is kept in view as live, where follow holds the
+    /// view, or takes it back once `at` is in a view the person panned away.
+    pub(crate) stepped: bool,
 }
 
 /// The timeline panel: its view, layout and widget, and what draws its lane bodies.
@@ -184,8 +187,8 @@ impl TimelinePanel {
         Some(by_person)
     }
 
-    /// The cursor at the playhead when it moved, and kept in view while the run plays live: follow takes the view
-    /// again each time play goes live.
+    /// The cursor at the playhead when it moved, and kept in view while the run plays live or a step moved it: follow
+    /// takes the view again each time play goes live, or a step lands in the view.
     fn follow(&mut self, playhead: Playhead) {
         if playhead.live
             && !self.was_live
@@ -198,10 +201,28 @@ impl TimelinePanel {
             self.view.set_cursor(Some(playhead.at));
             self.shown = Some(playhead.at);
         }
-        if playhead.live
-            && let Err(e) = self.view.follow_to(playhead.at)
-        {
+        let kept = if playhead.live {
+            self.view.follow_to(playhead.at)
+        } else if playhead.stepped {
+            self.keep_stepped(playhead.at)
+        } else {
+            Ok(())
+        };
+        if let Err(e) = kept {
             self.error = Some(e.to_string());
+        }
+    }
+
+    /// Keeps the cursor a step put at `at` in view as live follow does, where follow holds the view; a view the person
+    /// panned away stays where it is until `at` is in it, and follow then takes it back.
+    fn keep_stepped(&mut self, at: Tick) -> Result<(), WindowError> {
+        let transport = self.view.transport();
+        if transport.holds() {
+            self.view.follow_to(at)
+        } else if transport.is_detached() && self.view.visible()?.contains(at) {
+            self.view.set_following(true)
+        } else {
+            Ok(())
         }
     }
 }

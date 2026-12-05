@@ -55,6 +55,8 @@ pub(crate) struct MicromouseGuiApp {
     pub(crate) playback_speed: f32,
     /// Where the maze view is in the run shown.
     pub(crate) place: Place,
+    /// A step moved the place since the timeline last drew: it keeps the cursor in view.
+    pub(crate) stepped: bool,
 
     // View options
     pub(crate) trail_mode: TrailColorMode,
@@ -183,6 +185,7 @@ impl MicromouseGuiApp {
             playing: false,
             playback_speed: 1.0,
             place: Place::Live,
+            stepped: false,
             trail_mode: TrailColorMode::RunProgress,
             show_sensors: true,
             zoom: 1.0,
@@ -352,6 +355,7 @@ impl MicromouseGuiApp {
     /// Moves the maze view to the step `next` gives of the step shown, pausing the run.
     fn step_to(&mut self, next: impl Fn(u64) -> u64) {
         self.playing = false;
+        self.stepped = true;
         let shown = self.shown.steps().map(|s| (s, s.step(self.place)));
         let target = next(shown.map_or(self.session.physics_steps(), |(_, step)| step));
         if let Some(place) = shown.and_then(|(s, _)| s.place_of(target)) {

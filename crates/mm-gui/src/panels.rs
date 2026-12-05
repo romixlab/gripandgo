@@ -568,6 +568,7 @@ impl MicromouseGuiApp {
     /// shows the step at its tick.
     fn show_timeline(&mut self, ui: &mut egui::Ui) {
         let playhead = self.playhead();
+        self.stepped = false;
         let Some(store) = self.recording.store() else {
             return;
         };
@@ -592,6 +593,7 @@ impl MicromouseGuiApp {
             at,
             end,
             live: self.playing && self.place == Place::Live && !self.edit_walls_mode,
+            stepped: self.stepped,
         }
     }
 

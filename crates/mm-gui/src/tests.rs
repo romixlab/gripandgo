@@ -653,6 +653,74 @@ fn after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample() {
     }
 }
 
+/// Where the timeline's cursor stands in its window: 0 at the start edge, 1 at the end.
+fn cursor_place(app: &mut MicromouseGuiApp) -> f64 {
+    let at = app.playhead().at;
+    let view = app.timeline.view_mut();
+    let w = view.window();
+    let s = w
+        .seconds_of(view.clock(), at)
+        .expect("the cursor on the clock");
+    (s - w.start_s()) / w.span_s()
+}
+
+#[test]
+fn stepping_keeps_the_cursor_in_view_as_live_follow_does() {
+    let mut app = demo_app();
+    app.playing = true;
+    let mut harness = tall_harness(app);
+    harness.run_steps(30);
+    harness.state_mut().playing = false;
+    harness.step();
+    let follow = cursor_place(harness.state_mut());
+    assert!(
+        (follow - 0.9).abs() < 1e-3,
+        "live: at the follow place, {follow}"
+    );
+    let (none, shift) = (egui::Modifiers::NONE, egui::Modifiers::SHIFT);
+    // past the newest step the run takes the steps, along the tape it moves back
+    for (key, modifiers) in [(egui::Key::L, none); 10].into_iter().chain([
+        (egui::Key::L, shift),
+        (egui::Key::J, none),
+        (egui::Key::J, shift),
+    ]) {
+        harness.key_press_modifiers(modifiers, key);
+        harness.step();
+        let place = cursor_place(harness.state_mut());
+        assert!(
+            (place - follow).abs() < 1e-9,
+            "{key:?} with {modifiers:?}: the cursor stays at {follow}, not {place}"
+        );
+    }
+
+    // the person pans the window back 1.2 s: the cursor is past its end
+    let vp = eventfull_view::Viewport::new(1000.0).expect("a viewport");
+    let app = harness.state_mut();
+    app.timeline.view_mut().pan_px(-120.0, vp).unwrap();
+    let panned = app.timeline.view_mut().window();
+    let mut entered = false;
+    for _ in 0..20 {
+        harness.key_press(egui::Key::J);
+        harness.step();
+        let app = harness.state_mut();
+        let place = cursor_place(app);
+        if app.timeline.view_mut().window() == panned {
+            assert!(
+                place > 1.0,
+                "a panned view stays while the cursor is out of it: {place}"
+            );
+        } else {
+            assert!(
+                (place - follow).abs() < 1e-9,
+                "stepped into the view: followed, {place}"
+            );
+            entered = true;
+            break;
+        }
+    }
+    assert!(entered, "the cursor stepped back into the view");
+}
+
 #[test]
 fn a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one() {
     let mut app = demo_app();

@@ -300,6 +300,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     step (1 ms). Step's tooltip says both and names the keys. As in a video editor, L steps forward and J
     back a sensor tick, Shift+L and Shift+J one physics step, and K plays and pauses; no shortcut acts while a text
     field has focus.
+  - Stepping keeps the cursor in view as live play does: where follow holds the view, the cursor stays at the follow
+    place (90 % of the window). A view the person panned away stays where it is until a step puts the cursor in it;
+    follow then takes the view back.
   - The time under the timeline's pointer is a ring on the trail, and a timeline selection draws its stretch of
     trail in white. The trail is thinned to the zoom, a point every 3 px.
   - Where: `crates/mm-gui/src/recording.rs`, `shown.rs` (the run read from the tape), `timeline/` (`link.rs` places
@@ -312,7 +315,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one`,
     `a_step_moves_to_the_next_sensor_tick_along_the_tape_then_the_run_takes_it`,
     `l_and_j_step_a_sensor_tick_shift_a_physics_step_and_k_plays`, `a_key_typed_into_a_text_field_does_not_step`,
-    `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`.
+    `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`,
+    `stepping_keeps_the_cursor_in_view_as_live_follow_does`.
 - ✅ **GUI-7 eventfull-theme**
   - The whole app takes eventfull's dark theme, so the side panel, maze view and playback bar look like the
     timeline. egui's visuals come from eventfull's `Colors::DARK`: surfaces, raised fills, hairlines and ink levels.
