@@ -25,7 +25,7 @@ use crate::quantity::{
     Thickness, Time, Width,
 };
 use exact_units::prefix::One;
-use exact_units::quantities::Height;
+use exact_units::quantities::{Height, Radius};
 use exact_units::units::{self as u, Meter};
 use exact_units::{Fixed, Unbounded};
 
@@ -117,6 +117,76 @@ pub struct Robot<'i> {
     pub downforce: Force,
     pub motor_force_max: Force,
     pub wheel_speed_max: Speed,
+    /// What the robot sounds like; none in a run recorded before, which sounds as [`Acoustics::default`].
+    #[since = "w2.1"]
+    #[default = None]
+    pub acoustics: Option<Acoustics>,
+}
+
+/// What a robot sounds like: its drivetrain's gears, its motor drive's PWM, its fan and buzzer, and a level for
+/// each source of sound.
+///
+/// A robot profile's `[acoustics]` table sets it, each number named with its unit (`wheel_radius_m`, `pwm_hz`); a
+/// value left out takes its default, given by each field. A level is a gain on the source's own loudness: 1 is the
+/// default mix, 0 mutes the source.
+#[derive_shrink_wrap(
+    borrowed,
+    owned,
+    derive(Debug, PartialEq, Clone, Copy, serde::Serialize, serde::Deserialize)
+)]
+#[serde(default)]
+pub struct Acoustics {
+    /// The drive wheels' radius: 12 mm.
+    #[serde(rename = "wheel_radius_m")]
+    pub wheel_radius: Length<Radius>,
+    /// Teeth of the pinion on the motor shaft: 9.
+    pub pinion_teeth: u16,
+    /// Teeth of the spur gear on the wheel: 40. The gears' ratio is spur over pinion teeth.
+    pub spur_teeth: u16,
+    /// The motor drive's PWM frequency: 10 kHz.
+    #[serde(rename = "pwm_hz")]
+    pub pwm: Rate,
+    /// The suction fan's blades: 7. Only a robot with downforce has a fan.
+    pub fan_blades: u8,
+    /// The suction fan's turns a second: 500, which is 30 000 rpm.
+    #[serde(rename = "fan_hz")]
+    pub fan: Rate,
+    /// The buzzer's tone: 4 kHz.
+    #[serde(rename = "buzzer_hz")]
+    pub buzzer: Rate,
+    /// The gear whine of each motor, louder with the motor's current: 1.
+    pub motor_level: Ratio,
+    /// The PWM tone, louder at a higher duty: 1.
+    pub pwm_level: Ratio,
+    /// The fan's blade-pass whine and its air: 1.
+    pub fan_level: Ratio,
+    /// The tyres' scrub while they slide: 1.
+    pub scrub_level: Ratio,
+    /// The knock of a wall contact, louder at a faster impact: 1.
+    pub knock_level: Ratio,
+    /// The buzzer's beeps at the run's start, each goal arrival and its end: 1.
+    pub buzzer_level: Ratio,
+}
+
+impl Default for Acoustics {
+    fn default() -> Self {
+        let one = Ratio::bounded(1.0);
+        Self {
+            wheel_radius: Length::bounded(0.012),
+            pinion_teeth: 9,
+            spur_teeth: 40,
+            pwm: Rate::bounded(10_000.0),
+            fan_blades: 7,
+            fan: Rate::bounded(500.0),
+            buzzer: Rate::bounded(4_000.0),
+            motor_level: one,
+            pwm_level: one,
+            fan_level: one,
+            scrub_level: one,
+            knock_level: one,
+            buzzer_level: one,
+        }
+    }
 }
 
 /// A point of the robot's body frame, seen from above: x forward, y to the left.
@@ -360,6 +430,35 @@ impl RobotOwned {
             downforce: robot.downforce,
             motor_force_max: robot.motor_force_max,
             wheel_speed_max: robot.wheel_speed_max,
+            acoustics: Some(robot.acoustics),
+        }
+    }
+
+    /// The robot profile it records: the default acoustics where the run recorded none.
+    pub fn to_profile(&self) -> RobotProfile {
+        RobotProfile {
+            name: self.name.clone(),
+            cad_file: self.cad_file.clone(),
+            cad_units: self.cad_units.into(),
+            mass: self.mass,
+            mu_static: self.mu_static,
+            mu_kinetic: self.mu_kinetic,
+            rolling_resistance: self.rolling_resistance,
+            downforce: self.downforce,
+            motor_force_max: self.motor_force_max,
+            wheel_speed_max: self.wheel_speed_max,
+            acoustics: self.acoustics.unwrap_or_default(),
+        }
+    }
+}
+
+impl From<CadUnits> for cad::CadUnits {
+    fn from(units: CadUnits) -> Self {
+        match units {
+            CadUnits::Millimeters => Self::Millimeters,
+            CadUnits::Meters => Self::Meters,
+            // a newer writer's units read as this build reads a model of unknown units: from its size
+            CadUnits::Auto | CadUnits::Unknown(_) => Self::Auto,
         }
     }
 }

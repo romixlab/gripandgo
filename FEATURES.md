@@ -49,7 +49,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     quantities are exact_units f32 in SI units. Each run carries the API bundles of `mm_api` and `mm-core`, each
     crate's own `source_bundle!()` with every definition in-line, so a reader sees each field by name from the run
     alone. Tapes whose setup tracks hold JSON no longer read.
-  - The stored types are on a stable wire line: `mm_api` declares `w1.1`, `mm-core` `w2.0`. Each crate's
+  - The stored types are on a stable wire line: `mm_api` declares `w1.1`, `mm-core` `w2.1`. Each crate's
     `SOURCE_WIRE`, which `source_bundle!` reads from its manifest, names it, and every typed track states it.
     `RecordedRun::open` checks each typed track with ww_tape's `check_read`: any revision of this build's line reads,
     another line is refused with `ReadError::WireLine`, naming the track, the type and both versions.
@@ -175,6 +175,27 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `an_id_round_trips_through_its_text`, `a_text_that_is_no_id_says_why`,
     `a_part_that_does_not_fit_says_which`, `the_same_id_gives_the_same_maze`,
     `every_typed_track_round_trips_through_a_tape`.
+- ✅ **SIM-13 robot-acoustics**
+  - A robot profile's `[acoustics]` table sets what the robot sounds like (SND-1). Each number names its unit; a
+    value left out takes its default.
+
+    | Key | Default | What |
+    |---|---|---|
+    | `wheel_radius_m` | 0.012 | The drive wheels' radius |
+    | `pinion_teeth`, `spur_teeth` | 9, 40 | The gears from motor to wheel: the ratio is spur over pinion |
+    | `pwm_hz` | 10000 | The motor drive's PWM frequency |
+    | `fan_blades`, `fan_hz` | 7, 500 | The suction fan's blades and turns a second; only a robot with downforce has a fan |
+    | `buzzer_hz` | 4000 | The buzzer's tone |
+    | `motor_level`, `pwm_level`, `fan_level`, `scrub_level`, `knock_level`, `buzzer_level` | 1 each | A gain on each source; 0 mutes it |
+
+  - The tape's `record::Robot` (mm-core w2.1) carries them as `record::Acoustics`. A run recorded before has none
+    and sounds as the defaults. `RecordedRun::robot` gives a run's profile back; `RecordedRun::goals` gives every
+    goal arrival.
+  - Where: `crates/mm-core/src/record.rs` (`Acoustics`, `Robot`), `physics.rs` (`RobotProfile`),
+    `crates/mm-tape/src/read.rs`.
+  - Tested: `a_profile_without_acoustics_sounds_as_the_defaults_and_its_table_sets_them`,
+    `a_robot_record_gives_its_profile_back_and_an_old_one_the_default_acoustics`,
+    `every_typed_track_round_trips_through_a_tape`, `stored_types_change_only_with_the_wire_bump_they_need`.
 
 ## Solvers (`SDK`)
 

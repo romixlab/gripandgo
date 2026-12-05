@@ -57,6 +57,7 @@ mod tests {
     use crate::quantity::{
         Acceleration, Angle, Force, Mass, Position, Ratio, Speed, Time, YawRate,
     };
+    use crate::record::{Acoustics, RobotOwned};
     use crate::sim::{SimSettings, SimulationSession};
     use crate::solver::{BUILTIN_DEMO_NAME, SolverLink};
     use exact_units::Fixed;
@@ -454,6 +455,34 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("NaN"), "{err}");
+    }
+
+    #[test]
+    fn a_profile_without_acoustics_sounds_as_the_defaults_and_its_table_sets_them() {
+        let text = "name = \"Mouse\"\nmass_kg = 0.095\nmu_static = 0.85\nmu_kinetic = 0.6\n";
+        let plain: RobotProfile = toml::from_str(text).unwrap();
+        assert_eq!(plain.acoustics, Acoustics::default());
+        let tuned =
+            format!("{text}[acoustics]\npinion_teeth = 12\npwm_hz = 20000\nfan_level = 0\n");
+        let tuned: RobotProfile = toml::from_str(&tuned).unwrap();
+        assert_eq!(tuned.acoustics.pinion_teeth, 12);
+        assert_eq!(tuned.acoustics.pwm.get(), 20_000.0);
+        assert_eq!(tuned.acoustics.fan_level.get(), 0.0);
+        assert_eq!(tuned.acoustics.spur_teeth, Acoustics::default().spur_teeth);
+        assert_eq!(tuned.acoustics.wheel_radius.get(), 0.012);
+    }
+
+    #[test]
+    fn a_robot_record_gives_its_profile_back_and_an_old_one_the_default_acoustics() {
+        let mut profile = RobotProfile::default();
+        profile.acoustics.fan_blades = 5;
+        let record = RobotOwned::of(&profile);
+        assert_eq!(record.to_profile(), profile);
+        let old = RobotOwned {
+            acoustics: None,
+            ..record
+        };
+        assert_eq!(old.to_profile().acoustics, Acoustics::default());
     }
 
     #[test]

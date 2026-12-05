@@ -8,6 +8,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 - `mmsim --version` and `mmsim-gui --version` print version, git SHA and commit time (CLI-4).
 - Heading, pose and drive mode lanes draw as icons; the pose in the maze's outline (GUI-13).
+- A robot profile's `[acoustics]` table sets gears, PWM, fan, buzzer and sound levels; runs record it (SIM-13).
 
 ### Changed
 
