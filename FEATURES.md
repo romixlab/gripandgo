@@ -49,7 +49,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     quantities are exact_units f32 in SI units. Each run carries the API bundles of `mm_api` and `mm-core`, each
     crate's own `source_bundle!()` with every definition in-line, so a reader sees each field by name from the run
     alone. Tapes whose setup tracks hold JSON no longer read.
-  - The stored types are on a stable wire line: `mm_api` declares `w1.1`, `mm-core` `w1.2`; `VERSION` in each names it.
+  - The stored types are on a stable wire line: `mm_api` declares `w1.1`, `mm-core` `w1.2`. Each crate's
+    `SOURCE_WIRE`, which `source_bundle!` reads from its manifest, names it, and every typed track states it.
     Each run holds a `run.format` item (`record::Format`) with both wire versions. `RecordedRun::open` refuses a run of
     another line or a newer revision with `ReadError::Format`, naming the crate and both versions.
   - `crates/mm-tape/tests/evolution.rs` compares both crates with their snapshots in `api_snapshots/` and fails on a
@@ -78,7 +79,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `every_step_reads_back_as_the_session_had_it`, `a_run_reads_back_while_it_is_written`,
     `the_live_edge_is_the_newest_step_flushed`,
     `a_step_is_the_tick_the_recorder_writes_and_back`, `every_typed_track_round_trips_through_a_tape`,
-    `the_runs_bundles_name_the_fields_of_every_typed_track`.
+    `the_runs_bundles_name_the_fields_of_every_typed_track`, `every_typed_track_states_its_crates_wire_version`.
 - 📋 **SIM-6 sensor-resolution**
   - The robot profile sets each sensor's step: ToF, encoder counts per turn, gyroscope and accelerometer LSB.
   - The sensor model rounds readings to it, and the step into the API's Fixed values stays exact.
@@ -327,7 +328,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one`,
     `a_step_moves_to_the_next_sensor_tick_along_the_tape_then_the_run_takes_it`,
     `l_and_j_step_a_sensor_tick_shift_a_physics_step_and_k_plays`, `a_key_typed_into_a_text_field_does_not_step`,
-    `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`,
+    `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`, `a_live_layout_draws_nothing_past_its_cursor`,
     `stepping_keeps_the_cursor_in_view_as_live_follow_does`.
 - ✅ **GUI-7 eventfull-theme**
   - The whole app takes eventfull's dark theme, so the side panel, maze view and playback bar look like the

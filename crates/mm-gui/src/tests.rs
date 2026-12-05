@@ -592,6 +592,48 @@ fn while_live_every_lane_holds_a_value_at_the_cursor() {
     assert_eq!(read, series, "every series lane read at the cursor");
 }
 
+#[test]
+fn a_live_layout_draws_nothing_past_its_cursor() {
+    let mut app = demo_app();
+    app.playing = true;
+    let mut harness = tall_harness(app);
+    let mut checked = 0;
+    for _ in 0..LIVE_FRAMES {
+        // two frames, two flushes, before the layout is read: one laid out late meets data written after its frame
+        harness.run_steps(2);
+        let Some(timeline) = harness.state_mut().timeline.widget_mut() else {
+            continue;
+        };
+        if !timeline.settle(LAYOUT_WAIT) {
+            continue;
+        }
+        for facts in timeline.tracks().facts() {
+            let Some(Body::Series(lane)) = timeline.body(facts.id) else {
+                continue;
+            };
+            let Some(cursor) = lane.cursor.as_ref() else {
+                continue;
+            };
+            assert!(
+                !matches!(cursor.at, CursorSample::Between(..)),
+                "{}: a sample past the live cursor at {:?}",
+                facts.label,
+                cursor.tick
+            );
+            if facts.label.starts_with("physics.") {
+                assert!(
+                    matches!(cursor.at, CursorSample::Exact(_)),
+                    "{}: the step's own sample at the live edge, not {:?}",
+                    facts.label,
+                    cursor.at
+                );
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "lanes laid out");
+}
+
 /// The sample index each `sensors.*` lane of `app`'s timeline shows at the cursor, by label, once its lanes are laid
 /// out with the cursor at `at`; none before they are.
 fn sensor_samples_at(

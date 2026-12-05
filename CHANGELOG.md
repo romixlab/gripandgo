@@ -34,6 +34,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - A generated maze has an id like `g1-16x16-2026` that gives it again; the tape records it (SIM-12).
 - `mmsim-gui` makes mazes with Random and Next, in seed order, and shows, copies and opens maze ids (GUI-10).
 - `mmsim run --maze g1-16x16-2026` runs the generated maze of that id (CLI-3).
+- Every typed tape track states its crate's wire version, read from the crate's manifest (SIM-5).
 
 ### Changed
 
@@ -81,6 +82,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mmsim-gui --screenshot-after-sec` captures a run that ends sooner at its end instead of hanging (GUI-9).
 - Playing live, every timeline lane holds a value at the cursor, which stays at the tape's written edge (GUI-3).
 - Stepping to a sensor tick shows that tick's sensor sample, not the one before (GUI-3).
+- Playing live, no timeline lane draws a sample or state past the cursor, and readouts stop flickering (GUI-3).
 
 ## [0.1.0] - 2026-12-03
 

@@ -14,9 +14,14 @@ use ww_api::ww_version::WireVersion;
 fn stored() -> [(PathBuf, WireVersion); 2] {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     [
-        (crates.join("mm_api"), mm_api::VERSION),
-        (crates.join("mm-core"), mm_core::record::VERSION),
+        (crates.join("mm_api"), declared(mm_api::SOURCE_WIRE)),
+        (crates.join("mm-core"), declared(mm_core::SOURCE_WIRE)),
     ]
+}
+
+/// The wire version `source_bundle!` read from a crate's manifest.
+fn declared(wire: Option<WireVersion>) -> WireVersion {
+    wire.expect("a crate of stored types declares its wire version")
 }
 
 /// Whether the run asks to save the snapshots first.
@@ -46,7 +51,7 @@ fn stored_types_change_only_with_the_wire_bump_they_need() {
         assert_eq!(
             report.new_wire,
             Some(version),
-            "{}: VERSION names the manifest's wire version",
+            "{}: SOURCE_WIRE names the manifest's wire version",
             dir.display()
         );
         assert!(
@@ -56,7 +61,7 @@ fn stored_types_change_only_with_the_wire_bump_they_need() {
         );
         if let Err(e) = report.check_wire() {
             panic!(
-                "{outcome}\n{e}\nBump `wire` in [package.metadata.wire_weaver] and the crate's `VERSION`, and mark \
+                "{outcome}\n{e}\nBump `wire` in [package.metadata.wire_weaver], and mark \
                  what is new with `#[since]`."
             );
         }

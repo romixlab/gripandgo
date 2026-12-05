@@ -17,12 +17,9 @@ use ww_si::{Fixed, Offset, Point, quantities};
 pub use ww_si;
 pub use ww_si::quantities::{Distance, PathLength, Width};
 
-/// Wire version of this crate's types, as `[package.metadata.wire_weaver]` declares it. A recorded run names it, and a
-/// reader refuses a run of another line or of a newer revision.
-pub const VERSION: ww_api::ww_version::WireVersion = ww_api::ww_version::WireVersion::new(1, 1);
-
 // SOURCE_BUNDLE and SOURCE_API_HASH: this crate's API bundle made from its source, every definition in-line, which a
-// recorded run carries so a reader decodes the contract's values without this crate
+// recorded run carries so a reader decodes the contract's values without this crate; SOURCE_WIRE: the wire version
+// `[package.metadata.wire_weaver]` declares, which each recorded track of the contract's types states
 #[cfg(feature = "std")]
 ww_api::source_bundle!();
 

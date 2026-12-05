@@ -970,3 +970,25 @@ fn the_runs_bundles_name_the_fields_of_every_typed_track() {
         }
     }
 }
+
+#[test]
+fn every_typed_track_states_its_crates_wire_version() {
+    let project = TapeProject::in_memory().unwrap();
+    let (id, _, _) = record(&project, session(0.095, 0.5));
+    let run = project.store().read_run(id).unwrap();
+    let mut typed = 0;
+    for (label, (_, def)) in tracks(&run) {
+        let ItemsOwned::ShrinkWrap(ty) = &def.items else {
+            continue;
+        };
+        let wire = match ty.krate.crate_id.as_str() {
+            "mm_api" => mm_api::SOURCE_WIRE,
+            "mm-core" => mm_core::SOURCE_WIRE,
+            other => panic!("{label}: a type of {other}"),
+        };
+        assert!(wire.is_some(), "{label}: the crate declares its wire");
+        assert_eq!(ty.wire, wire, "{label}: its crate's SOURCE_WIRE");
+        typed += 1;
+    }
+    assert!(typed >= 10, "{typed} typed tracks");
+}

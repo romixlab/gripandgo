@@ -187,6 +187,7 @@ pub(crate) fn contract_type(name: &str) -> TypeRefOwned {
         bundle: CONTRACT_BUNDLE_HASH.to_vec(),
         krate: workspace_version("mm_api"),
         path: name.to_owned(),
+        wire: mm_api::SOURCE_WIRE,
     }
 }
 
@@ -196,6 +197,7 @@ pub(crate) fn record_type(path: &str) -> TypeRefOwned {
         bundle: RECORDS_BUNDLE_HASH.to_vec(),
         krate: workspace_version("mm-core"),
         path: path.to_owned(),
+        wire: mm_core::SOURCE_WIRE,
     }
 }
 
@@ -576,6 +578,8 @@ mod units {
                 VersionOwned::new(major, minor, patch),
             ),
             path: short_type_name(std::any::type_name::<T>()),
+            // a series' unit, whose values the tape does not store as this type: no wire line to state
+            wire: None,
         }
     }
 

@@ -6,7 +6,7 @@
 //! without this crate sees their fields by name. Lengths, masses, speeds and the rest are `exact_units` f32
 //! quantities in SI units, the numbers the simulator computes with; cells are the solver contract's [`Cell`].
 //!
-//! The types are stored, so they are on a stable wire line, [VERSION]: they change only as `wire_weaver`'s evolution
+//! The types are stored, so they are on a stable wire line, [`crate::SOURCE_WIRE`]: they change only as `wire_weaver`'s evolution
 //! rules allow, which mm-tape's evolution test checks against the snapshots in `api_snapshots/`. Each run names the
 //! wire versions of its types in a [Format], which a reader checks before it reads anything else.
 //!
@@ -41,25 +41,30 @@ pub type Rate = Fixed<u::Hertz, One, f32>;
 /// A mass, in grams, as the summary gives it.
 pub type Grams = Fixed<u::Gram, One, f32>;
 
-/// Wire version of this crate's types, as `[package.metadata.wire_weaver]` declares it.
-pub const VERSION: WireVersion = WireVersion::new(1, 2);
+/// `wire`, a wire version `source_bundle!` read from a crate's manifest, which every crate of stored types declares.
+const fn declared(wire: Option<WireVersion>) -> WireVersion {
+    match wire {
+        Some(w) => w,
+        None => panic!("a crate of stored types declares its wire version"),
+    }
+}
 
 /// The wire versions of the types a recorded run holds: the solver contract's and this module's.
 ///
 /// Its fields stay first on every wire line, so a build of any version reads them.
 #[derive_shrink_wrap(borrowed, owned, derive(Debug, PartialEq, Eq, Clone, Copy))]
 pub struct Format {
-    /// Wire version of the solver contract's types the run holds, [`mm_api::VERSION`].
+    /// Wire version of the solver contract's types the run holds, [`mm_api::SOURCE_WIRE`].
     pub contract: WireVersion,
-    /// Wire version of this module's types the run holds, [VERSION].
+    /// Wire version of this module's types the run holds, [`crate::SOURCE_WIRE`].
     pub records: WireVersion,
 }
 
 impl Format {
     /// The format this build writes.
     pub const CURRENT: Self = Self {
-        contract: mm_api::VERSION,
-        records: VERSION,
+        contract: declared(mm_api::SOURCE_WIRE),
+        records: declared(crate::SOURCE_WIRE),
     };
 
     /// The types a reader of format `reader` does not read in a run of this format, by crate: the crate, the wire

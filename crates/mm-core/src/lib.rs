@@ -14,7 +14,8 @@ pub mod sim;
 pub mod solver;
 
 // SOURCE_BUNDLE and SOURCE_API_HASH: the API bundle of this crate's wire types (`record`) made from its source, every
-// definition in-line, which a recorded run carries so a reader decodes its records without this crate
+// definition in-line, which a recorded run carries so a reader decodes its records without this crate; SOURCE_WIRE:
+// the wire version `[package.metadata.wire_weaver]` declares, which each recorded track of the records states
 ww_api::source_bundle!();
 
 use std::path::{Path, PathBuf};
