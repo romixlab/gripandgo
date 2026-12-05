@@ -1,6 +1,6 @@
 //! The solver's map of the maze: which walls it has seen, and the flood fill that measures distances on it.
 
-use micromouse_sdk::mm_api::Cell;
+use micromouse_sdk::mm_api::{Cell, post_index};
 use std::collections::VecDeque;
 
 /// One of the four directions of the maze: north is up, east is right.
@@ -106,16 +106,19 @@ pub(crate) enum Wall {
 /// The distance of a cell no path reaches.
 pub(crate) const UNREACHABLE: u16 = u16::MAX;
 
-/// The walls of the maze as the robot has seen them.
+/// The walls of the maze as the robot has seen them, and the posts it lacks.
 ///
 /// Each cell keeps its four walls, so a wall between two cells is stored twice and [set](Self::set) writes both. The
-/// maze's outer walls are known from the start.
+/// maze's outer walls are known from the start. The posts come from the run's setup: every post stands but those the
+/// maze says it lacks.
 #[derive(Debug, Clone)]
 pub(crate) struct WallMap {
     width: u8,
     height: u8,
     /// Each cell's walls, north, east, south, west, row by row from the south-west corner.
     walls: Vec<[Wall; 4]>,
+    /// A flag for each post, `true` where the maze lacks it, in the contract's order; empty when every post stands.
+    absent_posts: Vec<bool>,
 }
 
 impl WallMap {
@@ -125,6 +128,7 @@ impl WallMap {
             width,
             height,
             walls: vec![[Wall::Unknown; 4]; usize::from(width) * usize::from(height)],
+            absent_posts: Vec::new(),
         };
         for col in 0..width {
             map.set(Cell { col, row: 0 }, Dir::South, Wall::Closed);
@@ -137,6 +141,31 @@ impl WallMap {
             map.set(Cell { col, row }, Dir::East, Wall::Closed);
         }
         map
+    }
+
+    /// This map of a maze that lacks the posts flagged in `absent`, a flag for each post in the contract's order, or
+    /// none; `None` for flags of another count.
+    pub(crate) fn without_posts(self, absent: &[bool]) -> Option<Self> {
+        let posts = (usize::from(self.width) + 1) * (usize::from(self.height) + 1);
+        (absent.is_empty() || absent.len() == posts).then(|| Self {
+            absent_posts: absent.to_vec(),
+            ..self
+        })
+    }
+
+    /// Whether the post at `col`, `row` stands, counted from 0 at the maze's south-west corner.
+    pub(crate) fn post_stands(&self, col: i32, row: i32) -> bool {
+        let (Ok(col), Ok(row)) = (u8::try_from(col), u8::try_from(row)) else {
+            return true;
+        };
+        if col > self.width || row > self.height {
+            return true;
+        }
+        !self
+            .absent_posts
+            .get(post_index(self.width, col, row))
+            .copied()
+            .unwrap_or(false)
     }
 
     /// The maze's width and height, in cells.

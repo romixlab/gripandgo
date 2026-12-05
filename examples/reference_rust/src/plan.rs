@@ -13,8 +13,8 @@
 //!
 //! A turn is a clothoid, an arc and a clothoid, whose tangents meet at a corner point on the lattice. The robot's
 //! yaw acceleration and grip set its speed. The planner sweeps the robot's footprint, with a margin, along every turn
-//! and diagonal once. Each wall the footprint touches must be seen to be open; a move that touches a post is never
-//! taken. A straight and a turn in one cell need only the walls they cross: the search drives them already.
+//! and diagonal once. Each wall the footprint touches must be seen to be open, and each post it touches must be one
+//! the maze lacks. A straight and a turn in one cell need only the walls they cross: the search drives them already.
 //!
 //! The search is Dijkstra's by estimated time. Its states are a point, a heading and the speed of the turn that led
 //! there. A step of the search is a straight, possibly of no length, then a turn or the stop in the goal. The
@@ -314,6 +314,8 @@ struct Template {
     samples: Vec<Sample>,
     /// The walls that must be seen to be open, from where the move starts.
     walls: Vec<(i32, i32)>,
+    /// The posts the maze must lack, from where the move starts.
+    posts: Vec<(i32, i32)>,
     /// The time the move takes, in seconds.
     time_s: f32,
     /// Its speed, in m/s; a straight's is the cruise speed.
@@ -342,9 +344,9 @@ impl Sweep {
         }
     }
 
-    /// The walls the footprint touches along `samples`, as points of the lattice; `None` where it touches a post.
-    fn walls(&self, samples: &[Sample]) -> Option<Vec<Node>> {
-        let mut walls: Vec<Node> = Vec::new();
+    /// The walls and the posts the footprint touches along `samples`, as points of the lattice.
+    fn touched(&self, samples: &[Sample]) -> (Vec<Node>, Vec<Node>) {
+        let (mut walls, mut posts): (Vec<Node>, Vec<Node>) = (Vec::new(), Vec::new());
         let reach_m = self.along_m.hypot(self.across_m);
         for sample in samples {
             let lo = |v: f32| ((v - reach_m) / self.half_m).floor() as i32 - 1;
@@ -356,18 +358,14 @@ impl Sweep {
                     if !is_post && !node.is_wall() {
                         continue;
                     }
-                    if self.touches(sample, node, is_post) {
-                        if is_post {
-                            return None;
-                        }
-                        if !walls.contains(&node) {
-                            walls.push(node);
-                        }
+                    let seen = if is_post { &mut posts } else { &mut walls };
+                    if !seen.contains(&node) && self.touches(sample, node, is_post) {
+                        seen.push(node);
                     }
                 }
             }
         }
-        Some(walls)
+        (walls, posts)
     }
 
     /// Whether the footprint at `sample` overlaps the post or the wall at `node`.
@@ -505,13 +503,12 @@ impl<'a> Planner<'a> {
         }
         let diagonal = heading
             .is_diagonal()
-            .then(|| self.diagonal_step(start, heading))
-            .flatten();
+            .then(|| self.diagonal_step(start, heading));
         Templates { turns, diagonal }
     }
 
     /// A turn by `eighths` from `start` in `heading`, whose tangents are `tangent` half cells long, if one fits the
-    /// lattice and misses every post.
+    /// lattice.
     fn turn(&self, start: Node, heading: Heading, eighths: i8, tangent: f32) -> Option<Template> {
         let out = heading.turned(eighths);
         // the corner as near as the tangent allows, and the first point past the turn on the way out
@@ -558,10 +555,10 @@ impl<'a> Planner<'a> {
         );
         let in_one_cell =
             !heading.is_diagonal() && eighths.abs() == 2 && (tangent - 1.0).abs() < 1e-3;
-        let walls = if in_one_cell {
-            crossed(start, corner, end)
+        let (walls, posts) = if in_one_cell {
+            (crossed(start, corner, end), Vec::new())
         } else {
-            self.sweep.walls(&samples)?
+            self.sweep.touched(&samples)
         };
         let length_m = path_length(&samples);
         Some(self.template(
@@ -571,13 +568,13 @@ impl<'a> Planner<'a> {
             },
             (start, end, out),
             samples,
-            &walls,
+            (&walls, &posts),
             (length_m / turn.speed_mps, turn.speed_mps),
         ))
     }
 
     /// A 180-degree turn from `start` in `heading` into the row or column `offset` half cells to the left, or to the
-    /// right, if it misses every post.
+    /// right.
     fn u_turn(&self, start: Node, heading: Heading, offset: i32, left: bool) -> Option<Template> {
         let side = heading.turned(if left { 2 } else { -2 });
         let end = start.plus(side.step(), offset);
@@ -591,7 +588,7 @@ impl<'a> Planner<'a> {
         )?;
         let mut samples = Vec::new();
         turn.sample(&mut samples, start.metres(half_m), heading.rad(), left);
-        let walls = self.sweep.walls(&samples)?;
+        let (walls, posts) = self.sweep.touched(&samples);
         let length_m = path_length(&samples);
         Some(self.template(
             Kind::Turn {
@@ -600,13 +597,13 @@ impl<'a> Planner<'a> {
             },
             (start, end, out),
             samples,
-            &walls,
+            (&walls, &posts),
             (length_m / turn.speed_mps, turn.speed_mps),
         ))
     }
 
-    /// One step from `start` in the diagonal `heading`, if it misses every post.
-    fn diagonal_step(&self, start: Node, heading: Heading) -> Option<Template> {
+    /// One step from `start` in the diagonal `heading`.
+    fn diagonal_step(&self, start: Node, heading: Heading) -> Template {
         let end = start.plus(heading.step(), 1);
         let half_m = self.half_m();
         let mut samples = Vec::new();
@@ -618,18 +615,18 @@ impl<'a> Planner<'a> {
             heading.rad(),
             cruise,
         );
-        let walls = self.sweep.walls(&samples)?;
+        let (walls, posts) = self.sweep.touched(&samples);
         let time_s = path_length(&samples) / cruise;
-        Some(self.template(
+        self.template(
             Kind::Straight {
                 diagonal: true,
                 steps: 1,
             },
             (start, end, heading),
             samples,
-            &walls,
+            (&walls, &posts),
             (time_s, cruise),
-        ))
+        )
     }
 
     /// A template of a move from `start` to `end` in `heading`, with all positions taken from `start`.
@@ -638,7 +635,7 @@ impl<'a> Planner<'a> {
         kind: Kind,
         (start, end, end_heading): (Node, Node, Heading),
         mut samples: Vec<Sample>,
-        walls: &[Node],
+        (walls, posts): (&[Node], &[Node]),
         (time_s, speed_mps): (f32, f32),
     ) -> Template {
         let (sx, sy) = start.metres(self.half_m());
@@ -654,6 +651,10 @@ impl<'a> Planner<'a> {
             walls: walls
                 .iter()
                 .map(|w| (w.x - start.x, w.y - start.y))
+                .collect(),
+            posts: posts
+                .iter()
+                .map(|p| (p.x - start.x, p.y - start.y))
                 .collect(),
             time_s,
             speed_mps,
@@ -688,10 +689,16 @@ impl<'a> Planner<'a> {
         }
     }
 
-    fn all_open(&self, at: Node, walls: &[(i32, i32)]) -> bool {
-        walls
+    /// Whether the move `template` from `at` passes: every wall it touches seen open, every post it touches absent.
+    fn clear(&self, at: Node, template: &Template) -> bool {
+        template
+            .walls
             .iter()
             .all(|&w| self.wall(at.plus(w, 1)) == Wall::Open)
+            && template.posts.iter().all(|&p| {
+                let post = at.plus(p, 1);
+                !self.map.post_stands(post.x / 2, post.y / 2)
+            })
     }
 
     fn in_maze(&self, node: Node) -> bool {
@@ -862,7 +869,7 @@ impl Planner<'_> {
                 continue;
             };
             for (i, turn) in templates.turns.iter().enumerate() {
-                if !self.all_open(at, &turn.walls) {
+                if !self.clear(at, turn) {
                     continue;
                 }
                 let next = State {
@@ -878,12 +885,12 @@ impl Planner<'_> {
     }
 
     /// Whether the robot can drive one lattice step from `at` in `heading`: through an open wall along a row or a
-    /// column, past every post and through open walls on a diagonal.
+    /// column, past the posts that stand and through open walls on a diagonal.
     fn step_open(&self, at: Node, heading: Heading) -> bool {
         if heading.is_diagonal() {
             self.templates_at(at, heading)
                 .and_then(|t| t.diagonal.as_ref())
-                .is_some_and(|step| self.all_open(at, &step.walls))
+                .is_some_and(|step| self.clear(at, step))
         } else {
             let next = at.plus(heading.step(), 1);
             !next.is_wall() || self.wall(next) == Wall::Open
@@ -1063,6 +1070,7 @@ pub(crate) fn fast_run(
 mod tests {
     use super::*;
     use crate::drive::FAST;
+    use micromouse_sdk::mm_api::post_index;
 
     const fn cell(col: u8, row: u8) -> Cell {
         Cell { col, row }
@@ -1091,6 +1099,74 @@ mod tests {
         let limits = Limits::of(&FAST.within_grip(&geometry), &geometry);
         let facing = Dir::North.heading_rad();
         fast_run(map, &geometry, limits, (start, facing), &[goal]).expect("a path is known")
+    }
+
+    /// An 8 by 8 map with an open room of two by two cells, (3, 3) to (4, 4), round the post at (4, 4). The way runs
+    /// east along row 3 from the start at (0, 3) into the room, and back west along row 4 to the goal at (0, 4). The
+    /// maze lacks the posts `absent`, each a column and a row.
+    fn room(absent: &[(u8, u8)]) -> WallMap {
+        let path = [
+            cell(0, 3),
+            cell(1, 3),
+            cell(2, 3),
+            cell(3, 3),
+            cell(4, 3),
+            cell(4, 4),
+            cell(3, 4),
+            cell(2, 4),
+            cell(1, 4),
+            cell(0, 4),
+        ];
+        let mut map = corridor(8, 8, &path);
+        map.set(cell(3, 3), Dir::North, Wall::Open);
+        let flags: Vec<bool> = (0..9 * 9)
+            .map(|i| {
+                absent
+                    .iter()
+                    .any(|&(col, row)| post_index(8, col, row) == i)
+            })
+            .collect();
+        map.without_posts(&flags).expect("a flag for each post")
+    }
+
+    /// Whether the robot's footprint, swept along the plan's line, touches the room's centre post.
+    fn touches_the_centre_post(plan: &Plan) -> bool {
+        let (_, posts) = Sweep::of(&Geometry::CLASSIC).touched(&plan.line);
+        posts.contains(&Node { x: 8, y: 8 })
+    }
+
+    #[test]
+    fn a_room_without_its_centre_post_lets_a_faster_line_through() {
+        let open = plan(&room(&[(4, 4)]), cell(0, 3), cell(0, 4));
+        let posted = plan(&room(&[]), cell(0, 3), cell(0, 4));
+        assert!(
+            open.estimate_s < posted.estimate_s,
+            "{} s without the post, {} s with it: {:?}, {:?}",
+            open.estimate_s,
+            posted.estimate_s,
+            open.moves,
+            posted.moves
+        );
+        assert!(
+            touches_the_centre_post(&open),
+            "the faster line turns where the post would stand: {:?}",
+            open.moves
+        );
+    }
+
+    #[test]
+    fn a_post_that_stands_keeps_the_line_off_it() {
+        let posted = plan(&room(&[]), cell(0, 3), cell(0, 4));
+        assert!(
+            !touches_the_centre_post(&posted),
+            "the line touches the post: {:?}",
+            posted.moves
+        );
+        let elsewhere = plan(&room(&[(6, 6)]), cell(0, 3), cell(0, 4));
+        assert!(
+            (elsewhere.estimate_s - posted.estimate_s).abs() < 1e-6,
+            "a post absent off the way changes nothing"
+        );
     }
 
     #[test]

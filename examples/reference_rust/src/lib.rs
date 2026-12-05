@@ -74,7 +74,9 @@ impl MicromouseSolver for Solver {
     }
 
     fn init(&mut self, config: &ConfigOwned) -> Result<(), SolverFault> {
-        let map = WallMap::new(config.maze_width, config.maze_height);
+        let map = WallMap::new(config.maze_width, config.maze_height)
+            .without_posts(&config.absent_posts)
+            .ok_or(SolverFault::Unsupported)?;
         let fits = |cell: Cell| map.contains(cell);
         if config.goals.is_empty() || !config.goals.iter().copied().all(fits) || !fits(config.start)
         {
