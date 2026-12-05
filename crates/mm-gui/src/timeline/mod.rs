@@ -117,7 +117,7 @@ impl TimelinePanel {
     }
 
     /// Shows the timeline of `store` in a resizable panel at the bottom, its cursor at `playhead`, pose icons in the
-    /// maze outline `bounds` ([maze_bounds]); the tick the person put the cursor at, if they did.
+    /// maze outline `bounds` ([`maze_bounds`]); the tick the person put the cursor at, if they did.
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,

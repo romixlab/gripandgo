@@ -42,7 +42,7 @@ pub(crate) fn maze_bounds(maze: &Maze) -> [f64; 4] {
 }
 
 /// The looks of the tape's series tracks, the decoders of its contract items and the icons of its lanes drawn as
-/// icons (eventfull's TL-162): the heading as a needle, the pose in a box of `bounds` ([maze_bounds]), the drive mode
+/// icons (eventfull's TL-162): the heading as a needle, the pose in a box of `bounds` ([`maze_bounds`]), the drive mode
 /// as its state.
 pub(crate) fn tape_decoders(bounds: [f64; 4]) -> Decoders {
     let looks: BTreeMap<String, Arc<SeriesLook>> = mm_tape::series_tracks()
