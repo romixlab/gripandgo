@@ -1,16 +1,16 @@
 //! How the timeline shows the tape's tracks: each series with its channels' names and unit, the heading wrapping at
-//! ±π; the solver's phase, the cells entered, the drive mode and the end of the run by name instead of their bytes;
-//! the CAD model by its fields, each with its unit. The maze, the robot and the summary show by the fields eventfull
-//! reads from the run's bundle, each quantity with the unit its `exact_units` definition there gives.
+//! ±π; the solver's phase, the cells entered, the drive mode and the end of the run by name instead of their bytes.
+//! The maze, the robot, the CAD model and the summary show by the fields eventfull reads from the run's bundle, each
+//! quantity with the unit its `exact_units` definition there gives.
 
 use eventfull_view::Texts;
-use eventfull_view::decode::{Decoder, Decoders, ItemType, Tooltip, float};
+use eventfull_view::decode::{Decoder, Decoders, ItemType, Tooltip};
 use eventfull_view::series::{SeriesLook, Wrap};
 use mm_api::{Cell, Phase};
-use mm_core::record::{CadOwned, DriveMode, RunEnd};
+use mm_core::record::{DriveMode, RunEnd};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use ww_api::prelude::{DeserializeShrinkWrap, DeserializeShrinkWrapOwned};
+use ww_api::prelude::DeserializeShrinkWrap;
 
 /// The crate the contract's types are recorded under.
 const CONTRACT_CRATE: &str = "mm_api";
@@ -47,8 +47,6 @@ pub(crate) fn tape_decoders() -> Decoders {
     let record = |path| ItemType::new(RECORDS_CRATE, path);
     decoders.register(record("record::DriveMode"), Arc::new(DriveModeDecoder));
     decoders.register(record("record::RunEnd"), Arc::new(RunEndDecoder));
-    // TODO(GUI-12): the bundle's fields, once eventfull writes m³ and m² with the prefix their power takes
-    decoders.register(record("record::Cad"), Arc::new(Fields(cad_fields)));
     // every other typed item by its fields, from the bundles a run carries
     for bundle in [mm_tape::CONTRACT_BUNDLE, mm_tape::RECORDS_BUNDLE] {
         decoders
@@ -178,47 +176,6 @@ impl Decoder for RunEndDecoder {
     }
 }
 
-/// A run record of type `T` by its fields, each with its unit: its name as the label, the fields in the tooltip.
-struct Fields<T>(for<'a> fn(&'a T, u8, &mut Tooltip) -> &'a str);
-
-impl<T: DeserializeShrinkWrapOwned + Send + Sync> Decoder for Fields<T> {
-    fn labels(&self, payload: &[u8], _flags: u32, digits: u8, out: &mut Texts) {
-        if let Ok(record) = T::from_ww_bytes_owned(payload) {
-            let mut scratch = Tooltip::default();
-            out.list_str(self.0(&record, digits, &mut scratch));
-        }
-    }
-
-    fn tooltip(&self, payload: &[u8], _flags: u32, digits: u8, out: &mut Tooltip) {
-        if let Ok(record) = T::from_ww_bytes_owned(payload) {
-            self.0(&record, digits, out);
-        }
-    }
-}
-
-/// A line of `out`: `name`, `value` to `digits` significant digits and its `unit`.
-fn quantity(out: &mut Tooltip, digits: u8, name: &str, (value, unit): (f32, &str)) {
-    out.row(name, format_args!("{}", float(value.into(), digits)))
-        .unit(unit);
-}
-
-/// The CAD model's fields; its file's name.
-fn cad_fields<'c>(c: &'c CadOwned, digits: u8, out: &mut Tooltip) -> &'c str {
-    out.line("CAD model", format_args!("{}", c.source_name));
-    out.line("triangles", format_args!("{}", c.triangle_count));
-    quantity(out, digits, "length", (c.length.get(), "m"));
-    quantity(out, digits, "width", (c.width.get(), "m"));
-    quantity(out, digits, "height", (c.height.get(), "m"));
-    quantity(out, digits, "volume", (c.volume.get(), "m³"));
-    quantity(
-        out,
-        digits,
-        "yaw inertia per kg",
-        (c.unit_yaw_inertia.get(), "m²"),
-    );
-    &c.source_name
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn the_drive_mode_and_the_cad_model_read_by_name_and_unit() {
+    fn the_drive_mode_reads_by_name() {
         let decoders = tape_decoders();
         let mut texts = Texts::default();
         let mode = DriveMode::Twist.to_ww_bytes_owned().unwrap();
@@ -278,30 +235,5 @@ mod tests {
         decoders.for_type(Some(&ty)).labels(&mode, 0, &mut texts);
         let labels: Vec<&str> = texts.list(texts.list_since(start)).collect();
         assert_eq!(labels, ["Twist", "Tw"]);
-
-        let cad = mm_core::cad::CadModel::default_classic_chassis();
-        let cad = CadOwned::of(&cad).unwrap().to_ww_bytes_owned().unwrap();
-        let ty = ItemType::new(RECORDS_CRATE, "record::Cad");
-        let mut tooltip = Tooltip::default();
-        decoders.for_type(Some(&ty)).tooltip(&cad, 3, &mut tooltip);
-        let units: Vec<(String, String)> = tooltip
-            .items()
-            .flat_map(|i| {
-                i.rows()
-                    .map(|r| (r.name.to_owned(), r.unit.to_owned()))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        // m³ and m² unprefixed: a prefix on a power unit scales by its power, which eventfull's fields do not yet
-        for (name, unit) in [
-            ("volume", "m³"),
-            ("yaw inertia per kg", "m²"),
-            ("length", "m"),
-        ] {
-            assert!(
-                units.contains(&(name.to_owned(), unit.to_owned())),
-                "{name} in {unit}: {units:?}"
-            );
-        }
     }
 }

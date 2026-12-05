@@ -993,6 +993,10 @@ fn the_runs_bundles_name_the_fields_of_every_typed_track() {
         ("run.summary total_sim_time", "2.000 s"),
         // standard gravities take no prefix
         ("run.summary peak_lateral_g", "0.1590 g_n"),
+        // a prefix on a power unit scales by its power: 61.3e-6 m³, 740.1e-6 m²
+        ("run.cad volume", "61.30 cm³"),
+        ("run.cad unit_yaw_inertia", "740.1 mm²"),
+        ("run.cad length", "94.00 mm"),
     ] {
         assert_eq!(shown.get(line).map(String::as_str), Some(value), "{line}");
     }

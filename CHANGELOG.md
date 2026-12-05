@@ -8,6 +8,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 - Live sensor and command lanes end at the live line, their last value dashed; "ago" stops blinking (GUI-3).
 - Takes eventfull 010bee0e: lane hues, sizes in bytes, powered units with their prefix (GUI-3).
+- The CAD model's tooltip shows by the bundle's fields: volume in cm³, yaw inertia in mm² (GUI-12).
 
 ## [0.2.0] - 2026-12-05
 
