@@ -15,6 +15,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Takes eventfull 010bee0e: lane hues, sizes in bytes, powered units with their prefix (GUI-3).
 - The CAD model's tooltip shows by the bundle's fields: volume in cm³, yaw inertia in mm² (GUI-12).
 
+### Fixed
+
+- Playback at 60 Hz no longer runs 2% fast: frames keep the leftover part of a step (SIM-1).
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

@@ -529,6 +529,26 @@ mod tests {
     }
 
     #[test]
+    fn frames_of_a_sixtieth_of_a_second_run_the_time_asked() {
+        let mut sim = SimulationSession::new(
+            Maze::empty_enclosed(4, 4),
+            RobotProfile::default(),
+            CadModel::default_classic_chassis(),
+            SimSettings::default(),
+            SolverLink::in_process(Spinner).unwrap(),
+        )
+        .unwrap();
+        for _ in 0..600 {
+            sim.advance_by(1.0 / 60.0).unwrap();
+        }
+        // 10 s at 1 kHz: frames of 16 and 17 steps, never 17 each
+        assert_eq!(sim.physics_steps(), 10_000);
+        assert!((sim.sim_time_s - 10.0).abs() < 1e-3, "{} s", sim.sim_time_s);
+        sim.advance_steps(3, None).unwrap();
+        assert_eq!(sim.physics_steps(), 10_003, "whole steps exactly");
+    }
+
+    #[test]
     fn test_builtin_demo_controller_drives_and_polls() {
         let maze = Maze::generate_solvable(8, 8, 7);
         let robot = RobotProfile::default();

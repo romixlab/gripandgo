@@ -10,9 +10,11 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Rigid-body chassis at 1 kHz: tyre load, static and kinetic friction, friction circle, sideslip, wall and post collisions.
   - The solver ticks every `physics_hz / sensor_hz` physics steps (rounded), counted in whole steps. A tick due at
     the end of a step is taken in that step, so an advance that ends on a tick holds its sensor sample.
+  - An advance by a time keeps the part of a step left over for the next one, so frames of 1/60 s run the time asked.
+    Stepping by whole steps (`advance_steps`, the step keys) takes exactly the steps asked.
   - Where: `crates/mm-core/src/physics.rs`, `sim.rs`.
   - Tested: `the_solver_ticks_every_twentieth_physics_step_for_a_whole_run`,
-    `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`.
+    `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`, `frames_of_a_sixtieth_of_a_second_run_the_time_asked`.
 - ✅ **SIM-2 cad-chassis**
   - STL and OBJ import: bounds, volume, centre of mass, yaw inertia, collision hull.
   - Where: `crates/mm-core/src/cad.rs`.

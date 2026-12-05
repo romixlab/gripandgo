@@ -12,6 +12,10 @@ use crate::solver::{SolverError, SolverLink};
 use exact_units::Fixed;
 use serde::{Deserialize, Serialize};
 
+/// How far short of a whole physics step the time owed may fall and still take it: the rounding of an `f32` duration,
+/// so that a duration of whole steps takes all of them.
+const OWED_STEPS_SLACK: f64 = 1e-4;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum TrailColorMode {
@@ -177,6 +181,8 @@ pub struct SimulationSession {
 
     pub sim_time_s: f32,
     physics_step_count: u64,
+    /// Time [`advance_by`](Self::advance_by) was asked for and has not simulated yet, in physics steps: less than one.
+    owed_steps: f64,
     /// The physics step before which the solver ticks next.
     next_sensor_step: u64,
     pub sensor_ticks: u64,
@@ -245,6 +251,7 @@ impl SimulationSession {
             last_status: "Ready".to_owned(),
             sim_time_s: 0.0,
             physics_step_count: 0,
+            owed_steps: 0.0,
             next_sensor_step: 0,
             sensor_ticks: 0,
             wall_contact_latch: false,
@@ -339,15 +346,31 @@ impl SimulationSession {
     fn advance(
         &mut self,
         duration_s: f32,
-        mut observer: Option<&mut (dyn SessionObserver + '_)>,
+        observer: Option<&mut (dyn SessionObserver + '_)>,
     ) -> Result<(), SolverError> {
         if self.is_finished() || duration_s <= 0.0 {
             return Ok(());
         }
+        // the part of a step left over is taken by a later advance, so the time simulated follows the time asked
+        self.owed_steps += f64::from(duration_s) * f64::from(self.settings.physics_rate_hz());
+        let steps = (self.owed_steps + OWED_STEPS_SLACK).floor();
+        self.owed_steps -= steps;
+        self.advance_steps(steps as u64, observer)
+    }
+
+    /// Advance simulation by exactly `steps` physics steps, telling `observer`, if any, of every solver tick and
+    /// physics step. Time asked of [`advance_by`](Self::advance_by) and not simulated yet stays owed.
+    ///
+    /// # Errors
+    ///
+    /// As [`advance_by`](Self::advance_by).
+    pub fn advance_steps(
+        &mut self,
+        steps: u64,
+        mut observer: Option<&mut (dyn SessionObserver + '_)>,
+    ) -> Result<(), SolverError> {
         let dt_phys = 1.0 / self.settings.physics_rate_hz();
         let dt = seconds("physics step", dt_phys)?;
-
-        let steps = ((duration_s / dt_phys).round() as usize).max(1);
         for _ in 0..steps {
             if self.is_finished() {
                 break;
@@ -451,7 +474,7 @@ impl SimulationSession {
     ///
     /// As [`advance_by`](Self::advance_by).
     pub fn step_one_sensor_tick(&mut self) -> Result<(), SolverError> {
-        self.advance_by(self.settings.sensor_period_s())
+        self.advance_steps(u64::from(self.settings.sensor_every_steps()), None)
     }
 
     /// Run until solver signals completion, or first goal arrival if `stop_on_first_goal` is set,

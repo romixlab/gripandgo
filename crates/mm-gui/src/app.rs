@@ -16,10 +16,20 @@ use mm_core::cad::{CadModel, CadUnits};
 use mm_core::find_simulation_root;
 use mm_core::maze::Maze;
 use mm_core::maze_id::MazeId;
+use mm_core::observe::SessionObserver;
 use mm_core::physics::RobotProfile;
 use mm_core::sim::{SimSettings, SimulationSession, TrailColorMode};
 use mm_tape::TapeError;
 use std::path::PathBuf;
+
+/// How far [`MicromouseGuiApp::run_on`] runs the session.
+#[derive(Clone, Copy)]
+enum Span {
+    /// Simulated seconds, a frame's worth: the part of a step left over is run later.
+    Time(f32),
+    /// Whole physics steps.
+    Steps(u64),
+}
 
 #[derive(Clone)]
 pub(crate) struct NamedEntry {
@@ -287,12 +297,28 @@ impl MicromouseGuiApp {
     /// Runs the session on by `duration_s`, recorded; a solver that fails stops playback and shows why. The run's
     /// tape ends with the session, and holds every step taken so far. Nothing runs while a new session starts.
     pub(crate) fn advance(&mut self, duration_s: f32) {
+        self.run_on(Span::Time(duration_s));
+    }
+
+    /// [`advance`](Self::advance) by exactly `steps` physics steps.
+    pub(crate) fn advance_steps(&mut self, steps: u64) {
+        self.run_on(Span::Steps(steps));
+    }
+
+    fn run_on(&mut self, span: Span) {
         if self.starter.starting().is_some() {
             return;
         }
-        let stepped = match self.recording.observer() {
-            Some(recorder) => self.session.advance_observed(duration_s, recorder),
-            None => self.session.advance_by(duration_s),
+        let observer = self
+            .recording
+            .observer()
+            .map(|recorder| recorder as &mut dyn SessionObserver);
+        let stepped = match (span, observer) {
+            (Span::Time(duration_s), Some(observer)) => {
+                self.session.advance_observed(duration_s, observer)
+            }
+            (Span::Time(duration_s), None) => self.session.advance_by(duration_s),
+            (Span::Steps(steps), observer) => self.session.advance_steps(steps, observer),
         };
         let taped = match stepped {
             Err(e) => {
@@ -368,9 +394,7 @@ impl MicromouseGuiApp {
             self.show_place(place);
         } else {
             self.place = Place::Live;
-            let steps = target.saturating_sub(self.session.physics_steps());
-            // a few sensor periods at most: exact in an f32
-            self.advance(steps as f32 / self.session.settings.physics_rate_hz());
+            self.advance_steps(target.saturating_sub(self.session.physics_steps()));
             self.sync_shown();
         }
     }
