@@ -53,6 +53,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `SOURCE_WIRE`, which `source_bundle!` reads from its manifest, names it, and every typed track states it.
     `RecordedRun::open` checks each typed track with ww_tape's `check_read`: any revision of this build's line reads,
     another line is refused with `ReadError::WireLine`, naming the track, the type and both versions.
+  - Each track hints its lane's colour family (eventfull TL-161), keyed by its label: motion for the physics series,
+    sensors, commands, states for phase, status and drive mode, faults for slipping, wall contact and the physics
+    flags. The setup, cells and run end keep the view's palette; a series' channels take consecutive shades.
   - `crates/mm-tape/tests/evolution.rs` compares both crates with their snapshots in `api_snapshots/` and fails on a
     change without the wire bump it needs. A release saves new snapshots with `WW_API_SAVE=1`; `just lint` refuses a
     change to a snapshot on main.
@@ -80,7 +83,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `every_step_reads_back_as_the_session_had_it`, `a_run_reads_back_while_it_is_written`,
     `the_live_edge_is_the_newest_step_flushed`,
     `a_step_is_the_tick_the_recorder_writes_and_back`, `every_typed_track_round_trips_through_a_tape`,
-    `the_runs_bundles_name_the_fields_of_every_typed_track`, `every_typed_track_states_its_crates_wire_version`.
+    `the_runs_bundles_name_the_fields_of_every_typed_track`, `every_typed_track_states_its_crates_wire_version`,
+    `each_lane_takes_its_family_colour_keyed_by_its_track`.
 - 📋 **SIM-6 sensor-resolution**
   - The robot profile sets each sensor's step: ToF, encoder counts per turn, gyroscope and accelerometer LSB.
   - The sensor model rounds readings to it, and the step into the API's Fixed values stays exact.

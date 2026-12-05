@@ -1017,3 +1017,41 @@ fn every_typed_track_states_its_crates_wire_version() {
     }
     assert_eq!(typed, 9, "the typed tracks");
 }
+
+#[test]
+fn each_lane_takes_its_family_colour_keyed_by_its_track() {
+    use eventfull_core::{ColourFamily, ColourHint};
+    let project = TapeProject::in_memory().unwrap();
+    let (id, _, _) = record(&project, session(0.095, 0.5));
+    let run = project.store().read_run(id).unwrap();
+    let described = run.events.described();
+    let colour = |label: &str| {
+        let (id, _) = tracks(&run)
+            .remove(label)
+            .unwrap_or_else(|| panic!("track {label}"));
+        described.hints.get(&id).and_then(|h| h.colour)
+    };
+    for (label, family) in [
+        ("physics.position", ColourFamily::Motion),
+        ("physics.velocity", ColourFamily::Motion),
+        ("physics.yaw_rate", ColourFamily::Motion),
+        ("sensors.ranges", ColourFamily::Sensors),
+        ("sensors.imu.yaw_rate", ColourFamily::Sensors),
+        ("command.speed", ColourFamily::Commands),
+        ("solver.phase", ColourFamily::States),
+        ("solver.status", ColourFamily::States),
+        ("drive.mode", ColourFamily::States),
+        ("events.slipping", ColourFamily::Faults),
+        ("events.wall_contact", ColourFamily::Faults),
+        ("physics.flags", ColourFamily::Faults),
+    ] {
+        assert_eq!(
+            colour(label),
+            Some(ColourHint::named(family, label)),
+            "{label}"
+        );
+    }
+    for label in ["run.maze", "maze.cell", "run.done"] {
+        assert_eq!(colour(label), None, "{label} keeps the view's palette");
+    }
+}

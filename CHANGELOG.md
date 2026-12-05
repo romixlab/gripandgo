@@ -35,6 +35,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mmsim-gui` makes mazes with Random and Next, in seed order, and shows, copies and opens maze ids (GUI-10).
 - `mmsim run --maze g1-16x16-2026` runs the generated maze of that id (CLI-3).
 - Every typed tape track states its crate's wire version, read from the crate's manifest (SIM-5).
+- Timeline lanes take colour families: motion, sensors, commands, states and faults, each lane its own shade (SIM-5).
 
 ### Changed
 

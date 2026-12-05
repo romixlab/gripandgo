@@ -40,7 +40,8 @@ mod tracks;
 use std::path::Path;
 use std::sync::Arc;
 
-use eventfull_core::{ProducerOwned, RunRecordOwned, TrackId, TypedItemOwned};
+use eventfull_core::{ProducerOwned, RunRecordOwned, TrackHints, TrackId, TypedItemOwned};
+use eventfull_store::describe::track_def_id;
 use eventfull_store::{
     Aborted, CloseAs, EventsWriter, Follow, MemoryBound, RunOptions, SeriesChain, SeriesWriter,
     Store, StoreOptions, StoreWriter,
@@ -53,7 +54,7 @@ use mm_core::record::{CadOwned, DriveMode, MazeOwned, RobotOwned, RunEnd, Summar
 use mm_core::sim::SimulationSession;
 use tracks::{CommandFields, Payload, Scalar, SeriesTable, Shape, Wires};
 use ww_api::prelude::SerializeShrinkWrapOwned;
-use ww_tape::{Magnitude, Ratio64, Segment};
+use ww_tape::{Magnitude, Ratio64, Segment, TrackDefOwned};
 
 pub use error::TapeError;
 /// The id of a run, as [`RecordedRun::open`] takes it.
@@ -203,6 +204,7 @@ impl<S: 'static, T: Scalar> SeriesSet<S, T> {
                 channels,
                 (period, table.unit.map(|unit| unit()), table.scale),
             );
+            run.hint(table.path, &def)?;
             let writer = run
                 .writer
                 .add_series_track(&def, Tick(0), None, SeriesChain::Shared)?;
@@ -257,6 +259,15 @@ impl Tracks<'_> {
         self.number
     }
 
+    /// Give the track `def` at `path` its lane's colour family, before it is added.
+    fn hint(&self, path: &[&str], def: &TrackDefOwned) -> Result<(), TapeError> {
+        let Some(colour) = tracks::colour(path) else {
+            return Ok(());
+        };
+        let hints = TrackHints::default().with_colour(colour);
+        Ok(self.writer.hint(track_def_id(def), hints)?)
+    }
+
     fn events(
         &mut self,
         path: &[&str],
@@ -265,6 +276,7 @@ impl Tracks<'_> {
     ) -> Result<EventsWriter, TapeError> {
         let numbers = (self.next_number(), self.clock);
         let def = tracks::events_def(numbers, path, (payload, self.wires), shape);
+        self.hint(path, &def)?;
         let writer = self.writer.add_events_track(&def)?;
         self.ids.push(writer.id());
         Ok(writer)

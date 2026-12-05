@@ -3,7 +3,7 @@
 //! Every track's key comes from its name path under the API root [`API_ROOT`], with no dimensions, so a track has the
 //! same [`TrackId`](eventfull_core::TrackId) in every run and the runs of a sweep line up.
 
-use eventfull_core::{Ends, EventsDef};
+use eventfull_core::{ColourFamily, ColourHint, Ends, EventsDef};
 use mm_api::{Command, SensorFrame};
 use mm_core::physics::PhysicsState;
 use units::{scale_of, unit_of};
@@ -120,6 +120,20 @@ impl Wires {
             _ => None,
         }
     }
+}
+
+/// The colour a viewer gives the lane of the track at `path` (TL-161): its family, keyed by the track's label, so a
+/// lane keeps its shade in every run; None for the setup, the cells and the end of the run.
+pub(crate) fn colour(path: &[&str]) -> Option<ColourHint> {
+    let family = match path {
+        ["physics", "flags"] | ["events", ..] => ColourFamily::Faults,
+        ["physics", ..] => ColourFamily::Motion,
+        ["sensors", ..] => ColourFamily::Sensors,
+        ["command", ..] => ColourFamily::Commands,
+        ["solver", "phase" | "status"] | ["drive", "mode"] => ColourFamily::States,
+        _ => return None,
+    };
+    Some(ColourHint::named(family, &path.join(".")))
 }
 
 /// The crate of the solver contract's types, as a type reference names it.
