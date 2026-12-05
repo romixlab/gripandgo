@@ -67,6 +67,16 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// A file the store will not open is reported as the store's failure, never as a refused write.
+#[test]
+fn a_file_the_store_will_not_open_is_not_called_a_refused_write() {
+    let path = scratch("not_a_project").join("not_a_project.wwt");
+    std::fs::write(&path, b"not an eventfull project").unwrap();
+    let err = TapeProject::open_read(&path).expect_err("not a project");
+    assert!(matches!(err, TapeError::Store(_)), "{err:?}");
+    assert_eq!(err.to_string(), "the eventfull store failed");
+}
+
 /// A session of the built-in demo on a small maze, `mass_kg` heavy, at most `max_time_s` long.
 fn session(mass_kg: f32, max_time_s: f32) -> SimulationSession {
     let settings = SimSettings {

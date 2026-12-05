@@ -94,6 +94,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `the_runs_of_a_project_lie_one_after_another_with_the_gap_between`,
     `a_recorded_sweep_lays_its_runs_one_after_another` (mm-cli),
     `no_series_lane_draws_in_the_gap_between_two_runs` (mm-gui),
+    `a_file_the_store_will_not_open_is_not_called_a_refused_write`,
     `a_live_project_takes_one_setup_again_as_a_run_of_its_own`.
     Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,
     and a recorded 140 s C template run and 4-point sweep, read back.

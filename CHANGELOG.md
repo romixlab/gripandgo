@@ -21,6 +21,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- A tape that does not open says the eventfull store failed, not that it refused a write (SIM-5).
 - Playback at 60 Hz no longer runs 2% fast: frames keep the leftover part of a step (SIM-1).
 
 ## [0.2.0] - 2026-12-05

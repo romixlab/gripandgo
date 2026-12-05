@@ -41,7 +41,7 @@ impl std::fmt::Display for TapeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Exists(path) => write!(f, "{} exists already", path.display()),
-            Self::Store(_) => f.write_str("the eventfull store refused a write"),
+            Self::Store(_) => f.write_str("the eventfull store failed"),
             Self::Clock(_) => f.write_str("the run's clock was refused"),
             Self::Convert(_) => f.write_str("the run's setup or summary does not fit its record"),
             Self::Encode(e) => write!(f, "a typed value did not encode: {e:?}"),
