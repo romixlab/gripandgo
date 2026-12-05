@@ -406,6 +406,13 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `crates/mm-gui/src/panels.rs` (`take_screenshot`).
   - Tested: `a_screenshot_due_after_the_run_ended_is_taken_at_its_end`.
 
+- 📋 **GUI-14 live-run-sound**
+  - `mmsim-gui` plays the robot's sound (SND-1) while a run records and while its timeline plays or scrubs, through
+    eventfull's sound output: a `SoundRead` over `RunSound`, played by `eventfull_player` on `CpalOut`.
+  - Open: everything. It waits on eventfull: `eventfull_player::Player` needs a `VideoRead` and takes its extent
+    from the video's frame index, so there is no player for sound alone, nor one whose extent grows with a run
+    still recording. `CpalOut` builds `alsa-sys` on Linux, which the `no-sys-crates` allow list does not name yet.
+
 ## CLI (`CLI`)
 
 - ✅ **CLI-1 mmsim**
