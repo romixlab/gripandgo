@@ -27,7 +27,7 @@ lint:
 # Build mmsim and mmsim-gui (deploy profile) and put them on PATH
 install:
     cargo build --profile deploy --locked -p mm-cli -p mm-gui
-    if command -v binkeep >/dev/null; then binkeep list put gripandgo deploy/binkeep.toml && binkeep install gripandgo target/deploy; else cargo install --locked --path crates/mm-cli; cargo install --locked --path crates/mm-gui; fi
+    if command -v binkeep >/dev/null; then binkeep list put gripandgo "{{justfile_directory()}}/deploy/binkeep.toml" && binkeep install gripandgo "{{justfile_directory()}}/target/deploy"; else cargo install --locked --path crates/mm-cli; cargo install --locked --path crates/mm-gui; fi
 
 # Bring this checkout up to main and install: refuses on local changes
 deploy:
