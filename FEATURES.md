@@ -389,6 +389,10 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     mode as its named state. A maze of another size re-sets the outline.
   - Where: `crates/mm-gui/src/timeline/looks.rs` (`tape_decoders`, `maze_bounds`), `timeline/mod.rs`.
   - Tested: `the_heading_pose_and_drive_mode_lanes_draw_as_icons` (`crates/mm-gui/src/tests.rs`).
+- 📋 **GUI-15 compare-run-paths**
+  - The maze view draws the paths of chosen runs over each other, so runs of one tape compare at a glance.
+  - The person picks the runs, for example on the timeline's run markers; each path takes a colour of its own.
+  - Open: everything; the maze view draws the run under the cursor alone (GUI-3).
 
 - ✅ **GUI-8 telemetry-negative-zero**
   - The telemetry panel's cornering readout writes a value that rounds to zero without a sign: "slip 0°", not "slip -0°".
