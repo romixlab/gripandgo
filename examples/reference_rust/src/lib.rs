@@ -14,7 +14,7 @@
 //! The robot commits only to a cell whose walls it has all seen, so it never drives into a wall it has yet to find.
 //! `sense.rs` reads the walls from the rangefinders, and `drive.rs` drives the route. `main.rs` serves the solver to
 //! the simulator as a program of its own. `mmsim` and `mmsim-gui` link this library and serve the solver inside their
-//! own process (`mm-builtin`), as the tests do (`tests/solves_mazes.rs`).
+//! own process (`mm-builtin`), as the tests do (`tests/it/solves_mazes.rs`).
 
 mod drive;
 mod geometry;
