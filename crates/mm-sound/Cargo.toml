@@ -1,0 +1,25 @@
+[package]
+name = "mm-sound"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+description = "The robot's sound synthesized from a recorded run: motors, PWM, fan, tyres, wall knocks and buzzer"
+
+[dependencies]
+mm-core.workspace = true
+mm-tape.workspace = true
+# sin and exp that give the same bits on every platform, so a run sounds the same everywhere
+libm.workspace = true
+# the WAV file writer, pure Rust
+hound.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[lints]
+workspace = true

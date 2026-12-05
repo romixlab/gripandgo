@@ -431,6 +431,31 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `crates/mm-gui/src/main.rs`.
   - Tested: `the_version_names_the_commit` (both binaries), `help_prints_the_usage`.
 
+## Sound (`SND`)
+
+- ✅ **SND-1 run-sound-synthesis**
+  - `mm-sound` synthesizes the robot's sound from a recorded run, without samples. Each source follows what the
+    physics recorded at each step, interpolated to 48 kHz:
+
+    | Source | Driven by |
+    |---|---|
+    | Gear whine, per wheel | Wheel speed sets the gear-mesh frequency (wheel turns a second times `spur_teeth`); motor current, from the body's acceleration and turn, sets its loudness |
+    | PWM tone | `pwm_hz`, louder at a higher duty |
+    | Suction fan | Blade-pass whine at `fan_blades` times `fan_hz`; only a robot with downforce has a fan |
+    | Tyre scrub | Band-passed noise only while a tyre slides, louder at a larger slip angle and sideways speed |
+    | Wall knock | A damped resonator struck where a wall contact begins, harder at a faster impact |
+    | Buzzer | Beeps at the run's start, twice at each goal arrival, and a long one at its end |
+
+  - Oscillators carry a few harmonics and a slight deterministic drift; a small room reverb and a soft limiter end
+    the mix. A run sounds the same bits every time. A robot standing still without a fan is silent.
+  - The sound covers the run's own steps, from its first to its last, wherever the run lies on the project's
+    clock. `RunSound::stream(step)` starts at any step; `write_wav` writes a whole run as 16-bit mono WAV.
+  - Where: `crates/mm-sound/`.
+  - Tested: `the_whine_follows_the_wheel_speed` (Goertzel peak at the mesh frequency),
+    `a_robot_standing_still_is_silent`, `a_wall_contact_knocks_at_its_step_harder_at_a_faster_impact`,
+    `the_tyres_scrub_only_while_they_slide`, `the_buzzer_beeps_at_the_start_and_twice_at_a_goal`,
+    `a_recorded_run_sounds_from_its_first_step_to_its_last`, `a_run_writes_to_a_wav_file_that_reads_back`.
+
 ## Documentation (`DOC`)
 
 - 📋 **DOC-1 book**
