@@ -19,6 +19,7 @@ use ww_api::ww_version::WireVersion;
 use crate::cad::{self, CadModel, ProjectedTri2D};
 use crate::contract::ConvertError;
 use crate::maze::{self, WALL_EAST, WALL_NORTH, WALL_SOUTH, WALL_WEST};
+use crate::maze_id::MazeId;
 use crate::physics::RobotProfile;
 use crate::quantity::{
     BodyLength, Degrees, Distance, Force, Length, Mass, PathLength, Ratio, Speed, Thickness, Time,
@@ -41,7 +42,7 @@ pub type Rate = Fixed<u::Hertz, One, f32>;
 pub type Grams = Fixed<u::Gram, One, f32>;
 
 /// Wire version of this crate's types, as `[package.metadata.wire_weaver]` declares it.
-pub const VERSION: WireVersion = WireVersion::new(1, 1);
+pub const VERSION: WireVersion = WireVersion::new(1, 2);
 
 /// The wire versions of the types a recorded run holds: the solver contract's and this module's.
 ///
@@ -106,6 +107,25 @@ pub struct Maze<'i> {
     #[since = "w1.1"]
     #[default = Default::default()]
     pub absent_posts: RefVec<'i, bool>,
+    /// The generated maze this is, which its id gives again; none for a maze from a file, an edited one, or in a run
+    /// recorded before.
+    #[since = "w1.2"]
+    #[default = None]
+    pub id: Option<GeneratedMaze>,
+}
+
+/// A generated maze by its id's parts ([`crate::maze_id::MazeId`]): `g1-16x16-2026` is generator 1, 16 × 16 cells,
+/// seed 2026.
+#[derive_shrink_wrap(borrowed, owned, derive(Debug, PartialEq, Eq, Clone, Copy))]
+pub struct GeneratedMaze {
+    /// The generator version.
+    pub generator: u16,
+    /// Cells from west to east.
+    pub width: u8,
+    /// Cells from south to north.
+    pub height: u8,
+    /// The seed the generator starts from.
+    pub seed: u64,
 }
 
 /// How a CAD file's numbers are read.
@@ -298,6 +318,7 @@ impl MazeOwned {
                 .collect::<Result<_, _>>()?,
             walls,
             absent_posts: crate::contract::absent_posts(maze),
+            id: maze.id.map(generated).transpose()?,
         })
     }
 
@@ -331,8 +352,25 @@ impl MazeOwned {
                 .zip(&self.absent_posts)
                 .filter_map(|(post, &absent)| absent.then_some(post))
                 .collect(),
+            // an id of a generator this build lacks names no maze it makes: the walls are the maze
+            id: self.id.and_then(|g| {
+                MazeId::from_parts(g.generator.into(), g.width.into(), g.height.into(), g.seed).ok()
+            }),
         }
     }
+}
+
+/// The record of maze id `id`.
+fn generated(id: MazeId) -> Result<GeneratedMaze, ConvertError> {
+    Ok(GeneratedMaze {
+        generator: u16::try_from(id.generator()).ok().ok_or(ConvertError {
+            field: "maze generator",
+            value: id.generator().into(),
+        })?,
+        width: side("maze width", id.width())?,
+        height: side("maze height", id.height())?,
+        seed: id.seed(),
+    })
 }
 
 impl From<cad::CadUnits> for CadUnits {

@@ -31,6 +31,9 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - A maze leaves out posts with a space in `.maze` files or `absent_posts`; the solver's `Config` flags them (SIM-11).
 - The reference solver's kansei option drifts the fast run's corners: the tyres slide, then grip again (SDK-7).
 - `mmsim run --algo reference_rust_kansei` and `mmsim-gui` run the reference solver with kansei drift built in (SDK-6).
+- A generated maze has an id like `g1-16x16-2026` that gives it again; the tape records it (SIM-12).
+- `mmsim-gui` makes mazes with Random and Next, in seed order, and shows, copies and opens maze ids (GUI-10).
+- `mmsim run --maze g1-16x16-2026` runs the generated maze of that id (CLI-3).
 
 ### Changed
 

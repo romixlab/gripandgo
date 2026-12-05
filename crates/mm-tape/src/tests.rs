@@ -818,6 +818,11 @@ fn every_typed_track_round_trips_through_a_tape() {
 
     let read = RecordedRun::open(project.store(), id).unwrap();
     assert_eq!(read.maze().unwrap(), maze);
+    assert_eq!(
+        read.maze().unwrap().id.map(|i| i.to_string()).as_deref(),
+        Some("g1-8x8-7"),
+        "the generated maze's id"
+    );
     assert_eq!(read.cad().unwrap(), cad);
     assert_eq!(read.summary().unwrap(), Some(summary));
 
@@ -871,7 +876,7 @@ fn a_run_of_another_wire_line_or_a_newer_revision_is_refused_by_name() {
     );
     assert_eq!(
         refused.to_string(),
-        "the run holds mm-core types at wire w2.0, which this build, at w1.1, does not read"
+        "the run holds mm-core types at wire w2.0, which this build, at w1.2, does not read"
     );
     let newer = Format {
         contract: current.contract.next_revision(),

@@ -914,3 +914,87 @@ fn a_screenshot_due_after_the_run_ended_is_taken_at_its_end() {
         "the capture is asked for at the run's end, not waited for"
     );
 }
+
+#[test]
+fn random_and_next_make_mazes_by_id_and_a_typed_id_opens_its_maze() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable as _;
+    use mm_core::maze_id::MazeId;
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(Vec2::new(SCREEN_W, SCREEN_H))
+        .build_ui_state(
+            |ui, app: &mut MicromouseGuiApp| app.render_ui(ui),
+            demo_app(),
+        );
+    harness.run_steps(2);
+    let shown = |h: &egui_kittest::Harness<'_, MicromouseGuiApp>| {
+        h.state().maze.id.map(|id| id.to_string())
+    };
+    for want in ["g1-16x16-1", "g1-16x16-2"] {
+        harness.get_by_label("Next").click();
+        harness.step();
+        assert_eq!(shown(&harness).as_deref(), Some(want), "Next in order");
+        assert_eq!(
+            harness
+                .state()
+                .session
+                .maze
+                .id
+                .map(|i| i.to_string())
+                .as_deref(),
+            Some(want)
+        );
+    }
+    harness.get_by_label("Random").click();
+    harness.step();
+    let random = harness.state().maze.id.expect("a random maze has an id");
+    assert_eq!((random.width(), random.height()), (16, 16));
+    assert!((1..=999_999).contains(&random.seed()), "{random}");
+    harness.get_by_label("Next").click();
+    harness.step();
+    assert_eq!(
+        shown(&harness).as_deref(),
+        Some("g1-16x16-3"),
+        "Next goes on"
+    );
+
+    harness.get_by_label("Copy").click();
+    harness.step();
+    let copied = egui::OutputCommand::CopyText("g1-16x16-3".to_owned());
+    assert!(
+        harness.output().platform_output.commands.contains(&copied),
+        "{:?}",
+        harness.output().platform_output.commands
+    );
+
+    assert_eq!(
+        harness.state().maze_ids.typed,
+        "g1-16x16-3",
+        "the field shows the id"
+    );
+    harness.get_by_role(Role::TextInput).focus();
+    harness.step();
+    // a person selects the field's text and types over it
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.step();
+    harness.get_by_role(Role::TextInput).type_text("g1-8x8-9");
+    harness.step();
+    harness.key_press(egui::Key::Enter);
+    harness.step();
+    let typed: MazeId = "g1-8x8-9".parse().unwrap();
+    assert_eq!(harness.state().maze, typed.maze(), "the id's maze");
+    assert_eq!(harness.state().session.maze, typed.maze(), "a run in it");
+
+    harness.get_by_role(Role::TextInput).focus();
+    harness.step();
+    harness.get_by_role(Role::TextInput).type_text("x");
+    harness.step();
+    harness.key_press(egui::Key::Enter);
+    harness.step();
+    assert!(
+        harness.state().maze_ids.refused.is_some(),
+        "g1-8x8-9x is no id"
+    );
+    harness.get_by_label_contains("the seed is not a number");
+    assert_eq!(harness.state().maze, typed.maze(), "the maze stays");
+}

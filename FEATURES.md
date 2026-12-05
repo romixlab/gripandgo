@@ -45,11 +45,11 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     slipping and wall contact flagged spans.
     Cell, goal and run end are instants. A `physics.flags` series holds slipping and wall contact at every step.
   - Every events item but the status line is a typed `shrink_wrap` value: the contract's `Cell` and `Phase`, and the
-    run records of `mm-core`'s `record` module (`Maze`, `Robot`, `Cad`, `Summary`, `DriveMode`, `RunEnd`), whose
+    run records of `mm-core`'s `record` module (`Maze` with its id, `Robot`, `Cad`, `Summary`, `DriveMode`, `RunEnd`), whose
     quantities are exact_units f32 in SI units. Each run carries the API bundles of `mm_api` and `mm-core`, each
     crate's own `source_bundle!()` with every definition in-line, so a reader sees each field by name from the run
     alone. Tapes whose setup tracks hold JSON no longer read.
-  - The stored types are on a stable wire line: `mm_api` and `mm-core` declare `w1.0`, `VERSION` in each names it.
+  - The stored types are on a stable wire line: `mm_api` declares `w1.1`, `mm-core` `w1.2`; `VERSION` in each names it.
     Each run holds a `run.format` item (`record::Format`) with both wire versions. `RecordedRun::open` refuses a run of
     another line or a newer revision with `ReadError::Format`, naming the crate and both versions.
   - `crates/mm-tape/tests/evolution.rs` compares both crates with their snapshots in `api_snapshots/` and fails on a
@@ -155,6 +155,18 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `every_post_stands_unless_the_maze_says_it_does_not`,
     `test_maze_file_with_inconsistent_grid_is_rejected`, `the_c_config_carries_a_bit_for_each_post`, the ABI
     layout test (`mm_post_absent`).
+- ✅ **SIM-12 maze-ids**
+  - A generated maze has an id that gives it again on any machine: `g1-16x16-2026` is generator 1, 16 × 16 cells,
+    seed 2026. A generated maze is named by its id. A change to how mazes are generated takes a new generator
+    version; an id of a version the build lacks is refused.
+  - `MazeId` reads an id with typed errors (`MazeIdError`): no id's shape, a part that is no number, an unknown
+    generator, a side outside 4 to 64 cells. Space around a pasted id and the case of `g` and `x` do not matter.
+  - A maze keeps its id until a wall changes; a maze from a file has none. The tape's `record::Maze` (mm-core w1.2)
+    carries it as a `GeneratedMaze`, and a run read back has it.
+  - Where: `crates/mm-core/src/maze_id.rs`, `maze.rs` (`generate_solvable`, `set_wall`), `record.rs`.
+  - Tested: `an_id_round_trips_through_its_text`, `a_text_that_is_no_id_says_why`,
+    `a_part_that_does_not_fit_says_which`, `the_same_id_gives_the_same_maze`,
+    `every_typed_track_round_trips_through_a_tape`.
 
 ## Solvers (`SDK`)
 
@@ -330,6 +342,15 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `the_app_renders_with_its_timeline_drawn_through_wgpu`; `--screenshot-after-sec` runs of the demo and the C
     template.
 
+- ✅ **GUI-10 maze-ids**
+  - The maze card makes generated 16 × 16 mazes: Random takes a seed of 1 to 999999 from the system's entropy, and
+    Next takes seeds 1, 2, 3, ... in order from the app's start, so a solver meets the same sequence every session.
+  - The card's id field shows the maze's id (SIM-12), with Copy to share it. An id typed or pasted in opens its
+    maze on Enter or Open; one that does not read says why under the field. Copy is disabled, saying why, for a
+    maze without an id. `mmsim-gui --maze` takes an id too.
+  - Where: `crates/mm-gui/src/maze_ids.rs`, `panels.rs` (`maze_buttons`), `app.rs` (`new_in`).
+  - Tested: `random_and_next_make_mazes_by_id_and_a_typed_id_opens_its_maze`.
+
 - ✅ **GUI-8 telemetry-negative-zero**
   - The telemetry panel's cornering readout writes a value that rounds to zero without a sign: "slip 0°", not "slip -0°".
   - Where: `crates/mm-gui/src/panels.rs` (`cornering`, `rounded`).
@@ -352,6 +373,12 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `crates/mm-cli/src/main.rs` (`CsvRate`, `telemetry_csv`).
   - Tested: `a_csv_rate_of_none_or_past_the_physics_rate_is_refused`,
     `a_thinned_csv_has_a_row_at_the_step_nearest_each_period`, `the_csv_export_keeps_a_row_a_step_unless_thinned`.
+- ✅ **CLI-3 maze-id-argument**
+  - `mmsim run --maze ID` runs the generated maze of a maze id (SIM-12), such as `g1-16x16-2026`, where no maze
+    file has that name; the other commands that take a maze do too. A name that is neither says why the id does
+    not read.
+  - Where: `crates/mm-cli/src/main.rs` (`resolve_maze`).
+  - Tested: `a_maze_id_runs_its_generated_maze`, through the binary.
 
 ## Documentation (`DOC`)
 

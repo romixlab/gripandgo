@@ -10,6 +10,7 @@ use mm_core::cad::{
 };
 use mm_core::find_simulation_root;
 use mm_core::maze::{CardinalDir, Maze};
+use mm_core::maze_id::MazeId;
 use mm_core::physics::RobotProfile;
 use mm_core::quantity::{Ratio, of_number};
 use mm_core::render2d::{RenderOptions, RobotMark, RunPicture, render_run_png, render_run_svg};
@@ -107,7 +108,8 @@ enum Commands {
 
 #[derive(Args)]
 struct RunArgs {
-    /// Path or preset name for `.maze` / `.toml` / `.json` maze (omit to use default 16x16 classic maze)
+    /// Path or preset name for `.maze` / `.toml` / `.json` maze, or a generated maze's id such as `g1-16x16-2026`
+    /// (omit to use default 16x16 classic maze)
     #[arg(short, long)]
     maze: Option<String>,
 
@@ -1007,7 +1009,10 @@ fn resolve_maze(root: &Path, spec: Option<&str>) -> Result<Maze, String> {
             if with_ext.exists() {
                 return Maze::load_from_path(&with_ext);
             }
-            Err(format!("Could not find maze '{s}'"))
+            // no such file: a maze id, which gives its generated maze
+            s.parse::<MazeId>()
+                .map(MazeId::maze)
+                .map_err(|e| format!("Could not find maze '{s}', and it is no maze id: {e}"))
         }
     }
 }

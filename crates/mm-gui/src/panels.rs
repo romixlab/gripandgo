@@ -198,6 +198,7 @@ impl MicromouseGuiApp {
 
         ui.add_space(6.0);
         ui.horizontal(|ui| self.maze_buttons(ui));
+        self.maze_id_row(ui);
 
         if self.edit_walls_mode {
             ui.add_space(4.0);
@@ -230,11 +231,21 @@ impl MicromouseGuiApp {
                 title: "Select Maze File (.maze, .toml, .json)",
             });
         }
-        if ui.button("Random 16x16").clicked() {
-            self.random_seed_counter += 7;
-            self.maze = Maze::generate_solvable(16, 16, self.random_seed_counter);
-            self.selected_maze_idx = usize::MAX;
-            self.rebuild_simulation(false);
+        if ui
+            .button("Random")
+            .on_hover_text("A 16x16 maze of a random seed")
+            .clicked()
+        {
+            self.random_maze();
+        }
+        if ui
+            .button("Next")
+            .on_hover_text(
+                "The 16x16 maze of the next seed in order, from 1: the same sequence every session",
+            )
+            .clicked()
+        {
+            self.next_maze();
         }
         let edit_btn = if self.edit_walls_mode {
             egui::Button::new(RichText::new("Done Editing").color(C.on_accent)).fill(theme::EDIT)

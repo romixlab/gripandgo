@@ -1,5 +1,6 @@
 //! The app's state: the maze, robot and solver chosen, the session running and how it plays.
 
+use crate::maze_ids::MazeIds;
 use crate::picker::FilePickerModal;
 use crate::presets::{
     SolverEntry, SolverSource, discover_algos, discover_mazes, discover_robots, select_solver,
@@ -14,6 +15,7 @@ use eframe::egui::{self, Key, Vec2};
 use mm_core::cad::{CadModel, CadUnits};
 use mm_core::find_simulation_root;
 use mm_core::maze::Maze;
+use mm_core::maze_id::MazeId;
 use mm_core::physics::RobotProfile;
 use mm_core::sim::{SimSettings, SimulationSession, TrailColorMode};
 use mm_tape::TapeError;
@@ -33,7 +35,8 @@ pub(crate) struct MicromouseGuiApp {
     pub(crate) selected_maze_idx: usize,
     pub(crate) maze: Maze,
     pub(crate) edit_walls_mode: bool,
-    pub(crate) random_seed_counter: u64,
+    /// Generated mazes by id: Random, Next and the id typed in.
+    pub(crate) maze_ids: MazeIds,
 
     pub(crate) robot_presets: Vec<NamedEntry>,
     pub(crate) selected_robot_idx: usize,
@@ -127,9 +130,12 @@ impl MicromouseGuiApp {
                     }
                 }
                 "--maze" => {
-                    let Some(path) = rest.next() else { continue };
-                    let p = PathBuf::from(path);
-                    if let Ok(m) = Maze::load_from_path(&p) {
+                    let Some(spec) = rest.next() else { continue };
+                    // a maze file, else a generated maze's id
+                    let loaded = Maze::load_from_path(&PathBuf::from(spec))
+                        .ok()
+                        .or_else(|| spec.parse::<MazeId>().ok().map(MazeId::maze));
+                    if let Some(m) = loaded {
                         maze = m;
                         selected_maze_idx = usize::MAX;
                     }
@@ -171,7 +177,7 @@ impl MicromouseGuiApp {
             selected_maze_idx: selected_maze_idx.min(100),
             maze,
             edit_walls_mode: false,
-            random_seed_counter: 100,
+            maze_ids: MazeIds::default(),
             robot_presets,
             selected_robot_idx: selected_robot_idx.min(100),
             robot,

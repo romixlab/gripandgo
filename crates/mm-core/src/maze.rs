@@ -6,6 +6,8 @@ use std::collections::VecDeque;
 use std::fs;
 use std::path::Path;
 
+use crate::maze_id::{MazeId, SIDE_MAX, SIDE_MIN};
+
 pub const WALL_NORTH: u8 = 1 << 0;
 pub const WALL_EAST: u8 = 1 << 1;
 pub const WALL_SOUTH: u8 = 1 << 2;
@@ -75,6 +77,10 @@ pub struct Maze {
     /// post stands. No wall meets an absent post: [`Self::set_wall`] puts back the posts a new wall needs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub absent_posts: Vec<(u32, u32)>,
+    /// The id of the generated maze this is, which gives it again; none for a maze from a file, or one whose walls
+    /// changed since it was generated. A maze file holds no id.
+    #[serde(skip)]
+    pub id: Option<MazeId>,
 }
 
 impl Maze {
@@ -92,6 +98,7 @@ impl Maze {
             goals: Self::default_center_goals(w, h),
             cells: vec![0u8; (w * h) as usize],
             absent_posts: Vec::new(),
+            id: None,
         };
         maze.enforce_perimeter();
         // Classic Micromouse rule: start cell (0,0) has wall on East so mouse starts facing North
@@ -153,7 +160,12 @@ impl Maze {
         let Some(bits) = self.cell_bits_mut(col, row) else {
             return;
         };
+        let before = *bits;
         set_bit(bits, dir.bit());
+        if *bits != before {
+            // another maze than the generated one
+            self.id = None;
+        }
         if present {
             let ends = Self::wall_ends(col, row, dir);
             self.absent_posts.retain(|post| !ends.contains(post));
@@ -256,16 +268,21 @@ impl Maze {
         Some(path)
     }
 
-    /// Generate a deterministic, solvable competition-style Micromouse maze from a seed.
+    /// Generate a deterministic, solvable competition-style Micromouse maze from a seed: the maze of generator g1
+    /// ([`MazeId`]), its sides kept within [`SIDE_MIN`] to [`SIDE_MAX`] cells. It is named by its id.
+    ///
+    /// # Panics
+    ///
+    /// Never: the sides are kept within the generator's range, so the maze has an id.
     #[expect(
         clippy::indexing_slicing,
         reason = "w and h are clamped to 4..=64, so every in-maze cell index is below visited.len() = w * h, and pick is taken modulo candidates.len()"
     )]
     pub fn generate_solvable(width: u32, height: u32, seed: u64) -> Self {
-        let w = width.clamp(4, 64);
-        let h = height.clamp(4, 64);
+        let w = width.clamp(SIDE_MIN, SIDE_MAX);
+        let h = height.clamp(SIDE_MIN, SIDE_MAX);
         let mut maze = Self {
-            name: format!("Generated {w}x{h} (#{seed})"),
+            name: String::new(),
             width: w,
             height: h,
             cell_size_m: 0.18,
@@ -274,6 +291,7 @@ impl Maze {
             goals: Self::default_center_goals(w, h),
             cells: vec![WALL_NORTH | WALL_EAST | WALL_SOUTH | WALL_WEST; (w * h) as usize],
             absent_posts: Vec::new(),
+            id: None,
         };
 
         // Simple xorshift64* PRNG so generation is deterministic across platforms without extra deps
@@ -356,6 +374,10 @@ impl Maze {
         maze.set_wall(0, 0, CardinalDir::East, true);
         maze.set_wall(0, 0, CardinalDir::North, false);
         maze.enforce_perimeter();
+        // named by its id, which gives it again
+        let id = MazeId::new(w, h, seed).expect("the sides are clamped to the generator's range");
+        maze.name = id.to_string();
+        maze.id = Some(id);
         maze
     }
 
@@ -560,6 +582,7 @@ impl Maze {
             goals: Vec::new(),
             cells: vec![0u8; (width * height) as usize],
             absent_posts: Vec::new(),
+            id: None,
         };
 
         let mut found_start = false;

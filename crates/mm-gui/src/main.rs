@@ -2,6 +2,7 @@
 
 mod app;
 mod canvas;
+mod maze_ids;
 mod panels;
 mod picker;
 mod presets;
