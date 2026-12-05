@@ -45,13 +45,19 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `StepClock` gives ticks on the project's axis and seconds from the run's start. A reader in the recording
     process sees the run as it is written, up to `RunRecorder::flush`. Each flush moves the run's live edge
     (`RecordedRun::covered`, eventfull's `Store::covered`) to the newest step flushed.
+  - Between two runs no series or icon lane draws: a line ends at its run's last sample, and a bit row one period
+    after it.
   - Open: a ruler of time since each run's start; eventfull's ruler measures from the project's tick 0 or a
     pinned tick only.
+  - Open: a state lane (phase, status, drive mode, the setup) draws a run's last state on through the gap to the
+    next run's first. eventfull ends a band at the next state, not at the end of its run.
   - Tracks: the physics state as f32 series with their exact_units unit, the sensor frame and the command as the
     contract's integers. Each series names its SI base unit (m/s, rad) and its type's scale of a stored number
     (1e-6 for µm/s). A viewer then writes values with SI prefixes. Phase, status and drive mode are state tracks,
     slipping and wall contact flagged spans.
     Cell, goal and run end are instants. A `physics.flags` series holds slipping and wall contact at every step.
+    Its bits and the sensor frame's wall bits keep ww_tape bit summaries, so a zoomed-out digital lane reads no
+    samples.
   - Every events item but the status line is a typed `shrink_wrap` value: the contract's `Cell` and `Phase`, and the
     run records of `mm-core`'s `record` module (`Maze` with its id, `Robot`, `Cad`, `Summary`, `DriveMode`, `RunEnd`), whose
     quantities are exact_units f32 in SI units. Each run carries the API bundles of `mm_api` and `mm-core`, each
@@ -60,7 +66,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The stored types are on a stable wire line: `mm_api` declares `w1.1`, `mm-core` `w2.0`. Each crate's
     `SOURCE_WIRE`, which `source_bundle!` reads from its manifest, names it, and every typed track states it.
     `RecordedRun::open` checks each typed track with ww_tape's `check_read`: any revision of this build's line reads,
-    another line is refused with `ReadError::WireLine`, naming the track, the type and both versions.
+    another line is refused with `ReadError::WireLine`, naming the track, the type and both versions. The tape
+    states ww_tape's own line (`w2`, ww_tape 0.21.0); eventfull refuses projects written before it.
   - Each track hints its lane's colour family (eventfull TL-161), keyed by its label: motion for the physics series,
     sensors, commands, states for phase, status and drive mode, faults for slipping, wall contact and the physics
     flags. The setup, cells and run end keep the view's palette; a series' channels take consecutive shades.
@@ -86,6 +93,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `stored_types_change_only_with_the_wire_bump_they_need`.
     `the_runs_of_a_project_lie_one_after_another_with_the_gap_between`,
     `a_recorded_sweep_lays_its_runs_one_after_another` (mm-cli),
+    `no_series_lane_draws_in_the_gap_between_two_runs` (mm-gui),
     `a_live_project_takes_one_setup_again_as_a_run_of_its_own`.
     Also `a_run_the_solver_ended_is_kept_aborted_with_what_it_holds`, `the_phase_read_with_a_step_is_the_one_after_it`,
     and a recorded 140 s C template run and 4-point sweep, read back.
@@ -330,8 +338,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     both ways on the `sim` clock. A cursor put on the timeline pauses the run and stays at its tick; the view shows
     the step at or before it. While live, the cursor and the maze view stand at the tape's live edge, the tick up to
     which every track is written, so every lane holds a value at the cursor. A series lane whose last sample is
-    older (sensors and commands, at the solver's tick) draws that value dashed up to the live line, and gives no
-    age while its next sample is not yet due. Step moves to the next sensor
+    older (sensors and commands, at the solver's tick) ends at that sample, and gives no age while its next sample
+    is not yet due. Step moves to the next sensor
     tick (20 ms at 50 Hz), where the sensor lanes show that tick's sample; Shift+Step and the scrubber move one physics
     step (1 ms). Step's tooltip says both and names the keys. As in a video editor, L steps forward and J
     back a sensor tick, Shift+L and Shift+J one physics step, and K plays and pauses; no shortcut acts while a text
@@ -352,7 +360,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `a_step_moves_to_the_next_sensor_tick_along_the_tape_then_the_run_takes_it`,
     `l_and_j_step_a_sensor_tick_shift_a_physics_step_and_k_plays`, `a_key_typed_into_a_text_field_does_not_step`,
     `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`, `a_live_layout_draws_nothing_past_its_cursor`,
-    `stepping_keeps_the_cursor_in_view_as_live_follow_does`, `while_live_every_series_lane_ends_at_the_live_line`,
+    `stepping_keeps_the_cursor_in_view_as_live_follow_does`, `while_live_no_series_lane_draws_past_the_live_line`,
     `a_restart_lies_after_the_run_before_it_and_the_cursor_shows_either`,
     `each_run_of_one_setup_is_a_run_of_the_project_kept_at_its_path`.
 - ✅ **GUI-7 eventfull-theme**
