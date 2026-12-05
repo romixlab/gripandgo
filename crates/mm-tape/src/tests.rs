@@ -953,6 +953,7 @@ fn the_runs_bundles_name_the_fields_of_every_typed_track() {
             .expect("a bundle with every definition in-line");
     }
     let tracks = Tracks(tracks(&run));
+    let mut shown = BTreeMap::new();
     for (label, path, field) in TYPED {
         let (id, def) = tracks.get(label);
         let ItemsOwned::ShrinkWrap(ty) = &def.items else {
@@ -972,6 +973,9 @@ fn the_runs_bundles_name_the_fields_of_every_typed_track() {
             !names.iter().any(|n| n == "bytes"),
             "{label} decodes by its fields, not as bytes: {names:?}"
         );
+        for (name, value) in tooltip.items().flat_map(|i| i.lines().collect::<Vec<_>>()) {
+            shown.insert(format!("{label} {name}"), value.to_owned());
+        }
         if !field.is_empty() {
             // a quantity shows as its stored number, `field.value`
             let named = |n: &String| {
@@ -979,6 +983,16 @@ fn the_runs_bundles_name_the_fields_of_every_typed_track() {
             };
             assert!(names.iter().any(named), "{label} names {field}: {names:?}");
         }
+    }
+    // a quantity with its unit, in the prefix it takes, from the exact_units definitions the bundle holds in-line
+    for (line, value) in [
+        ("run.maze cell_size", "180.0 mm"),
+        ("run.robot mass", "95.00 g"),
+        ("run.robot wheel_speed_max", "3.500 m/s"),
+        ("run.summary sensor_rate", "50.00 Hz"),
+        ("run.summary total_sim_time", "2.000 s"),
+    ] {
+        assert_eq!(shown.get(line).map(String::as_str), Some(value), "{line}");
     }
 }
 

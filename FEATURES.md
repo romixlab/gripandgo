@@ -303,8 +303,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     own. The project is in a temporary folder removed at exit, or at the new path `mmsim-gui --record PATH` names.
   - A resizable timeline panel under the maze view shows that project. It has the physics, sensor and command
     series with their units, the heading wrapping at ±π. It has the solver's phase and status and the drive mode
-    as coloured bands, each state while it is in force. The maze, robot, CAD model and summary show their fields
-    with units in the tooltip; any other typed item shows its fields from the run's bundles. It has the wall and contact flags as digital rows, the
+    as coloured bands, each state while it is in force. Every typed item but the CAD model (GUI-12) shows its
+    fields from the run's bundles, each quantity with its unit and prefix. It has the wall and contact flags as digital rows, the
     slipping and wall-contact spans, and the cells entered and goals reached by name.
   - The maze view draws from the tape at 1 kHz: the robot, rays, readouts and trail at any physics step. Time links
     both ways on the `sim` clock. A cursor put on the timeline pauses the run and stays at its tick; the view shows
@@ -352,6 +352,12 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     maze without an id. `mmsim-gui --maze` takes an id too.
   - Where: `crates/mm-gui/src/maze_ids.rs`, `panels.rs` (`maze_buttons`), `app.rs` (`new_in`).
   - Tested: `random_and_next_make_mazes_by_id_and_a_typed_id_opens_its_maze`.
+
+- 📋 **GUI-12 cad-fields-from-the-bundle**
+  - The CAD model's tooltip comes from gripandgo's own decoder, since eventfull's fields write m³ and m² with a
+    linear prefix: 61.3e-6 m³ shows as "61.30 µm³", not 61.3 cm³. Once eventfull scales a prefix by the unit's power,
+    the decoder and `quantity()` go and the CAD model shows by the bundle's fields like the other records.
+  - Where: `crates/mm-gui/src/timeline/looks.rs` (`cad_fields`).
 
 - ✅ **GUI-8 telemetry-negative-zero**
   - The telemetry panel's cornering readout writes a value that rounds to zero without a sign: "slip 0°", not "slip -0°".

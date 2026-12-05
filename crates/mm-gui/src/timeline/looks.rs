@@ -1,12 +1,13 @@
 //! How the timeline shows the tape's tracks: each series with its channels' names and unit, the heading wrapping at
 //! ±π; the solver's phase, the cells entered, the drive mode and the end of the run by name instead of their bytes;
-//! the run's setup and summary by their fields, each with its unit.
+//! the CAD model by its fields, each with its unit. The maze, the robot and the summary show by the fields eventfull
+//! reads from the run's bundle, each quantity with the unit its exact_units definition there gives.
 
 use eventfull_view::Texts;
 use eventfull_view::decode::{Decoder, Decoders, ItemType, Tooltip, float};
 use eventfull_view::series::{SeriesLook, Wrap};
 use mm_api::{Cell, Phase};
-use mm_core::record::{CadOwned, DriveMode, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
+use mm_core::record::{CadOwned, DriveMode, RunEnd};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use ww_api::prelude::{DeserializeShrinkWrap, DeserializeShrinkWrapOwned};
@@ -46,10 +47,8 @@ pub(crate) fn tape_decoders() -> Decoders {
     let record = |path| ItemType::new(RECORDS_CRATE, path);
     decoders.register(record("record::DriveMode"), Arc::new(DriveModeDecoder));
     decoders.register(record("record::RunEnd"), Arc::new(RunEndDecoder));
-    decoders.register(record("record::Maze"), Arc::new(Fields(maze_fields)));
-    decoders.register(record("record::Robot"), Arc::new(Fields(robot_fields)));
+    // TODO(GUI-12): the bundle's fields, once eventfull writes m³ and m² with the prefix their power takes
     decoders.register(record("record::Cad"), Arc::new(Fields(cad_fields)));
-    decoders.register(record("record::Summary"), Arc::new(Fields(summary_fields)));
     // every other typed item by its fields, from the bundles a run carries
     for bundle in [mm_tape::CONTRACT_BUNDLE, mm_tape::RECORDS_BUNDLE] {
         decoders
@@ -203,39 +202,6 @@ fn quantity(out: &mut Tooltip, digits: u8, name: &str, (value, unit): (f32, &str
         .unit(unit);
 }
 
-/// The maze's fields; its name.
-fn maze_fields<'m>(m: &'m MazeOwned, digits: u8, out: &mut Tooltip) -> &'m str {
-    out.line("maze", format_args!("{}", m.name));
-    out.line("cells", format_args!("{} × {}", m.width, m.height));
-    quantity(out, digits, "cell size", (m.cell_size.get(), "m"));
-    quantity(out, digits, "wall thickness", (m.wall_thickness.get(), "m"));
-    out.line("start", format_args!("({}, {})", m.start.col, m.start.row));
-    out.line("goals", format_args!("{}", m.goals.len()));
-    &m.name
-}
-
-/// The robot profile's fields; its name.
-fn robot_fields<'r>(r: &'r RobotOwned, digits: u8, out: &mut Tooltip) -> &'r str {
-    out.line("robot", format_args!("{}", r.name));
-    out.line(
-        "CAD file",
-        format_args!("{}", r.cad_file.as_deref().unwrap_or("built in")),
-    );
-    quantity(out, digits, "mass", (r.mass.get(), "kg"));
-    quantity(out, digits, "static friction", (r.mu_static.get(), ""));
-    quantity(out, digits, "kinetic friction", (r.mu_kinetic.get(), ""));
-    quantity(
-        out,
-        digits,
-        "rolling resistance",
-        (r.rolling_resistance.get(), ""),
-    );
-    quantity(out, digits, "downforce", (r.downforce.get(), "N"));
-    quantity(out, digits, "motor force", (r.motor_force_max.get(), "N"));
-    quantity(out, digits, "wheel speed", (r.wheel_speed_max.get(), "m/s"));
-    &r.name
-}
-
 /// The CAD model's fields; its file's name.
 fn cad_fields<'c>(c: &'c CadOwned, digits: u8, out: &mut Tooltip) -> &'c str {
     out.line("CAD model", format_args!("{}", c.source_name));
@@ -251,33 +217,6 @@ fn cad_fields<'c>(c: &'c CadOwned, digits: u8, out: &mut Tooltip) -> &'c str {
         (c.unit_yaw_inertia.get(), "m²"),
     );
     &c.source_name
-}
-
-/// The run summary's fields; the solver's name.
-fn summary_fields<'s>(s: &'s SummaryOwned, digits: u8, out: &mut Tooltip) -> &'s str {
-    out.line("solver", format_args!("{}", s.algorithm_name));
-    out.line("goal reached", format_args!("{}", s.goal_reached));
-    if let Some(t) = s.first_goal_time {
-        quantity(out, digits, "first goal", (t.get(), "s"));
-    }
-    quantity(out, digits, "time", (s.total_sim_time.get(), "s"));
-    quantity(out, digits, "distance", (s.total_distance.get(), "m"));
-    quantity(out, digits, "peak speed", (s.peak_speed.get(), "m/s"));
-    quantity(out, digits, "peak lateral", (s.peak_lateral_g.get(), "g"));
-    quantity(
-        out,
-        digits,
-        "peak slip angle",
-        (s.peak_slip_angle.get(), "°"),
-    );
-    quantity(
-        out,
-        digits,
-        "slipping",
-        (s.slip_fraction.get() * 100.0, "%"),
-    );
-    out.line("wall contacts", format_args!("{}", s.collision_count));
-    &s.algorithm_name
 }
 
 #[cfg(test)]
@@ -328,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn the_drive_mode_and_the_summary_read_by_name_and_unit() {
+    fn the_drive_mode_and_the_cad_model_read_by_name_and_unit() {
         let decoders = tape_decoders();
         let mut texts = Texts::default();
         let mode = DriveMode::Twist.to_ww_bytes_owned().unwrap();
@@ -338,22 +277,29 @@ mod tests {
         let labels: Vec<&str> = texts.list(texts.list_since(start)).collect();
         assert_eq!(labels, ["Twist", "Tw"]);
 
-        let maze = mm_core::maze::Maze::empty_enclosed(4, 4);
-        let maze = MazeOwned::of(&maze).unwrap().to_ww_bytes_owned().unwrap();
-        let ty = ItemType::new(RECORDS_CRATE, "record::Maze");
+        let cad = mm_core::cad::CadModel::default_classic_chassis();
+        let cad = CadOwned::of(&cad).unwrap().to_ww_bytes_owned().unwrap();
+        let ty = ItemType::new(RECORDS_CRATE, "record::Cad");
         let mut tooltip = Tooltip::default();
-        decoders.for_type(Some(&ty)).tooltip(&maze, 0, &mut tooltip);
-        let lines: Vec<(String, String)> = tooltip
+        decoders.for_type(Some(&ty)).tooltip(&cad, 3, &mut tooltip);
+        let units: Vec<(String, String)> = tooltip
             .items()
             .flat_map(|i| {
-                i.lines()
-                    .map(|(n, v)| (n.to_owned(), v.to_owned()))
+                i.rows()
+                    .map(|r| (r.name.to_owned(), r.unit.to_owned()))
                     .collect::<Vec<_>>()
             })
             .collect();
-        assert!(
-            lines.contains(&("cell size".to_owned(), "0.18".to_owned())),
-            "{lines:?}"
-        );
+        // m³ and m² unprefixed: a prefix on a power unit scales by its power, which eventfull's fields do not yet
+        for (name, unit) in [
+            ("volume", "m³"),
+            ("yaw inertia per kg", "m²"),
+            ("length", "m"),
+        ] {
+            assert!(
+                units.contains(&(name.to_owned(), unit.to_owned())),
+                "{name} in {unit}: {units:?}"
+            );
+        }
     }
 }
