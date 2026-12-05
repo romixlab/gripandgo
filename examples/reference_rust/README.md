@@ -17,7 +17,7 @@ mmsim run --algo examples/reference_rust --maze apec_classic_16x16
 mmsim-gui --algo examples/reference_rust/Cargo.toml
 ```
 
-`cargo test -p rust-reference-solver` runs it headless on the APEC Classic 16x16 maze and on a generated maze. The tests check that the search reaches the goal, that the fast run reaches it sooner than the search did, and that the robot never touches a wall.
+`cargo test -p rust-reference-solver` runs it headless on the APEC Classic 16x16 maze and on a generated maze, gripping and with kansei drift. The tests check that the search reaches the goal, that the fast run reaches it sooner than the search did, and that the robot never touches a wall.
 
 ## How it solves the maze
 
@@ -31,6 +31,18 @@ A run has three phases, which the solver reports as its phase:
 
 The robot commits only to a cell whose four walls it has seen. It therefore never drives into a wall it has yet to find, and at worst it stops in a cell and turns on the spot to look.
 
+## Kansei drift
+
+The solver has one option, off by default: `Options { kansei: true }`, served as `Solver::with(options)`. With it, the fast run drifts through its corners, for the show. `mmsim` and `mmsim-gui` have it built in:
+
+```sh
+mmsim run --algo reference_rust_kansei --maze apec_classic_16x16
+```
+
+In `mmsim-gui` it is "Rust Reference Solver (kansei drift)". A robot with two driven wheels has no steering, so it breaks its tyres' grip by turning its body. Where a corner starts, the robot flicks its body into the turn faster than the tyres' static grip holds, and the tyres slide. The robot holds its body 20 degrees into the turn while the slide carries it round. Over the corner's last part it turns the body back onto the line, and the tyres grip again on the straight after it.
+
+The planner prepares each drifted corner from the robot the contract describes. A drifted corner is nearly an arc, at a speed that 85 % of the tyres' kinetic grip holds sideways. The robot's footprint, turned by the drift and 12 mm larger, must clear every wall and post along it; where it does not, the corner grips. When the tyres do not behave as planned, the robot gives the drift up, catches the line and grips through the rest of the run. The drifted fast run takes about as long as the gripping one: APEC Classic 16x16 3.96 s against 4.08 s with the classic mouse.
+
 ## The parts
 
 | File | What it does |
@@ -41,6 +53,7 @@ The robot commits only to a cell whose four walls it has seen. It therefore neve
 | `src/plan.rs` | Plans the fast run's line: straights, diagonals and turns, chosen by time |
 | `src/sense.rs` | Walls from the rangefinders, read while the robot is square to the maze |
 | `src/drive.rs` | Drives a route: a line of straights and clothoid corners, a speed profile, and turning on the spot |
+| `src/kansei.rs` | Kansei drift: how far a drifted corner turns the body, and the flick, the slide and the catch |
 | `src/geometry.rs` | Cells in metres, and the robot's pose from its odometry and gyroscope |
 | `src/units.rs` | Between the contract's fixed-point quantities and the `f32` numbers of the geometry |
 

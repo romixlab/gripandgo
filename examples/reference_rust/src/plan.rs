@@ -23,6 +23,7 @@
 
 use crate::drive::{BRAKING_SHARE, Driving, PIVOT_RATE_MAX, SAMPLE_M, Sample, TurnLimits};
 use crate::geometry::{Geometry, wrap};
+use crate::kansei::{self, Kansei};
 use crate::maze::{Dir, Wall, WallMap};
 use crate::units::{mps, mps2};
 use micromouse_sdk::mm_api::Cell;
@@ -167,6 +168,8 @@ pub(crate) struct Limits {
     pub(crate) cruise_mps: f32,
     pub(crate) accel_mps2: f32,
     pub(crate) turn: TurnLimits,
+    /// How the corners drift, where they do; `None` grips through every corner.
+    pub(crate) kansei: Option<Kansei>,
 }
 
 impl Limits {
@@ -176,7 +179,27 @@ impl Limits {
             cruise_mps: mps(driving.cruise),
             accel_mps2: mps2(driving.accel),
             turn: TurnLimits::of(driving.accel, geometry),
+            kansei: None,
         }
+    }
+
+    /// These limits with the corners drifting as `kansei` says, where the walls leave room.
+    pub(crate) fn drifting(self, kansei: Option<Kansei>) -> Self {
+        Self { kansei, ..self }
+    }
+
+    /// The limits of a drifted corner, the sideways acceleration a slide's, and how it drifts; `None` where no
+    /// corner drifts.
+    fn sliding(self) -> Option<(Self, Kansei)> {
+        let kansei = self.kansei?;
+        let limits = Self {
+            turn: TurnLimits {
+                lateral_mps2: self.turn.lateral_mps2.min(kansei.lateral_mps2),
+                ..self.turn
+            },
+            ..self
+        };
+        Some((limits, kansei))
     }
 }
 
@@ -221,7 +244,12 @@ impl Shape {
         let turn = &limits.turn;
         // the curvature rises to 1 / R over a clothoid of share * theta * R: the yaw rate changes at
         // v² / (share * theta * R²)
-        let yaw_accel_mps = radius_m * (turn.yaw_accel * self.clothoid_share * self.theta).sqrt();
+        let yaw_accel_mps = if limits.kansei.is_some() {
+            // the slide turns the body, not the tyres' grip: the arc starts at once
+            f32::INFINITY
+        } else {
+            radius_m * (turn.yaw_accel * self.clothoid_share * self.theta).sqrt()
+        };
         limits
             .cruise_mps
             .min((turn.lateral_mps2 * radius_m).sqrt())
@@ -249,6 +277,8 @@ struct SizedTurn {
     shape: Shape,
     radius_m: f32,
     speed_mps: f32,
+    /// The robot drifts through the turn.
+    drifts: bool,
 }
 
 impl SizedTurn {
@@ -265,6 +295,7 @@ impl SizedTurn {
                     shape,
                     radius_m,
                     speed_mps: shape.speed_mps(radius_m, limits),
+                    drifts: limits.kansei.is_some(),
                 }
             })
             .max_by(|a, b| a.speed_mps.total_cmp(&b.speed_mps))
@@ -281,19 +312,27 @@ impl SizedTurn {
         let count = (length_m / SAMPLE_M).round().max(2.0) as usize;
         let ds = length_m / count as f32;
         let (mut x, mut y, mut turned) = (from.0, from.1, 0.0f32);
+        let Shape {
+            theta,
+            clothoid_share,
+            ..
+        } = self.shape;
         for i in 0..count {
             let s = (i as f32 + 0.5) * ds;
-            let curvature = curvature_at(
-                s / self.radius_m,
-                self.shape.theta,
-                self.shape.clothoid_share,
-            ) / self.radius_m;
+            let at = s / self.radius_m;
+            let curvature = curvature_at(at, theta, clothoid_share) / self.radius_m;
+            let drift_rad = if self.drifts {
+                sign * Kansei::drift_rad(theta, at)
+            } else {
+                0.0
+            };
             line.push(Sample {
                 x_m: x,
                 y_m: y,
                 heading_rad: wrap(sign.mul_add(turned, heading)),
                 curvature: sign * curvature,
                 speed_mps_max: self.speed_mps,
+                drift_rad,
             });
             let mid = sign.mul_add(curvature.mul_add(0.5 * ds, turned), heading);
             x = mid.cos().mul_add(ds, x);
@@ -322,6 +361,8 @@ struct Template {
     speed_mps: f32,
     /// Its speed as an index into [`Planner::speeds`].
     speed: usize,
+    /// A drifted turn's gripping variant, for where the walls leave no room for the drift.
+    grip: Option<Box<Self>>,
 }
 
 /// The robot's footprint and the maze's walls, for the sweep.
@@ -335,12 +376,12 @@ struct Sweep {
 }
 
 impl Sweep {
-    fn of(geometry: &Geometry) -> Self {
+    fn of(geometry: &Geometry, margin_m: f32) -> Self {
         Self {
             half_m: 0.5 * geometry.cell_m,
             wall_half_m: 0.5 * geometry.wall_m,
-            along_m: geometry.nose_m + SWEEP_MARGIN_M,
-            across_m: geometry.side_m + SWEEP_MARGIN_M,
+            along_m: geometry.nose_m + margin_m,
+            across_m: geometry.side_m + margin_m,
         }
     }
 
@@ -383,7 +424,7 @@ impl Sweep {
             (self.wall_half_m, long)
         };
         let (dx, dy) = (cx - sample.x_m, cy - sample.y_m);
-        let (sin, cos) = sample.heading_rad.sin_cos();
+        let (sin, cos) = (sample.heading_rad + sample.drift_rad).sin_cos();
         // separating axes: the box's two and the footprint's two
         let footprint_on = |ax: f32, ay: f32| {
             self.along_m * (cos * ax + sin * ay).abs()
@@ -412,7 +453,11 @@ struct Planner<'a> {
     limits: Limits,
     /// Every turn's shape: each angle with each clothoid share.
     shapes: Vec<Shape>,
+    /// Every drifted turn's shape: nearly an arc, which the slide follows.
+    drift_shapes: Vec<Shape>,
     sweep: Sweep,
+    /// The footprint a drifted turn sweeps: the margin wider for the slide.
+    slide_sweep: Sweep,
     /// By heading, then by whether the point's x and its y are odd.
     templates: Vec<Templates>,
     /// The speeds the moves end at: a standstill, then each turn's.
@@ -442,7 +487,12 @@ impl<'a> Planner<'a> {
                 .into_iter()
                 .flat_map(|theta| CLOTHOID_SHARES.map(|share| Shape::new(theta, share)))
                 .collect(),
-            sweep: Sweep::of(geometry),
+            drift_shapes: angles
+                .into_iter()
+                .map(|theta| Shape::new(theta, kansei::CLOTHOID_SHARE))
+                .collect(),
+            sweep: Sweep::of(geometry, SWEEP_MARGIN_M),
+            slide_sweep: Sweep::of(geometry, kansei::SWEEP_MARGIN_M),
             templates: Vec::new(),
             speeds: vec![0.0],
             width: i32::from(width),
@@ -451,17 +501,24 @@ impl<'a> Planner<'a> {
         planner.templates = (0..32u8)
             .map(|i| planner.templates_from(Heading(i / 4), (i / 2) % 2, i % 2))
             .collect();
+        let speeds = &mut planner.speeds;
+        let mut index = |turn: &mut Template| {
+            turn.speed = if let Some(i) = speeds.iter().position(|&v| v == turn.speed_mps) {
+                i
+            } else {
+                speeds.push(turn.speed_mps);
+                speeds.len() - 1
+            };
+        };
         for turn in planner
             .templates
             .iter_mut()
             .flat_map(|t| t.turns.iter_mut())
         {
-            turn.speed = if let Some(i) = planner.speeds.iter().position(|&v| v == turn.speed_mps) {
-                i
-            } else {
-                planner.speeds.push(turn.speed_mps);
-                planner.speeds.len() - 1
-            };
+            index(turn);
+            if let Some(grip) = turn.grip.as_deref_mut() {
+                index(grip);
+            }
         }
         planner
     }
@@ -470,9 +527,23 @@ impl<'a> Planner<'a> {
         self.sweep.half_m
     }
 
-    /// The shapes of a turn by `theta`.
-    fn shapes_of(&self, theta: f32) -> impl Iterator<Item = &Shape> {
-        self.shapes
+    /// The footprint `turn` sweeps.
+    const fn sweep_of(&self, turn: &SizedTurn) -> &Sweep {
+        if turn.drifts {
+            &self.slide_sweep
+        } else {
+            &self.sweep
+        }
+    }
+
+    /// The shapes of a turn by `theta`, gripping or drifted as `limits` say.
+    fn shapes_of(&self, theta: f32, limits: &Limits) -> impl Iterator<Item = &Shape> {
+        let shapes = if limits.kansei.is_some() {
+            &self.drift_shapes
+        } else {
+            &self.shapes
+        };
+        shapes
             .iter()
             .filter(move |shape| (shape.theta - theta).abs() < 1e-3)
     }
@@ -526,11 +597,28 @@ impl<'a> Planner<'a> {
         let theta = f32::from(eighths.unsigned_abs()) * FRAC_PI_4;
         let half_m = self.half_m();
         let tangent_m = tangent * half_m;
-        let turn = SizedTurn::fastest(
-            self.shapes_of(theta),
-            |shape| tangent_m / shape.tangent(),
-            &self.limits,
-        )?;
+        self.gripping_or_drifted(|limits| {
+            let turn = SizedTurn::fastest(
+                self.shapes_of(theta, limits),
+                |shape| tangent_m / shape.tangent(),
+                limits,
+            )?;
+            Some(self.turn_along(&turn, (start, corner, end), heading, (eighths, tangent)))
+        })
+    }
+
+    /// The turn `turn` by `eighths` from `start` in `heading`, round `corner` and on to `end`, its tangents `tangent`
+    /// half cells long.
+    fn turn_along(
+        &self,
+        turn: &SizedTurn,
+        (start, corner, end): (Node, Node, Node),
+        heading: Heading,
+        (eighths, tangent): (i8, f32),
+    ) -> Template {
+        let out = heading.turned(eighths);
+        let half_m = self.half_m();
+        let tangent_m = tangent * half_m;
         let (corner_m, start_m) = (corner.metres(half_m), start.metres(half_m));
         let (ix, iy) = unit(heading);
         let (ox, oy) = unit(out);
@@ -555,13 +643,14 @@ impl<'a> Planner<'a> {
         );
         let in_one_cell =
             !heading.is_diagonal() && eighths.abs() == 2 && (tangent - 1.0).abs() < 1e-3;
-        let (walls, posts) = if in_one_cell {
+        // a drifted turn sweeps the body turned into it, wider than the cell's walls alone
+        let (walls, posts) = if in_one_cell && !turn.drifts {
             (crossed(start, corner, end), Vec::new())
         } else {
-            self.sweep.touched(&samples)
+            self.sweep_of(turn).touched(&samples)
         };
         let length_m = path_length(&samples);
-        Some(self.template(
+        self.template(
             Kind::Turn {
                 degrees: i32::from(eighths) * 45,
                 tangent_m,
@@ -570,7 +659,7 @@ impl<'a> Planner<'a> {
             samples,
             (&walls, &posts),
             (length_m / turn.speed_mps, turn.speed_mps),
-        ))
+        )
     }
 
     /// A 180-degree turn from `start` in `heading` into the row or column `offset` half cells to the left, or to the
@@ -581,25 +670,46 @@ impl<'a> Planner<'a> {
         let out = heading.turned(4);
         let half_m = self.half_m();
         let offset_m = offset as f32 * half_m;
-        let turn = SizedTurn::fastest(
-            self.shapes_of(PI),
-            |shape| offset_m / shape.end.1,
-            &self.limits,
-        )?;
-        let mut samples = Vec::new();
-        turn.sample(&mut samples, start.metres(half_m), heading.rad(), left);
-        let (walls, posts) = self.sweep.touched(&samples);
-        let length_m = path_length(&samples);
-        Some(self.template(
-            Kind::Turn {
-                degrees: if left { 180 } else { -180 },
-                tangent_m: offset_m,
-            },
-            (start, end, out),
-            samples,
-            (&walls, &posts),
-            (length_m / turn.speed_mps, turn.speed_mps),
-        ))
+        self.gripping_or_drifted(|limits| {
+            let turn = SizedTurn::fastest(
+                self.shapes_of(PI, limits),
+                |shape| offset_m / shape.end.1,
+                limits,
+            )?;
+            let mut samples = Vec::new();
+            turn.sample(&mut samples, start.metres(half_m), heading.rad(), left);
+            let (walls, posts) = self.sweep_of(&turn).touched(&samples);
+            let length_m = path_length(&samples);
+            Some(self.template(
+                Kind::Turn {
+                    degrees: if left { 180 } else { -180 },
+                    tangent_m: offset_m,
+                },
+                (start, end, out),
+                samples,
+                (&walls, &posts),
+                (length_m / turn.speed_mps, turn.speed_mps),
+            ))
+        })
+    }
+
+    /// The turn `build` makes with the planner's limits: gripping, or drifted where the planner drifts, with the
+    /// gripping turn kept for where the walls leave no room for the drift.
+    fn gripping_or_drifted(&self, build: impl Fn(&Limits) -> Option<Template>) -> Option<Template> {
+        let gripping = build(&Limits {
+            kansei: None,
+            ..self.limits
+        })?;
+        let Some((sliding, kansei)) = self.limits.sliding() else {
+            return Some(gripping);
+        };
+        match build(&sliding) {
+            Some(mut drifted) if drifted.speed_mps >= kansei.speed_min_mps => {
+                drifted.grip = Some(Box::new(gripping));
+                Some(drifted)
+            }
+            _ => Some(gripping),
+        }
     }
 
     /// One step from `start` in the diagonal `heading`.
@@ -659,6 +769,7 @@ impl<'a> Planner<'a> {
             time_s,
             speed_mps,
             speed: 0,
+            grip: None,
         }
     }
 
@@ -763,6 +874,7 @@ fn straight_samples(
             heading_rad,
             curvature: 0.0,
             speed_mps_max,
+            drift_rad: 0.0,
         }
     }));
 }
@@ -812,6 +924,8 @@ struct Came {
     from: State,
     run: i32,
     turn: Option<usize>,
+    /// The turn is a drifted one's gripping variant: the drift touched a wall.
+    gripped: bool,
     /// The index of the state it came from; `None` at the start.
     prev: Option<usize>,
 }
@@ -855,30 +969,37 @@ impl Planner<'_> {
                 continue;
             }
             let run_m = run as f32 * heading.step_len() * self.half_m();
-            let came = |turn| Came {
+            let came = |turn, gripped| Came {
                 from: state,
                 run,
                 turn,
+                gripped,
                 prev: None,
             };
             if Self::into_goal(at, heading, goals) {
                 let stop_s = self.run_s(run_m + self.half_m(), from_mps, 0.0);
-                moves.push((None, came(None), stop_s));
+                moves.push((None, came(None, false), stop_s));
             }
             let Some(templates) = self.templates_at(at, heading) else {
                 continue;
             };
             for (i, turn) in templates.turns.iter().enumerate() {
-                if !self.clear(at, turn) {
+                let (turn, gripped) = if self.clear(at, turn) {
+                    (turn, false)
+                } else if let Some(grip) = turn.grip.as_deref()
+                    && self.clear(at, grip)
+                {
+                    (grip, true)
+                } else {
                     continue;
-                }
+                };
                 let next = State {
                     node: at.plus(turn.end, 1),
                     heading: turn.end_heading,
                     speed: turn.speed,
                 };
                 let time_s = self.run_s(run_m, from_mps, turn.speed_mps) + turn.time_s;
-                moves.push((Some(next), came(Some(i)), time_s));
+                moves.push((Some(next), came(Some(i), gripped), time_s));
             }
         }
         moves
@@ -920,7 +1041,11 @@ impl Planner<'_> {
         let cruise = self.limits.cruise_mps;
         let (mut moves, mut line) = (Vec::new(), Vec::new());
         for Came {
-            from, run, turn, ..
+            from,
+            run,
+            turn,
+            gripped,
+            ..
         } in path
         {
             let heading = from.heading;
@@ -935,6 +1060,7 @@ impl Planner<'_> {
             }
             if let Some(i) = turn {
                 let turn = self.templates_at(at, heading)?.turns.get(i)?;
+                let turn = if gripped { turn.grip.as_deref()? } else { turn };
                 let (x, y) = at.metres(half_m);
                 line.extend(turn.samples.iter().map(|s| Sample {
                     x_m: s.x_m + x,
@@ -952,6 +1078,7 @@ impl Planner<'_> {
                     heading_rad: heading.rad(),
                     curvature: 0.0,
                     speed_mps_max: 0.0,
+                    drift_rad: 0.0,
                 });
                 moves.push(Kind::Stop);
             }
@@ -1095,8 +1222,13 @@ mod tests {
     }
 
     fn plan(map: &WallMap, start: Cell, goal: Cell) -> Plan {
+        plan_drifting(map, (start, goal), None)
+    }
+
+    /// The fast run's plan from `start` to `goal`, its corners drifting as `kansei` says.
+    fn plan_drifting(map: &WallMap, (start, goal): (Cell, Cell), kansei: Option<Kansei>) -> Plan {
         let geometry = Geometry::CLASSIC;
-        let limits = Limits::of(&FAST.within_grip(&geometry), &geometry);
+        let limits = Limits::of(&FAST.within_grip(&geometry), &geometry).drifting(kansei);
         let facing = Dir::North.heading_rad();
         fast_run(map, &geometry, limits, (start, facing), &[goal]).expect("a path is known")
     }
@@ -1131,7 +1263,7 @@ mod tests {
 
     /// Whether the robot's footprint, swept along the plan's line, touches the room's centre post.
     fn touches_the_centre_post(plan: &Plan) -> bool {
-        let (_, posts) = Sweep::of(&Geometry::CLASSIC).touched(&plan.line);
+        let (_, posts) = Sweep::of(&Geometry::CLASSIC, SWEEP_MARGIN_M).touched(&plan.line);
         posts.contains(&Node { x: 8, y: 8 })
     }
 
@@ -1212,20 +1344,54 @@ mod tests {
         assert_eq!(quarter_turns, 0, "{:?}", plan.moves);
     }
 
+    /// Up five cells from (0, 0), and right four cells to (4, 4): one corner, to the right.
+    const L: [Cell; 9] = [
+        cell(0, 0),
+        cell(0, 1),
+        cell(0, 2),
+        cell(0, 3),
+        cell(0, 4),
+        cell(1, 4),
+        cell(2, 4),
+        cell(3, 4),
+        cell(4, 4),
+    ];
+
+    #[test]
+    fn only_a_drifting_plan_turns_the_body_from_its_line() {
+        let map = corridor(6, 6, &L);
+        let gripping = plan(&map, cell(0, 0), cell(4, 4));
+        assert!(
+            gripping.line.iter().all(|s| s.drift_rad == 0.0),
+            "a gripping plan has no drift"
+        );
+        let kansei = Kansei::of(&Geometry::CLASSIC).expect("the classic mouse's motors are known");
+        let drifted = plan_drifting(&map, (cell(0, 0), cell(4, 4)), Some(kansei));
+        let most = drifted
+            .line
+            .iter()
+            .map(|s| s.drift_rad)
+            .fold(0.0f32, f32::min);
+        assert!(
+            (-0.36..-0.3).contains(&most),
+            "the right turn drifts right by 20 degrees: {most}"
+        );
+        assert!(
+            drifted.line.iter().all(|s| s.drift_rad <= 0.0),
+            "and never to the left"
+        );
+        let (first, last) = (drifted.line.first(), drifted.line.last());
+        assert!(
+            first
+                .zip(last)
+                .is_some_and(|(a, b)| a.drift_rad == 0.0 && b.drift_rad == 0.0),
+            "the straights grip"
+        );
+    }
+
     #[test]
     fn an_l_becomes_a_two_cell_turn() {
-        let path = [
-            cell(0, 0),
-            cell(0, 1),
-            cell(0, 2),
-            cell(0, 3),
-            cell(0, 4),
-            cell(1, 4),
-            cell(2, 4),
-            cell(3, 4),
-            cell(4, 4),
-        ];
-        let plan = plan(&corridor(6, 6, &path), cell(0, 0), cell(4, 4));
+        let plan = plan(&corridor(6, 6, &L), cell(0, 0), cell(4, 4));
         let turns: Vec<_> = plan
             .moves
             .iter()

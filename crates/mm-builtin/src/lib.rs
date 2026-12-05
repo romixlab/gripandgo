@@ -4,7 +4,8 @@
 //! [`Builtin::link`] serves a fresh instance with `micromouse_sdk`'s in-process server and connects the simulator's
 //! client to it ([`SolverLink::in_process`]), so every call crosses the `wire_weaver` API as it would on a socket.
 //!
-//! `mmsim run --algo reference_rust` runs the reference solver this way. Building it from source and starting it as a
+//! `mmsim run --algo reference_rust` runs the reference solver this way; `--algo reference_rust_kansei` runs it with
+//! its fast run drifting through the corners. Building it from source and starting it as a
 //! program stays possible: `mmsim run --algo examples/reference_rust`.
 
 use mm_core::solver::{BUILTIN_DEMO_NAME, SolverError, SolverLink};
@@ -40,6 +41,17 @@ pub const REFERENCE: Builtin = Builtin {
     serve: || SolverLink::in_process(rust_reference_solver::Solver::new()),
 };
 
+/// The reference solver with its fast run drifting through the corners, the tyres sliding: kansei drift.
+pub const REFERENCE_KANSEI: Builtin = Builtin {
+    id: "reference_rust_kansei",
+    name: rust_reference_solver::KANSEI_NAME,
+    about: "the reference solver; its fast run drifts through the corners",
+    serve: || {
+        let options = rust_reference_solver::Options { kansei: true };
+        SolverLink::in_process(rust_reference_solver::Solver::with(options))
+    },
+};
+
 /// The demo: it cruises down corridors and turns where blocked, without a map. The simulator falls back to it when the
 /// chosen solver fails.
 pub const DEMO: Builtin = Builtin {
@@ -49,8 +61,8 @@ pub const DEMO: Builtin = Builtin {
     serve: SolverLink::builtin_demo,
 };
 
-/// Every built-in solver, the one that solves the maze first.
-pub const ALL: [&Builtin; 2] = [&REFERENCE, &DEMO];
+/// Every built-in solver, the ones that solve the maze first.
+pub const ALL: [&Builtin; 3] = [&REFERENCE, &REFERENCE_KANSEI, &DEMO];
 
 /// The built-in solver `id` names, ASCII case ignored.
 pub fn find(id: &str) -> Option<&'static Builtin> {
@@ -96,6 +108,10 @@ mod tests {
     fn find_takes_ids_in_any_case_and_nothing_else() {
         assert_eq!(find("reference_rust").map(|b| b.name), Some(REFERENCE.name));
         assert_eq!(find("DEMO").map(|b| b.name), Some(DEMO.name));
+        assert_eq!(
+            find("reference_rust_kansei").map(|b| b.name),
+            Some(REFERENCE_KANSEI.name)
+        );
         assert!(find("builtin").is_none(), "the demo's old id is gone");
         assert!(find("examples/reference_rust").is_none());
         assert!(find("").is_none());

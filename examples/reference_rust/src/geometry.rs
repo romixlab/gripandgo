@@ -23,6 +23,8 @@ pub(crate) struct Geometry {
     pub(crate) track_m: f32,
     /// The most acceleration the tyres' static grip gives, in m/s²: the friction coefficient times gravity.
     pub(crate) grip_mps2: f32,
+    /// The most acceleration the tyres give while they slide, in m/s²: the kinetic friction coefficient times gravity.
+    pub(crate) slide_mps2: f32,
     /// The most yaw acceleration the motors give, in rad/s²; `None` where the contract does not say.
     pub(crate) motor_yaw_accel: Option<f32>,
 }
@@ -37,6 +39,7 @@ impl Geometry {
         side_m: 0.037,
         track_m: 0.0636,
         grip_mps2: 0.85 * GRAVITY_MPS2,
+        slide_mps2: 0.60 * GRAVITY_MPS2,
         motor_yaw_accel: Some(610.0),
     };
 
@@ -55,6 +58,7 @@ impl Geometry {
             side_m: 0.5 * metres(robot.width),
             track_m,
             grip_mps2: ratio(robot.mu_static) * GRAVITY_MPS2,
+            slide_mps2: ratio(robot.mu_kinetic) * GRAVITY_MPS2,
             motor_yaw_accel,
         }
     }

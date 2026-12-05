@@ -29,6 +29,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mmsim run --csv-hz N` thins the CSV export to N rows a second, at the nearest physics steps (CLI-2).
 - The reference solver's fast run takes diagonals and wide turns, chosen by time over the known maze (SDK-5).
 - A maze leaves out posts with a space in `.maze` files or `absent_posts`; the solver's `Config` flags them (SIM-11).
+- The reference solver's kansei option drifts the fast run's corners: the tyres slide, then grip again (SDK-7).
+- `mmsim run --algo reference_rust_kansei` and `mmsim-gui` run the reference solver with kansei drift built in (SDK-6).
 
 ### Changed
 

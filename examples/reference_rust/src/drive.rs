@@ -14,6 +14,7 @@
 //! ahead. Where the robot stands still and faces away from the line, it turns on the spot first.
 
 use crate::geometry::{Geometry, Pose, wrap};
+use crate::kansei::{Corner, Drifting, FLICK_AHEAD_SHARE, Kansei, Stage};
 use crate::maze::Dir;
 use crate::plan::NEAREST_WINDOW_M;
 use crate::units::{acceleration, mps, mps2, seconds, speed, yaw_rate};
@@ -98,7 +99,7 @@ const PIVOT_DONE_RAD: f32 = 0.035;
 const PIVOT_GAIN: f32 = 8.0;
 pub(crate) const PIVOT_RATE_MAX: f32 = 7.0;
 /// The fastest the robot turns while driving, in rad/s.
-const YAW_RATE_MAX: f32 = 16.0;
+pub(crate) const YAW_RATE_MAX: f32 = 16.0;
 
 /// What the robot does at a tick, for its status line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +135,10 @@ struct Planned {
     line: Vec<Sample>,
     /// The sample nearest to the robot at the last tick.
     at: usize,
+    /// How the robot drifts through the line's corners, where it does.
+    kansei: Option<Kansei>,
+    /// How far the run got with its drifts.
+    drifting: Drifting,
 }
 
 impl Planned {
@@ -148,6 +153,17 @@ impl Planned {
     }
 }
 
+/// How the robot moves, from its odometry.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Motion {
+    /// Along the chassis, forward positive.
+    pub(crate) forward: Speed,
+    /// Across the chassis, left positive, in m/s.
+    pub(crate) lateral_mps: f32,
+    /// The tyres slide.
+    pub(crate) slipping: bool,
+}
+
 /// A point on the line the robot follows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Sample {
@@ -158,6 +174,9 @@ pub(crate) struct Sample {
     pub(crate) curvature: f32,
     /// The fastest the robot may pass here.
     pub(crate) speed_mps_max: f32,
+    /// How far the body turns from the line's heading here, left positive, in radians: into the turn where the
+    /// robot drifts through a corner (`kansei.rs`), else none.
+    pub(crate) drift_rad: f32,
 }
 
 impl Route {
@@ -178,8 +197,13 @@ impl Route {
         })
     }
 
-    /// The route along `line`, planned whole, from its first sample, or `None` when it has none.
-    pub(crate) fn planned(geometry: &Geometry, line: Vec<Sample>) -> Option<Self> {
+    /// The route along `line`, planned whole, from its first sample, drifting its corners with `kansei` where they
+    /// drift; `None` when it has no sample.
+    pub(crate) fn planned(
+        geometry: &Geometry,
+        line: Vec<Sample>,
+        kansei: Option<Kansei>,
+    ) -> Option<Self> {
         let mut cells: Vec<Cell> = Vec::new();
         for cell in line.iter().filter_map(|s| geometry.cell_at(s.x_m, s.y_m)) {
             if cells.last() != Some(&cell) {
@@ -187,7 +211,12 @@ impl Route {
             }
         }
         let mut route = Self::through(cells)?;
-        route.planned = Some(Planned { line, at: 0 });
+        route.planned = Some(Planned {
+            line,
+            at: 0,
+            kansei,
+            drifting: Drifting::On,
+        });
         Some(route)
     }
 
@@ -240,7 +269,8 @@ impl Route {
         self.finished
     }
 
-    /// The command that drives the robot along the route for one tick of `tick_period`, from `pose` at `speed`.
+    /// The command that drives the robot along the route for one tick of `tick_period`, from `pose` moving as
+    /// `motion` says.
     ///
     /// # Errors
     ///
@@ -249,11 +279,11 @@ impl Route {
         &mut self,
         geometry: &Geometry,
         pose: &Pose,
-        speed_now: Speed,
+        motion: &Motion,
         driving: &Driving,
         tick_period: Period,
     ) -> Result<(Command, Doing), SolverFault> {
-        let speed_mps = mps(speed_now);
+        let speed_mps = mps(motion.forward);
         self.advance(geometry, pose);
         let (mut line, mut nearest) = if let Some(planned) = self.planned.as_mut() {
             let at = planned.nearest(pose);
@@ -319,6 +349,38 @@ impl Route {
         let offset_gain = OFFSET_GAIN / speed_mps.abs().max(0.2);
         let rate =
             speed_target.mul_add(curvature, HEADING_GAIN * facing_away) - offset_gain * off_left_m;
+        if let Some(planned) = self.planned.as_mut()
+            && let Some(kansei) = planned.kansei
+        {
+            let drift = |i: usize| line.get(i).map_or(0.0, |s| s.drift_rad);
+            let corner = Corner {
+                here_rad: here.drift_rad,
+                ahead_rad: drift(nearest + preview),
+                flick_rad: drift(nearest + (FLICK_AHEAD_SHARE * preview as f32) as usize),
+                body_left_rad: -facing_away,
+                off_left_m,
+            };
+            let accel = kansei.accel;
+            match kansei.stage(&corner, (motion, speed_mps), &mut planned.drifting) {
+                Stage::Grip => {}
+                Stage::Catch { rate_max } => {
+                    let rate = rate.clamp(-rate_max, rate_max);
+                    return Ok((command(speed_target, rate, accel)?, Doing::Driving));
+                }
+                Stage::Flick { rate, speed_mps } => {
+                    return Ok((command(speed_mps, rate, accel)?, Doing::Driving));
+                }
+                Stage::Slide { rate_max } => {
+                    // the body turned from the line by the drift, as fast as the drift changes ahead
+                    let change = drift(nearest + preview + 1) - drift(nearest + preview);
+                    let rate = speed_target
+                        .mul_add(curvature, HEADING_GAIN * wrap(facing_away + here.drift_rad))
+                        + speed_target * change / SAMPLE_M;
+                    let rate = rate.clamp(-rate_max, rate_max);
+                    return Ok((command(speed_target, rate, accel)?, Doing::Driving));
+                }
+            }
+        }
         let rate = rate.clamp(-YAW_RATE_MAX, YAW_RATE_MAX);
         Ok((twist(speed_target, rate, driving)?, Doing::Driving))
     }
@@ -407,6 +469,7 @@ fn piece(
                 heading_rad: into.heading_rad(),
                 curvature: 0.0,
                 speed_mps_max: 0.0,
+                drift_rad: 0.0,
             });
             Piece::Stops
         }
@@ -432,6 +495,7 @@ fn straight(
             heading_rad: dir.heading_rad(),
             curvature: 0.0,
             speed_mps_max,
+            drift_rad: 0.0,
         }
     }));
 }
@@ -509,6 +573,7 @@ fn turn(
             heading_rad: wrap(left.mul_add(turned, into.heading_rad())),
             curvature: left * curvature,
             speed_mps_max,
+            drift_rad: 0.0,
         });
         let mid = curvature.mul_add(0.5 * step_m, turned);
         ahead_m = mid.cos().mul_add(step_m, ahead_m);
@@ -558,10 +623,16 @@ fn pivot(facing_away: f32, driving: &Driving) -> Result<Command, SolverFault> {
 
 /// A twist command: `speed_mps` ahead while turning at `rate`, rad/s left.
 fn twist(speed_mps: f32, rate: f32, driving: &Driving) -> Result<Command, SolverFault> {
+    command(speed_mps, rate, driving.accel)
+}
+
+/// A twist command: `speed_mps` ahead while turning at `rate`, rad/s left, each wheel's rim speeding up at most at
+/// `accel`.
+fn command(speed_mps: f32, rate: f32, accel: Acceleration) -> Result<Command, SolverFault> {
     Ok(Command::Twist {
         speed: speed(speed_mps)?,
         yaw_rate: yaw_rate(rate)?,
-        accel: driving.accel,
+        accel,
     })
 }
 
