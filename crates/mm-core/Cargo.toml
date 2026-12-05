@@ -9,7 +9,7 @@ repository.workspace = true
 publish = false
 description = "Micromouse physics, 3D CAD loader, maze representation, sensor raycasting, and the solver client"
 
-# Wire version of the run records (`record`): w0, the design line, whose snapshot is saved again as they change
+# Wire version of the run records (`record`): a stable line, checked against `api_snapshots/` by mm-tape's evolution test
 [package.metadata.wire_weaver]
 wire = "w1.1"
 
