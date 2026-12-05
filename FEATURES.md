@@ -119,6 +119,15 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `a_turn_while_speeding_up_takes_its_share_of_the_motors_first`,
     `the_commands_accel_caps_each_wheels_rim_and_the_turn_comes_first`,
     `the_yaw_acceleration_limit_follows_motor_force_track_and_inertia`.
+- 🐛 **SIM-10 rolling-resistance-pushes**
+  - Rolling resistance pushes the body forward instead of dragging it back. `f_roll`, the rolling resistance
+    coefficient times the normal force in the direction of travel, is added to the force the motors are asked for,
+    `fx_dem`. That force then accelerates the body whole: nothing takes `f_roll` off the body's own force.
+  - A rolling robot thus gets `f_roll` more than its speed servo asks and loses no speed to its tyres. With the
+    bundled profiles' coefficient of 0.015, `f_roll` is 14 mN for the classic mouse.
+  - Fix: the body's force is the tyres' force less `f_roll`; the motors still pay for it within their bounds.
+  - Where: `crates/mm-core/src/physics.rs` (`step_vehicle_physics`: `f_roll` and `fx_dem` in step 3, `dvx_dt` in
+    step 6).
 
 ## Solvers (`SDK`)
 
