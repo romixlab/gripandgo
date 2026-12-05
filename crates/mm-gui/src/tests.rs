@@ -646,6 +646,63 @@ fn a_live_layout_draws_nothing_past_its_cursor() {
     assert!(checked > 0, "lanes laid out");
 }
 
+/// While live, every series lane ends at the live line on every frame. A lane whose last sample lies behind the
+/// newest step (the sensors and commands, at the solver's tick) holds its last value up to it; none gives an age
+/// while its next sample is not yet due (GUI-3).
+#[test]
+fn while_live_every_series_lane_ends_at_the_live_line() {
+    let mut app = demo_app();
+    app.playing = true;
+    let mut harness = tall_harness(app);
+    let (mut checked, mut held) = (0, 0);
+    for _ in 0..LIVE_FRAMES {
+        harness.run_steps(2);
+        let Some(timeline) = harness.state_mut().timeline.widget_mut() else {
+            continue;
+        };
+        assert!(
+            settle_on_newest(timeline),
+            "the lanes of the frame laid out"
+        );
+        for facts in timeline.tracks().facts() {
+            let Some(Body::Series(lane)) = timeline.body(facts.id) else {
+                continue;
+            };
+            let Some(cursor) = lane.cursor.as_ref() else {
+                continue;
+            };
+            if lane.digital {
+                continue;
+            }
+            let label = &facts.label;
+            let drawn = lane.points.iter().map(|p| p.along);
+            let holds = lane.holds.iter().map(|h| h.along1);
+            assert!(
+                drawn.chain(holds).all(|a| a <= cursor.along),
+                "{label}: drawn past the live line"
+            );
+            if matches!(cursor.at, CursorSample::Exact(_)) {
+                assert!(lane.holds.is_empty(), "{label}: held past its own sample");
+            } else {
+                assert!(
+                    !lane.holds.is_empty() && lane.holds.iter().all(|h| h.along1 == cursor.along),
+                    "{label}: its last value held to the live line, not {:?}",
+                    lane.holds
+                );
+                held += 1;
+            }
+            let age = cursor
+                .held
+                .and_then(|h| h.age)
+                .map(|a| lane.text(a).to_owned());
+            assert_eq!(age, None, "{label}: an age within the track's period");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "lanes laid out");
+    assert!(held > 0, "a lane held to the live line");
+}
+
 /// The sample index each `sensors.*` lane of `app`'s timeline shows at the cursor, by label, once its lanes are laid
 /// out with the cursor at `at`; none before they are.
 fn sensor_samples_at(
