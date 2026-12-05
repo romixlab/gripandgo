@@ -549,6 +549,154 @@ fn a_restart_lies_after_the_run_before_it_and_the_cursor_shows_either() {
     );
 }
 
+/// Points along a lane within which a drawing counts as at a sample's place.
+const ALONG_SLACK_PX: f64 = 2.0;
+
+/// The gap between two runs: from the first run's last tick to the second run's start, where the lanes draw them,
+/// and the ticks the first run's last sample stands for.
+#[derive(Debug, Clone, Copy)]
+struct Gap {
+    ticks: (i64, i64),
+    along: (f64, f64),
+    period: i64,
+}
+
+impl Gap {
+    /// Whether `t` lies inside the gap, its ends not counted.
+    fn holds_tick(self, t: i64) -> bool {
+        t > self.ticks.0 && t < self.ticks.1
+    }
+
+    /// Whether `along` lies inside the gap, [`ALONG_SLACK_PX`] off each end.
+    fn holds_along(self, along: f64) -> bool {
+        along > self.along.0 + ALONG_SLACK_PX && along < self.along.1 - ALONG_SLACK_PX
+    }
+
+    /// Where the first run's last sample stops standing: a period past it, along the lanes.
+    fn held_to(self) -> f64 {
+        let per_tick = (self.along.1 - self.along.0) / (self.ticks.1 - self.ticks.0) as f64;
+        self.along.0 + self.period as f64 * per_tick
+    }
+}
+
+/// The gap from tick `ticks.0` to `ticks.1` on `timeline`, along where its series lanes draw the samples at its ends,
+/// the last sample standing for `period` ticks; None while no lane draws a sample on each side.
+fn gap_along(
+    timeline: &eventfull_timeline::widget::Timeline,
+    ticks: (i64, i64),
+    period: i64,
+) -> Option<Gap> {
+    let (mut before, mut after) = (None::<f64>, None::<f64>);
+    for facts in timeline.tracks().facts() {
+        let Some(Body::Series(lane)) = timeline.body(facts.id) else {
+            continue;
+        };
+        for p in &lane.points {
+            if p.tick <= ticks.0 {
+                before = Some(before.map_or(p.along, |b| b.max(p.along)));
+            } else if p.tick >= ticks.1 {
+                after = Some(after.map_or(p.along, |a| a.min(p.along)));
+            }
+        }
+    }
+    Some(Gap {
+        ticks,
+        along: (before?, after?),
+        period,
+    })
+}
+
+/// What series lane `lane` draws inside `gap`: samples, lines across it, envelope columns, bits past the last
+/// sample's period and restarts.
+fn series_in_gap(lane: &eventfull_view::series::SeriesLane, gap: Gap) -> Vec<String> {
+    let mut found = Vec::new();
+    for t in &lane.traces {
+        let points = lane.points_of(t);
+        found.extend(
+            points
+                .iter()
+                .filter(|p| gap.holds_tick(p.tick))
+                .map(|p| format!("a sample at {}", p.tick)),
+        );
+        found.extend(
+            points
+                .windows(2)
+                .filter(|w| matches!(w, [a, b] if a.tick <= gap.ticks.0 && b.tick >= gap.ticks.1))
+                .map(|_| "a line across".to_owned()),
+        );
+    }
+    found.extend(
+        lane.columns
+            .iter()
+            .filter(|c| gap.holds_along(c.along))
+            .map(|c| format!("a column at {}", c.along)),
+    );
+    found.extend(
+        lane.bits
+            .iter()
+            .filter(|r| {
+                r.along0 < gap.along.1 - ALONG_SLACK_PX && r.along1 > gap.held_to() + ALONG_SLACK_PX
+            })
+            .map(|r| format!("bits from {} to {}", r.along0, r.along1)),
+    );
+    found.extend(
+        lane.cuts
+            .iter()
+            .filter(|c| c.along0 < gap.along.1 && c.along1 > gap.along.0)
+            .map(|c| format!("a restart from {} to {}", c.along0, c.along1)),
+    );
+    found
+}
+
+/// Between two runs no series or icon lane draws anything: no sample, envelope or icon, no line across the gap from
+/// the first run's last sample to the second run's first, and bits only for the last sample's period (SIM-5).
+#[test]
+fn no_series_lane_draws_in_the_gap_between_two_runs() {
+    let (mut app, _, second) = two_runs_app();
+    let period = std::time::Duration::from_secs_f32(app.session.settings.sensor_period_s());
+    app.cursor_put(ms(800));
+    let view = app.timeline.view_mut();
+    let span = eventfull_time::TickSpan::new(ms(400), ms(850)).expect("a span");
+    let window = eventfull_view::Window::of_ticks(view.clock(), span).expect("a window");
+    view.set_window(window).expect("the window shown");
+    let mut harness = tall_harness(app);
+    harness.run_steps(2);
+    let timeline = harness
+        .state_mut()
+        .timeline
+        .widget_mut()
+        .expect("the timeline shown");
+    assert!(settle_on_newest(timeline), "the lanes laid out");
+    let period = i64::try_from(period.as_nanos()).expect("a sensor period in ticks");
+    let gap = gap_along(timeline, (ms(500).0, second.start.0), period)
+        .expect("samples drawn on both sides of the gap");
+    assert!(
+        gap.along.1 - gap.held_to() > 4.0 * ALONG_SLACK_PX,
+        "the gap drawn wide enough to see into: {gap:?}"
+    );
+    let (mut series, mut drawn) = (0, Vec::new());
+    for facts in timeline.tracks().facts() {
+        let found = match timeline.body(facts.id) {
+            Some(Body::Series(lane)) => {
+                series += 1;
+                series_in_gap(lane, gap)
+            }
+            Some(Body::Icons(lane)) => lane
+                .icons
+                .iter()
+                .filter(|i| gap.holds_tick(i.tick.0))
+                .map(|i| format!("an icon at {:?}", i.tick))
+                .collect(),
+            _ => continue,
+        };
+        if !found.is_empty() {
+            drawn.push(format!("{}: {found:?}", facts.label));
+        }
+    }
+    assert!(series > 0, "series lanes laid out");
+    assert!(drawn.is_empty(), "drawn in {gap:?}:\n{}", drawn.join("\n"));
+}
+
 #[test]
 fn a_step_past_a_runs_end_goes_to_the_next_runs_start() {
     let (mut app, _, second) = two_runs_app();
@@ -750,15 +898,14 @@ fn a_live_layout_draws_nothing_past_its_cursor() {
     assert!(checked > 0, "lanes laid out");
 }
 
-/// While live, every series lane ends at the live line on every frame. A lane whose last sample lies behind the
-/// newest step (the sensors and commands, at the solver's tick) holds its last value up to it; none gives an age
-/// while its next sample is not yet due (GUI-3).
+/// While live, no series lane draws past the live line on any frame, and none gives an age while its next sample is
+/// not yet due (GUI-3).
 #[test]
-fn while_live_every_series_lane_ends_at_the_live_line() {
+fn while_live_no_series_lane_draws_past_the_live_line() {
     let mut app = demo_app();
     app.playing = true;
     let mut harness = tall_harness(app);
-    let (mut checked, mut held) = (0, 0);
+    let mut checked = 0;
     for _ in 0..LIVE_FRAMES {
         harness.run_steps(2);
         let Some(timeline) = harness.state_mut().timeline.widget_mut() else {
@@ -779,22 +926,10 @@ fn while_live_every_series_lane_ends_at_the_live_line() {
                 continue;
             }
             let label = &facts.label;
-            let drawn = lane.points.iter().map(|p| p.along);
-            let holds = lane.holds.iter().map(|h| h.along1);
             assert!(
-                drawn.chain(holds).all(|a| a <= cursor.along),
+                lane.points.iter().all(|p| p.along <= cursor.along),
                 "{label}: drawn past the live line"
             );
-            if matches!(cursor.at, CursorSample::Exact(_)) {
-                assert!(lane.holds.is_empty(), "{label}: held past its own sample");
-            } else {
-                assert!(
-                    !lane.holds.is_empty() && lane.holds.iter().all(|h| h.along1 == cursor.along),
-                    "{label}: its last value held to the live line, not {:?}",
-                    lane.holds
-                );
-                held += 1;
-            }
             let age = cursor
                 .held
                 .and_then(|h| h.age)
@@ -804,7 +939,6 @@ fn while_live_every_series_lane_ends_at_the_live_line() {
         }
     }
     assert!(checked > 0, "lanes laid out");
-    assert!(held > 0, "a lane held to the live line");
 }
 
 /// The sample index each `sensors.*` lane of `app`'s timeline shows at the cursor, by label, once its lanes are laid

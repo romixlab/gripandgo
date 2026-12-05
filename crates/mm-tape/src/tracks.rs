@@ -66,8 +66,8 @@ pub(crate) fn series_def<T: SeriesValue>(
         channels: UNib32(channels),
         period,
         scale,
-        // ww_tape keeps no summaries of a series of bits
-        summaries: (T::ELEMENT != <bool as SeriesValue>::ELEMENT).then(|| SeriesSummarySpec {
+        // a series of bits keeps bit summaries: `SeriesStats::all` asks for no numeric statistic of it
+        summaries: Some(SeriesSummarySpec {
             base_shift: SUMMARY_BASE_SHIFT,
             stats: SeriesStats::all(T::ELEMENT),
             clip: None,
