@@ -367,6 +367,13 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `crates/mm-gui/src/timeline/looks.rs` (no decoder of its own).
   - Tested: `the_runs_bundles_name_the_fields_of_every_typed_track` (`crates/mm-tape/src/tests.rs`).
 
+- ✅ **GUI-13 lanes-as-icons**
+  - Lanes drawn as icons (eventfull TL-162, the lane menu's "Draw as") use the app's renderers: the heading as a
+    needle, the position as the robot's pose in the maze's outline with its heading from `physics.heading`, the drive
+    mode as its named state. A maze of another size re-sets the outline.
+  - Where: `crates/mm-gui/src/timeline/looks.rs` (`tape_decoders`, `maze_bounds`), `timeline/mod.rs`.
+  - Tested: `the_heading_pose_and_drive_mode_lanes_draw_as_icons` (`crates/mm-gui/src/tests.rs`).
+
 - ✅ **GUI-8 telemetry-negative-zero**
   - The telemetry panel's cornering readout writes a value that rounds to zero without a sign: "slip 0°", not "slip -0°".
   - Where: `crates/mm-gui/src/panels.rs` (`cornering`, `rounded`).

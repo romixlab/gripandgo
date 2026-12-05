@@ -1109,3 +1109,107 @@ fn random_and_next_make_mazes_by_id_and_a_typed_id_opens_its_maze() {
     harness.get_by_label_contains("the seed is not a number");
     assert_eq!(harness.state().maze, typed.maze(), "the maze stays");
 }
+
+/// The lanes the app registers icon renderers for, by label, with the renderer's name.
+const ICON_LANES: [(&str, &str); 3] = [
+    ("physics.heading", "angle"),
+    ("physics.position", "pose"),
+    ("drive.mode", "state"),
+];
+
+#[test]
+fn the_heading_pose_and_drive_mode_lanes_draw_as_icons() {
+    use eventfull_view::icons::{IconRecorder, IconRect, IconShape, IconStyle, LaneForm, Rgba};
+    let mut app = demo_app();
+    app.advance(2.0);
+    app.sync_shown();
+    let [x0, x1, y0, y1] = crate::timeline::maze_bounds(&app.maze);
+    assert!(
+        x0 == 0.0 && y0 == 0.0 && x1 > 1.0 && y1 > 1.0,
+        "the maze's outline from its corner"
+    );
+    let mut harness = tall_harness(app);
+    let ids = (0..LIVE_FRAMES)
+        .find_map(|_| {
+            harness.step();
+            let timeline = harness.state_mut().timeline.widget_mut()?;
+            let tracks = timeline.tracks();
+            let id = |label: &str| tracks.facts().find(|f| f.label == label).map(|f| f.id);
+            ICON_LANES
+                .iter()
+                .map(|(label, _)| id(label))
+                .collect::<Option<Vec<_>>>()
+        })
+        .expect("the tracks are listed");
+    for id in &ids {
+        harness.state_mut().timeline.layout_mut().lane_mut(*id).form = LaneForm::Icons;
+    }
+    let style = IconStyle {
+        colour: Rgba([200, 120, 40, 255]),
+        value: Rgba([200, 120, 40, 255]),
+        ink: Rgba([20, 20, 20, 255]),
+        faint: Rgba([150, 150, 150, 255]),
+        background: Rgba([255, 255, 255, 255]),
+        line_px: 1.5,
+        hairline_px: 1.0,
+        at_cursor: false,
+    };
+    let mut drawn = 0;
+    for _ in 0..LIVE_FRAMES {
+        harness.step();
+        let Some(timeline) = harness.state_mut().timeline.widget_mut() else {
+            continue;
+        };
+        if !(0..2).any(|_| timeline.settle(LAYOUT_WAIT)) {
+            continue;
+        }
+        let lanes: Vec<_> = ids
+            .iter()
+            .filter_map(|id| match timeline.body(*id) {
+                Some(Body::Icons(lane)) => Some(lane),
+                _ => None,
+            })
+            .collect();
+        if lanes.len() < ICON_LANES.len() {
+            continue;
+        }
+        for (lane, (label, name)) in lanes.into_iter().zip(ICON_LANES) {
+            let renderer = lane.renderer.as_ref().expect("a renderer");
+            assert_eq!(renderer.name(), name, "{label} by the app's renderer");
+            let values: Vec<_> = lane.icons.iter().filter_map(|i| lane.value(i)).collect();
+            assert!(!values.is_empty(), "{label} shows values");
+            for value in values {
+                let mut rec = IconRecorder::default();
+                let rect = IconRect::square([20.0, 20.0], 32.0);
+                renderer.paint(&lane.track, &value, (rect, &style), &mut rec);
+                let filled_dot = rec
+                    .shapes
+                    .iter()
+                    .any(|s| matches!(s, IconShape::Circle(_, _, Some(_), _)));
+                let named = rec.shapes.iter().any(|s| matches!(s, IconShape::Text(..)));
+                let needle = rec
+                    .shapes
+                    .iter()
+                    .any(|s| matches!(s, IconShape::Polygon(..)));
+                match name {
+                    "angle" => assert!(needle, "{label}: a needle"),
+                    // a filled dot: the robot inside the maze's outline, its heading read from its own track
+                    "pose" => {
+                        let inputs: Vec<_> =
+                            lane.track.inputs.iter().map(|t| t.label.as_str()).collect();
+                        assert_eq!(inputs, ["physics.heading"], "the pose's heading bound");
+                        assert!(
+                            value.inputs.get(0).is_some(),
+                            "the heading at the icon's tick"
+                        );
+                        assert!(filled_dot, "{label}: inside the maze {:?}", rec.shapes);
+                    }
+                    _ => assert!(named, "{label}: the mode's name {:?}", rec.shapes),
+                }
+            }
+        }
+        drawn += 1;
+        break;
+    }
+    assert!(drawn > 0, "the three lanes laid out as icons");
+}

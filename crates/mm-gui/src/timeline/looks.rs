@@ -5,8 +5,10 @@
 
 use eventfull_view::Texts;
 use eventfull_view::decode::{Decoder, Decoders, ItemType, Tooltip};
+use eventfull_view::icons::{AngleIcon, IconKey, PointIcon, StateIcon};
 use eventfull_view::series::{SeriesLook, Wrap};
 use mm_api::{Cell, Phase};
+use mm_core::maze::Maze;
 use mm_core::record::{DriveMode, RunEnd};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -18,10 +20,31 @@ const CONTRACT_CRATE: &str = "mm_api";
 const RECORDS_CRATE: &str = "mm-core";
 
 /// Series tracks whose values are angles that wrap at ±π.
-const HEADINGS: [&str; 1] = ["physics.heading"];
+const HEADINGS: [&str; 1] = [HEADING];
 
-/// The looks of the tape's series tracks and the decoders of its contract items.
-pub(crate) fn tape_decoders() -> Decoders {
+/// The track of the robot's position, drawn as icons of its pose on the maze's outline.
+const POSITION: &str = "physics.position";
+/// The track of the robot's heading, an angle in radians.
+const HEADING: &str = "physics.heading";
+/// The state track of the command's drive mode.
+const DRIVE_MODE: &str = "drive.mode";
+
+/// The outline of `maze` in metres, x from 0 to its width and y from 0 to its height as the maze view draws it: the
+/// box a pose icon spans.
+pub(crate) fn maze_bounds(maze: &Maze) -> [f64; 4] {
+    let cell = f64::from(maze.cell_size_m);
+    [
+        0.0,
+        f64::from(maze.width) * cell,
+        0.0,
+        f64::from(maze.height) * cell,
+    ]
+}
+
+/// The looks of the tape's series tracks, the decoders of its contract items and the icons of its lanes drawn as
+/// icons (eventfull's TL-162): the heading as a needle, the pose in a box of `bounds` ([maze_bounds]), the drive mode
+/// as its state.
+pub(crate) fn tape_decoders(bounds: [f64; 4]) -> Decoders {
     let looks: BTreeMap<String, Arc<SeriesLook>> = mm_tape::series_tracks()
         .into_iter()
         .map(|info| {
@@ -53,6 +76,11 @@ pub(crate) fn tape_decoders() -> Decoders {
             .add_bundle(bundle)
             .expect("mm-tape's build script encodes its bundles");
     }
+    let label = |l: &str| IconKey::Label(l.to_owned());
+    decoders.register_icons(label(HEADING), Arc::new(AngleIcon::default()));
+    let pose = PointIcon::pose_of(label(HEADING)).with_bounds(bounds);
+    decoders.register_icons(label(POSITION), Arc::new(pose));
+    decoders.register_icons(label(DRIVE_MODE), Arc::new(StateIcon));
     decoders
 }
 
@@ -181,9 +209,12 @@ mod tests {
     use super::*;
     use ww_api::prelude::SerializeShrinkWrapOwned;
 
+    /// A maze outline one metre square.
+    const SQUARE_M: [f64; 4] = [0.0, 1.0, 0.0, 1.0];
+
     #[test]
     fn the_heading_wraps_and_every_series_has_its_unit() {
-        let decoders = tape_decoders();
+        let decoders = tape_decoders(SQUARE_M);
         let heading = decoders.series_look("physics.heading").expect("a look");
         assert_eq!(
             (heading.unit.as_str(), heading.wrap),
@@ -207,7 +238,7 @@ mod tests {
 
     #[test]
     fn the_phase_and_cells_read_by_name() {
-        let decoders = tape_decoders();
+        let decoders = tape_decoders(SQUARE_M);
         let mut texts = Texts::default();
         let phase = Phase::SpeedRun.to_ww_bytes_owned().unwrap();
         let ty = ItemType::new(CONTRACT_CRATE, "Phase");
@@ -227,7 +258,7 @@ mod tests {
 
     #[test]
     fn the_drive_mode_reads_by_name() {
-        let decoders = tape_decoders();
+        let decoders = tape_decoders(SQUARE_M);
         let mut texts = Texts::default();
         let mode = DriveMode::Twist.to_ww_bytes_owned().unwrap();
         let ty = ItemType::new(RECORDS_CRATE, "record::DriveMode");

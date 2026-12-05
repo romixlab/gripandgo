@@ -8,6 +8,8 @@
 pub(crate) mod link;
 mod looks;
 
+pub(crate) use looks::maze_bounds;
+
 use crate::theme::THEME;
 use eframe::egui_wgpu::RenderState;
 use eventfull_gpu::{GpuLanes, NoWgpu};
@@ -56,6 +58,8 @@ pub(crate) struct TimelinePanel {
     shown: Option<Tick>,
     /// The run played live last frame.
     was_live: bool,
+    /// The maze outline the widget's decoders draw pose icons in; none before the widget is made.
+    bounds: Option<[f64; 4]>,
     error: Option<String>,
 }
 
@@ -79,6 +83,7 @@ impl TimelinePanel {
             theme: THEME,
             shown: None,
             was_live: false,
+            bounds: None,
             error: None,
         }
     }
@@ -94,6 +99,12 @@ impl TimelinePanel {
         &mut self.view
     }
 
+    /// The timeline's layout, for a test to draw a lane as a person would choose.
+    #[cfg(test)]
+    pub(crate) fn layout_mut(&mut self) -> &mut LayoutOwned {
+        &mut self.layout
+    }
+
     /// The timeline widget, once made, for a test to read its lanes.
     #[cfg(test)]
     pub(crate) fn widget_mut(&mut self) -> Option<&mut Timeline> {
@@ -105,19 +116,20 @@ impl TimelinePanel {
         self.view.selection().range()
     }
 
-    /// Shows the timeline of `store` in a resizable panel at the bottom, its cursor at `playhead`; the tick the person
-    /// put the cursor at, if they did.
+    /// Shows the timeline of `store` in a resizable panel at the bottom, its cursor at `playhead`, pose icons in the
+    /// maze outline `bounds` ([maze_bounds]); the tick the person put the cursor at, if they did.
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
         store: &Arc<Store>,
         playhead: Playhead,
+        bounds: [f64; 4],
     ) -> Option<Tick> {
         egui::Panel::bottom("timeline")
             .resizable(true)
             .default_size(PANEL_PT)
             .min_size(PANEL_MIN_PT)
-            .show(ui, |ui| self.contents(ui, store, playhead))
+            .show(ui, |ui| self.contents(ui, store, playhead, bounds))
             .inner
     }
 
@@ -126,6 +138,7 @@ impl TimelinePanel {
         ui: &mut egui::Ui,
         store: &Arc<Store>,
         playhead: Playhead,
+        bounds: [f64; 4],
     ) -> Option<Tick> {
         // the panel keeps the size its contents take, from the first frame on: the timeline takes all of it
         let rect = ui.available_rect_before_wrap();
@@ -138,7 +151,6 @@ impl TimelinePanel {
             Some(w) => w,
             None => match Timeline::new(Arc::clone(store), ui.ctx(), &self.view) {
                 Ok(mut w) => {
-                    w.set_decoders(Arc::new(looks::tape_decoders()));
                     // Space plays and pauses the app, not the timeline's own transport
                     w.set_transport_keys(false);
                     self.widget.insert(w)
@@ -149,6 +161,11 @@ impl TimelinePanel {
                 }
             },
         };
+        // a maze of another size draws its poses in its own outline
+        if self.bounds != Some(bounds) {
+            widget.set_decoders(Arc::new(looks::tape_decoders(bounds)));
+            self.bounds = Some(bounds);
+        }
         let lanes = self
             .lanes
             .get_or_insert_with(|| GpuLanes::new(ui.ctx(), self.render_state.as_ref()));

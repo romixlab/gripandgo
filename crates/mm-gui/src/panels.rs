@@ -583,7 +583,8 @@ impl MicromouseGuiApp {
         let Some(store) = self.recording.store() else {
             return;
         };
-        if let Some(t) = self.timeline.show(ui, store, playhead) {
+        let bounds = crate::timeline::maze_bounds(&self.maze);
+        if let Some(t) = self.timeline.show(ui, store, playhead, bounds) {
             self.cursor_put(t);
         }
     }
