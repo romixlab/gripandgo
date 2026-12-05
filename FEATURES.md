@@ -176,8 +176,12 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     unseen cells where that looks as short, then makes a fast run on the quickest known line: clothoid corners, a
     braking profile, up to 3 m/s on straights.
   - Corners and acceleration come from the robot the contract describes, with a margin. A corner uses 70 % of the
-    yaw acceleration the wheels give, `2 * accel / track`, and 60 % of the tyres' static grip sideways. The robot
-    speeds up and brakes with at most 80 % of that grip. The motors' own bound is not in the contract.
+    yaw acceleration the wheels give, and 60 % of the tyres' static grip sideways. The wheels give the lower of two
+    bounds: the command's, `2 * accel / track`, and the motors', a couple of `motor_force_max * track / 2` over the
+    yaw inertia (SIM-8); without the motors' numbers, from a host on contract w1.0, the command's alone. The robot
+    speeds up and brakes with at most 80 % of that grip.
+  - At the fast run's `accel` of 5 m/s² the command's bound is the lower for every bundled robot, so no run
+    changes: the classic mouse's motors give 610 rad/s², its command 157 rad/s².
   - With the classic mouse: APEC 10.11 s to the goal, a 6.45 s fast run, over at 38.6 s; seed 2026 17.89 s,
     9.96 s, 61.7 s. No wall hits, as before; the heavy prototype no longer slips or hits.
   - The fast run's line is planned whole on a half-cell lattice: diagonal straights through zig-zags, and turns
@@ -189,7 +193,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - A library and a program over it. `mmsim` and `mmsim-gui` link the library as a built-in solver (SDK-6). The
     program shows how a solver ships on its own: `mmsim run --algo examples/reference_rust` builds and starts it.
   - Where: `examples/reference_rust/`, the planner in `src/plan.rs`.
-  - Tested: `it_solves_the_apec_classic_maze`, `it_solves_a_random_maze` (search reaches the goal, the fast run
+  - Tested: `a_corner_plans_within_the_lower_of_the_command_and_the_motor_bound`,
+    `the_motors_yaw_bound_is_their_couple_over_the_yaw_inertia`,
+    `it_solves_the_apec_classic_maze`, `it_solves_a_random_maze` (search reaches the goal, the fast run
     is faster than the first arrival, no wall hits); `a_zig_zag_becomes_one_diagonal`,
     `an_l_becomes_a_two_cell_turn` (the planner on small mazes); all four bundled mazes with all three robots and 15 generated mazes by hand.
     `the_run_in_process_is_the_run_of_the_program`: a whole run served in process equals the run of the program.

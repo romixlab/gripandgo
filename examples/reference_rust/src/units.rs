@@ -9,7 +9,8 @@ use micromouse_sdk::mm_api::ww_si::{
     Fixed, FixedScale, QuantitySpec, Rounding, Storage, Unit, units,
 };
 use micromouse_sdk::mm_api::{
-    Acceleration, Angle, Friction, Length, Period, Position, SolverFault, Speed, YawRate,
+    Acceleration, Angle, Force, Friction, Length, MomentOfInertia, Period, Position, SolverFault,
+    Speed, YawRate,
 };
 
 /// How a float becomes a whole number of steps: to the nearest, a tie to the even step, as the simulator rounds.
@@ -19,7 +20,7 @@ const ROUNDING: Rounding = Rounding::NearestEven;
 ///
 /// # Panics
 ///
-/// Never: every contract quantity is an integer of at most 64 bits in steps of 1e-6 or more, within `f32`'s range.
+/// Never: every contract quantity is an integer of at most 64 bits in steps of 1e-9 or more, within `f32`'s range.
 fn real<U: Unit, P: FixedScale, T: Storage>(value: Fixed<U, P, T>) -> f32 {
     value
         .to_rounded::<One, f32>(ROUNDING)
@@ -45,6 +46,16 @@ pub(crate) fn radians(angle: Angle) -> f32 {
 /// A contract ratio, such as a friction coefficient, as a number.
 pub(crate) fn ratio(value: Friction) -> f32 {
     real(value)
+}
+
+/// A contract force in newtons.
+pub(crate) fn newtons(force: Force) -> f32 {
+    real(force)
+}
+
+/// A contract moment of inertia in kg·m².
+pub(crate) fn kg_m2(inertia: MomentOfInertia) -> f32 {
+    real(inertia)
 }
 
 /// A contract speed in m/s.

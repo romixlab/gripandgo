@@ -63,8 +63,9 @@ pub(crate) const FAST: Driving = Driving {
     accel: Acceleration::bounded(5_000),
 };
 
-/// A corner plans with this share of the yaw acceleration the wheels give, `2 * accel / track`: each wheel's rim
-/// accelerates at most `accel`. The rest steers the robot back onto its line.
+/// A corner plans with this share of the yaw acceleration the wheels give: the lower of the command's bound,
+/// `2 * accel / track` as each wheel's rim accelerates at most `accel`, and the motors'. The rest steers the robot
+/// back onto its line.
 const TURN_ACCEL_SHARE: f32 = 0.7;
 /// A corner plans with this share of the tyres' static grip sideways; the rest is a margin for corrections.
 const GRIP_SHARE: f32 = 0.6;
@@ -447,10 +448,14 @@ pub(crate) struct TurnLimits {
 }
 
 impl TurnLimits {
-    /// The limits of a robot of `geometry` whose wheels' rims accelerate at most `accel`.
+    /// The limits of a robot of `geometry` whose wheels' rims accelerate at most `accel`, within its motors.
     pub(crate) fn of(accel: Acceleration, geometry: &Geometry) -> Self {
+        let command = 2.0 * mps2(accel) / geometry.track_m;
+        let wheels = geometry
+            .motor_yaw_accel
+            .map_or(command, |motors| command.min(motors));
         Self {
-            yaw_accel: TURN_ACCEL_SHARE * 2.0 * mps2(accel) / geometry.track_m,
+            yaw_accel: TURN_ACCEL_SHARE * wheels,
             lateral_mps2: GRIP_SHARE * geometry.grip_mps2,
             yaw_rate: TURN_ACCEL_SHARE * YAW_RATE_MAX,
         }
@@ -558,4 +563,38 @@ fn twist(speed_mps: f32, rate: f32, driving: &Driving) -> Result<Command, Solver
         yaw_rate: yaw_rate(rate)?,
         accel: driving.accel,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_corner_plans_within_the_lower_of_the_command_and_the_motor_bound() {
+        let accel = Acceleration::bounded(5_000);
+        let classic = Geometry::CLASSIC;
+        let command = 2.0 * 5.0 / classic.track_m;
+        let strong = TurnLimits::of(accel, &classic).yaw_accel;
+        assert!(
+            (strong - TURN_ACCEL_SHARE * command).abs() < 1e-3,
+            "{strong} rad/s²: motors of 610 rad/s² leave the command's {command} rad/s²"
+        );
+        let weak = Geometry {
+            motor_yaw_accel: Some(100.0),
+            ..classic
+        };
+        let weak = TurnLimits::of(accel, &weak).yaw_accel;
+        assert!(
+            (weak - TURN_ACCEL_SHARE * 100.0).abs() < 1e-3,
+            "{weak} rad/s²: motors of 100 rad/s² bound the turn"
+        );
+        let unsaid = Geometry {
+            motor_yaw_accel: None,
+            ..classic
+        };
+        assert!(
+            (TurnLimits::of(accel, &unsaid).yaw_accel - strong).abs() < 1e-6,
+            "without the motors' bound, the command's holds"
+        );
+    }
 }
