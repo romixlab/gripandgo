@@ -23,10 +23,10 @@ use std::sync::{Arc, Mutex};
 const VOLUME_DEFAULT: f32 = 0.8;
 
 /// The live lag the app starts at, in ms.
-const LIVE_LAG_MS_DEFAULT: u32 = 100;
+const LIVE_LAG_MS_DEFAULT: u32 = 25;
 
 /// The lag past which live sound starts again that the app starts at, in ms.
-const LIVE_LAG_MS_MAX_DEFAULT: u32 = 400;
+const LIVE_LAG_MS_MAX_DEFAULT: u32 = 100;
 
 /// The longest lag either live lag setting takes, in ms.
 const LAG_SETTING_MS_MAX: u32 = 2_000;

@@ -16,6 +16,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- Live sound starts 25 ms behind the live edge, not 100 ms; it restarts past 100 ms, not 400 (GUI-14).
 - Runs of one tape lie one after another on its time axis; `mmsim sweep --run-gap-s` sets the gap (SIM-5).
 - mmsim-gui puts each restart after the run before, `--run-gap-s` apart; the maze view shows the run under the cursor (GUI-3).
 - Live sensor and command lanes end at their last sample; "ago" stops blinking (GUI-3).

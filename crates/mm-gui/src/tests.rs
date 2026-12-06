@@ -1611,7 +1611,7 @@ fn the_live_lag_settings_stay_within_2_s_and_the_restart_lag_at_or_above_the_lag
         let s = app.sound.settings();
         (s.live_lag_ms, s.live_lag_ms_max)
     };
-    assert_eq!(lags(&app), (100, 400), "the defaults");
+    assert_eq!(lags(&app), (25, 100), "the defaults");
     app.sound.set_live_lag(300, 500);
     assert_eq!(lags(&app), (300, 500));
     app.sound.set_live_lag(600, 100);

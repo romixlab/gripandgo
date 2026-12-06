@@ -445,7 +445,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Paused the sound is silent and stands at the cursor, so a scrub moves it and play goes on from there.
   - The playback bar's Sound toggle mutes it and its slider sets the volume. Without a device, below 1x or after a
     device fault both are off, and their hover says why. Muted or quiet, the run plays on without sound.
-  - Its Lag menu sets the live lag (100 ms at start) and the restart lag (400 ms at start), each at most 2 s; the
+  - Its Lag menu sets the live lag (25 ms at start) and the restart lag (100 ms at start), each at most 2 s; the
     restart lag is never below the live lag.
   - Open: a run's end beep live. Play stops as the run ends, before the sound reaches its end; the beep is heard in
     replay.
