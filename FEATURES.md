@@ -434,12 +434,20 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `crates/mm-gui/src/panels.rs` (`take_screenshot`).
   - Tested: `a_screenshot_due_after_the_run_ended_is_taken_at_its_end`.
 
-- 📋 **GUI-14 live-run-sound**
-  - `mmsim-gui` plays the robot's sound (SND-1) while a run records and while its timeline plays or scrubs, through
-    eventfull's sound output: a `SoundRead` over `RunSound`, played by `eventfull_player` on `CpalOut`.
-  - Open: everything. It waits on eventfull: `eventfull_player::Player` needs a `VideoRead` and takes its extent
-    from the video's frame index, so there is no player for sound alone, nor one whose extent grows with a run
-    still recording. `CpalOut` builds `alsa-sys` on Linux, which the `no-sys-crates` allow list does not name yet.
+- ✅ **GUI-14 live-run-sound**
+  - `mmsim-gui` plays the robot's sound (SND-1) on the default sound device while a run plays: the tape's sound
+    (SND-2), played by eventfull's sound-only player on `CpalOut`.
+  - Live, the sound starts 100 ms behind the tape's live edge and never passes it; more than 400 ms behind, it starts
+    100 ms behind again. In replay the device's clock moves the place shown, the cursor with it.
+  - Paused the sound is silent and stands at the cursor, so a scrub moves it and play goes on from there.
+  - The playback bar's Sound toggle mutes it and its slider sets the volume. Without a device, below 1x or after a
+    device fault both are off, and their hover says why. Muted or quiet, the run plays on without sound.
+  - A run's end beep is heard in replay, not live: play stops as the run ends, before the sound reaches its end.
+  - Where: `crates/mm-gui/src/sound.rs`.
+  - Tested: `live_sound_plays_the_run_and_never_ahead_of_its_live_edge`,
+    `a_replay_plays_the_tape_on_the_sound_clock_and_a_pause_is_silent`,
+    `a_scrub_moves_the_sound_to_the_cursor_without_a_sound`,
+    `muted_slower_than_1x_or_on_a_failed_device_the_sound_is_quiet_and_says_why`, on a fake device and clock.
 
 ## CLI (`CLI`)
 

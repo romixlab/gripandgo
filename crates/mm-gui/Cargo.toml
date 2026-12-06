@@ -33,6 +33,10 @@ eventfull_gpu.workspace = true
 eventfull_time.workspace = true
 # the tape's store the timeline reads
 eventfull_store.workspace = true
+# the robot's sound, read from the tape and played on the sound device while a run plays
+mm-sound.workspace = true
+eventfull_player.workspace = true
+eventfull_audio_out.workspace = true
 # the contract's phase and cell, decoded for the timeline's labels
 mm_api.workspace = true
 ww_api.workspace = true
@@ -41,6 +45,10 @@ ww_api.workspace = true
 # the app rendered headless, its timeline's lanes drawn through wgpu on a CPU rasteriser
 egui_kittest.workspace = true
 eventfull_headless.workspace = true
+# FakeAudioOut: the sound played on a manual clock, without a sound device
+eventfull_player = { workspace = true, features = ["fakes"] }
+# the fake device's shape
+eventfull_sound.workspace = true
 
 [lints]
 workspace = true

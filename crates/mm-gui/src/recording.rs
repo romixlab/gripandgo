@@ -125,6 +125,11 @@ impl Recording {
         self.runs.last().map(|r| r.id)
     }
 
+    /// Whether a run is being recorded now.
+    pub(crate) fn is_recording(&self) -> bool {
+        self.run.is_some()
+    }
+
     /// The runs begun, in the order they lie on the time axis.
     pub(crate) fn runs(&self) -> &[RunStart] {
         &self.runs

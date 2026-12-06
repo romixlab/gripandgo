@@ -8,6 +8,7 @@ use crate::presets::{
 use crate::recording::Recording;
 use crate::session::{Settled, Setup, Started, Starter, error_chain};
 use crate::shown::ShownRun;
+use crate::sound::Sound;
 use crate::timeline::TimelinePanel;
 use crate::timeline::link::Place;
 use crate::worker;
@@ -88,6 +89,8 @@ pub(crate) struct MicromouseGuiApp {
     pub(crate) shown: ShownRun,
     /// The tape every run is recorded to.
     pub(crate) recording: Recording,
+    /// The robot's sound, played from the tape while a run plays.
+    pub(crate) sound: Sound,
 }
 
 impl MicromouseGuiApp {
@@ -98,6 +101,7 @@ impl MicromouseGuiApp {
     ) -> Self {
         let mut app = Self::new_in(find_simulation_root(), args, recording);
         app.timeline = TimelinePanel::new(cc.wgpu_render_state.clone());
+        app.sound = Sound::on_default_device();
         app
     }
 
@@ -212,6 +216,7 @@ impl MicromouseGuiApp {
             timeline: TimelinePanel::new(None),
             shown: ShownRun::default(),
             recording,
+            sound: Sound::unopened(),
         };
         app.rebuild_simulation(playing);
         app
@@ -466,8 +471,9 @@ impl eframe::App for MicromouseGuiApp {
         reason = "the window is gone at exit, so stderr is the only place to report a tape that did not close"
     )]
     fn on_exit(&mut self) {
-        // the timeline's worker and the run shown hold the tape's store until they go
+        // the timeline's worker, the run shown and the sound's player hold the tape's store until they go
         self.timeline = TimelinePanel::new(None);
+        self.sound.close();
         self.shown = ShownRun::default();
         self.recording.finish(&self.session).ok();
         if let Err(e) = self.recording.close() {

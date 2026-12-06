@@ -62,6 +62,7 @@ impl MicromouseGuiApp {
         self.handle_shortcuts(ctx);
         self.advance_playback(ctx);
         self.sync_shown();
+        self.sync_sound();
 
         self.show_sidebar(ui);
         self.show_playback_bar(ui);
@@ -118,12 +119,13 @@ impl MicromouseGuiApp {
             return;
         }
         if self.place != Place::Live {
-            // replay the tape up to its newest step before the run goes on
+            // replay the tape up to its newest step before the run goes on, on the sound's clock while it plays
             let seconds = f64::from(raw_dt * self.playback_speed);
-            let place = self
-                .shown
-                .steps()
-                .map_or(Place::Live, |s| s.played(self.place, seconds));
+            let heard = self.sound.heard();
+            let place = self.shown.steps().map_or(Place::Live, |s| match heard {
+                Some(t) => s.played(Place::At(t), 0.0),
+                None => s.played(self.place, seconds),
+            });
             self.show_place(place);
         } else if !self.session.is_finished() {
             let sim_dt = (raw_dt * self.playback_speed).min(0.25);
@@ -573,6 +575,9 @@ impl MicromouseGuiApp {
                             self.playback_speed = spd;
                         }
                     }
+
+                    ui.add_space(10.0);
+                    self.sound_controls(ui);
 
                     ui.add_space(12.0);
                     self.scrubber(ui);

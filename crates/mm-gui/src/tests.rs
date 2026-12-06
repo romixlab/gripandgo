@@ -1,6 +1,7 @@
 use crate::app::MicromouseGuiApp;
 use crate::presets::select_solver;
 use crate::recording::{Recording, RunStart};
+use crate::sound::Sound;
 use crate::theme;
 use crate::timeline::link::Place;
 use eframe::egui::{self, Pos2, Rect, Vec2};
@@ -11,6 +12,7 @@ use mm_core::physics::RobotProfile;
 use mm_core::sim::SimulationSession;
 use mm_core::solver::SolverLink;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 const SCREEN_W: f32 = 1260.0;
 const SCREEN_H: f32 = 820.0;
@@ -1474,4 +1476,247 @@ fn assert_icons_drawn(lane: &eventfull_view::icons::IconLane, label: &str, name:
             );
         }
     }
+}
+
+/// The demo app, paused, its sound played on a fake device of 48 kHz stereo that takes samples only when told, on a
+/// manual wall clock; the device and the clock.
+fn sounding_app() -> (
+    MicromouseGuiApp,
+    Arc<eventfull_player::FakeAudioOut>,
+    eventfull_view::ManualPlayClock,
+) {
+    let mut app = demo_app();
+    let shape = eventfull_sound::SoundShape {
+        rate: std::num::NonZeroU32::new(SOUND_HZ).expect("above 0"),
+        channels: std::num::NonZeroU16::new(2).expect("above 0"),
+    };
+    let fake = Arc::new(eventfull_player::FakeAudioOut::new(
+        shape,
+        0,
+        std::time::Duration::from_secs(10),
+    ));
+    let clock = eventfull_view::ManualPlayClock::new();
+    let device: Arc<dyn eventfull_player::AudioOut> = fake.clone();
+    app.sound = Sound::new(Ok(device), Arc::new(clock.clone()));
+    (app, fake, clock)
+}
+
+/// The fake device's rate.
+const SOUND_HZ: u32 = 48_000;
+/// The samples of a frame at 60 frames a second, the frame time of a headless frame.
+const FRAME_SAMPLES: usize = 800;
+
+/// One frame of the app, then the fake device plays the frame's sound and the wall clock moves a frame on: the
+/// samples of sound it took.
+fn sound_frame(
+    ctx: &egui::Context,
+    app: &mut MicromouseGuiApp,
+    fake: &eventfull_player::FakeAudioOut,
+    clock: &eventfull_view::ManualPlayClock,
+) -> usize {
+    render_primitives(ctx, app);
+    let taken = fake.play(FRAME_SAMPLES);
+    clock.step(1.0 / 60.0);
+    taken
+}
+
+/// The left channel of stereo values.
+fn left(stereo: &[f32]) -> Vec<f32> {
+    stereo.iter().step_by(2).copied().collect()
+}
+
+#[test]
+fn live_sound_plays_the_run_and_never_ahead_of_its_live_edge() {
+    let (mut app, fake, clock) = sounding_app();
+    let ctx = egui::Context::default();
+    render_primitives(&ctx, &mut app);
+    app.playing = true;
+    let mut taken = 0;
+    for _ in 0..90 {
+        taken += sound_frame(&ctx, &mut app, &fake, &clock);
+        let edge = covered(&app).expect("the run is written up to an edge");
+        let at = app.sound.position().expect("a player");
+        assert!(
+            at <= edge,
+            "the sound at {at:?} is past the live edge {edge:?}"
+        );
+        assert!(
+            app.sound.is_playing(),
+            "the sound plays while the run plays"
+        );
+    }
+    assert!(app.playhead().live, "the run played live");
+    assert!(
+        taken > 60 * FRAME_SAMPLES,
+        "the run's sound came out: {taken}"
+    );
+    assert!(
+        fake.played().iter().any(|&x| x != 0.0),
+        "the robot is heard"
+    );
+}
+
+#[test]
+fn a_replay_plays_the_tape_on_the_sound_clock_and_a_pause_is_silent() {
+    let (mut app, fake, clock) = sounding_app();
+    let ctx = egui::Context::default();
+    app.advance(2.0);
+    render_primitives(&ctx, &mut app);
+    app.cursor_put(ms(500));
+    app.playing = true;
+    render_primitives(&ctx, &mut app);
+    let from = app.sound.position().expect("a player");
+    assert_eq!(
+        from,
+        app.playhead().at,
+        "the sound starts at the place shown"
+    );
+    for _ in 0..30 {
+        fake.play(FRAME_SAMPLES);
+        clock.step(1.0 / 60.0);
+        render_primitives(&ctx, &mut app);
+        assert_eq!(
+            Some(app.playhead().at),
+            app.sound.position(),
+            "the place shown follows the sound"
+        );
+    }
+    let heard = 30 * FRAME_SAMPLES;
+    assert_eq!(
+        app.playhead().at,
+        Tick(from.0 + i64::try_from(heard).expect("short") * 1_000_000_000 / 48_000),
+        "the place moved by the sound heard"
+    );
+
+    // the tape's own sound from where the replay began, at the app's volume
+    let store = app.recording.store().expect("a tape").clone();
+    let runs = app
+        .recording
+        .runs()
+        .iter()
+        .map(|r| mm_sound::RunOnTape {
+            id: r.id,
+            start: r.start,
+        })
+        .collect::<Vec<_>>();
+    let mut tape = mm_sound::TapeSound::new(
+        store,
+        Arc::new(move || runs.clone()),
+        mm_sound::Loudness::new(app.sound.volume()),
+    );
+    let span = eventfull_time::TickSpan::new(from, ms(2_000)).expect("forward");
+    let mono = eventfull_sound::SoundShape {
+        rate: std::num::NonZeroU32::new(SOUND_HZ).expect("above 0"),
+        channels: std::num::NonZeroU16::MIN,
+    };
+    let mut want = vec![0.0; heard];
+    let n = eventfull_sound::SoundStream::read(
+        &mut eventfull_sound::SoundRead::sound(&mut tape, span, mono).expect("the tape's sound"),
+        &mut want,
+    )
+    .expect("reads");
+    assert_eq!(n, heard);
+    assert_eq!(
+        left(&fake.played()),
+        want,
+        "the tape's sound, sample for sample"
+    );
+
+    app.playing = false;
+    render_primitives(&ctx, &mut app);
+    let paused = app.sound.position();
+    fake.clear_played();
+    for _ in 0..5 {
+        assert_eq!(
+            sound_frame(&ctx, &mut app, &fake, &clock),
+            0,
+            "paused: no sound"
+        );
+    }
+    assert!(fake.played().iter().all(|&x| x == 0.0), "silence");
+    assert_eq!(
+        app.sound.position(),
+        paused,
+        "the sound stands where it paused"
+    );
+}
+
+#[test]
+fn a_scrub_moves_the_sound_to_the_cursor_without_a_sound() {
+    let (mut app, fake, clock) = sounding_app();
+    let ctx = egui::Context::default();
+    app.advance(2.0);
+    render_primitives(&ctx, &mut app);
+    for put in [ms(1_234), ms(300), ms(1_900)] {
+        app.cursor_put(put);
+        assert_eq!(
+            sound_frame(&ctx, &mut app, &fake, &clock),
+            0,
+            "a scrub is silent"
+        );
+        assert_eq!(app.sound.position(), Some(put), "the sound at the cursor");
+    }
+    app.playing = true;
+    sound_frame(&ctx, &mut app, &fake, &clock);
+    assert!(
+        fake.played().iter().any(|&x| x != 0.0),
+        "play goes on from the cursor, heard"
+    );
+}
+
+#[test]
+fn muted_slower_than_1x_or_on_a_failed_device_the_sound_is_quiet_and_says_why() {
+    let (mut app, fake, clock) = sounding_app();
+    let ctx = egui::Context::default();
+    app.advance(2.0);
+    render_primitives(&ctx, &mut app);
+    app.cursor_put(ms(200));
+    app.playing = true;
+
+    app.sound.set_muted(true);
+    let at = app.playhead().at;
+    for _ in 0..5 {
+        assert_eq!(
+            sound_frame(&ctx, &mut app, &fake, &clock),
+            0,
+            "muted: no sound"
+        );
+    }
+    assert!(!app.sound.is_playing(), "the player rests while muted");
+    assert!(
+        app.playhead().at > at,
+        "the replay goes on without its sound"
+    );
+    assert_eq!(
+        app.sound.why_quiet(app.playback_speed),
+        None,
+        "a mute is the person's own"
+    );
+
+    app.sound.set_muted(false);
+    assert!(
+        sound_frame(&ctx, &mut app, &fake, &clock) > 0,
+        "unmuted: heard again"
+    );
+
+    app.playback_speed = 0.5;
+    assert_eq!(
+        sound_frame(&ctx, &mut app, &fake, &clock),
+        0,
+        "at 0.5x: no sound"
+    );
+    assert_eq!(
+        app.sound.why_quiet(0.5).as_deref(),
+        Some("Sound plays at 1x and faster")
+    );
+
+    app.playback_speed = 1.0;
+    sound_frame(&ctx, &mut app, &fake, &clock);
+    fake.fail("the device went away");
+    sound_frame(&ctx, &mut app, &fake, &clock);
+    assert_eq!(
+        app.sound.why_quiet(1.0).as_deref(),
+        Some("The sound device failed: the device went away")
+    );
+    assert!(app.playing, "the replay goes on without its sound");
 }

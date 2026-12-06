@@ -24,10 +24,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # eframe's Linux windowing (winit with x11 and wayland), the C compiler the plugin tests build solvers with, and
-      # mesa's lavapipe: the software Vulkan renderer the headless wgpu render test draws with (runners have no GPU)
+      # eframe's Linux windowing (winit with x11 and wayland), ALSA for the GUI's sound (cpal), the C compiler the plugin
+      # tests build solvers with, and mesa's lavapipe: the software Vulkan renderer the headless wgpu render test draws
+      # with (runners have no GPU)
       - name: Install system libraries
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev pkg-config build-essential mesa-vulkan-drivers
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libasound2-dev pkg-config build-essential mesa-vulkan-drivers
       # the toolchain and components come from rust-toolchain.toml; its cache keeps target/ and ~/.cargo/bin
       - uses: actions-rust-lang/setup-rust-toolchain@v2
       # the tool versions `spl tools needed` tests

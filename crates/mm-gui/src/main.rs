@@ -9,6 +9,7 @@ mod presets;
 mod recording;
 mod session;
 mod shown;
+mod sound;
 #[cfg(test)]
 mod tests;
 mod theme;
