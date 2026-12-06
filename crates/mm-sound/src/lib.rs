@@ -18,6 +18,7 @@
 //! start, so a run laid after others sounds the same.
 
 mod controls;
+mod keep;
 mod run;
 mod synth;
 mod tape;
@@ -26,12 +27,14 @@ mod wav;
 #[cfg(test)]
 mod tests;
 
+pub use keep::{KEPT_MIX, KEPT_PARTS, KeptTail, SoundKeeper};
 pub use run::{RunSound, RunStream};
-pub use synth::SAMPLE_RATE_HZ;
+pub use synth::{Parts, SAMPLE_RATE_HZ};
 pub use tape::{Loudness, RunOnTape, TapeRuns, TapeSound, TapeStream};
 pub use wav::{WavWritten, write_wav};
 
-use mm_tape::ReadError;
+use eventfull_store::StoreError;
+use mm_tape::{ReadError, TapeError};
 
 /// Why a run's sound could not be made or written.
 #[derive(Debug)]
@@ -40,6 +43,10 @@ pub enum SoundError {
     Read(ReadError),
     /// The WAV file could not be written.
     Wav(hound::Error),
+    /// The run refused a track of its kept sound.
+    Tape(TapeError),
+    /// The store refused the kept sound's samples.
+    Store(StoreError),
 }
 
 impl std::fmt::Display for SoundError {
@@ -47,6 +54,8 @@ impl std::fmt::Display for SoundError {
         match self {
             Self::Read(_) => f.write_str("the run could not be read"),
             Self::Wav(_) => f.write_str("the WAV file could not be written"),
+            Self::Tape(_) => f.write_str("the run refused a track of its kept sound"),
+            Self::Store(_) => f.write_str("the store refused the kept sound"),
         }
     }
 }
@@ -56,6 +65,8 @@ impl std::error::Error for SoundError {
         match self {
             Self::Read(e) => Some(e),
             Self::Wav(e) => Some(e),
+            Self::Tape(e) => Some(e),
+            Self::Store(e) => Some(e),
         }
     }
 }
@@ -69,5 +80,17 @@ impl From<ReadError> for SoundError {
 impl From<hound::Error> for SoundError {
     fn from(e: hound::Error) -> Self {
         Self::Wav(e)
+    }
+}
+
+impl From<TapeError> for SoundError {
+    fn from(e: TapeError) -> Self {
+        Self::Tape(e)
+    }
+}
+
+impl From<StoreError> for SoundError {
+    fn from(e: StoreError) -> Self {
+        Self::Store(e)
     }
 }

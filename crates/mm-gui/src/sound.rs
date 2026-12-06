@@ -7,16 +7,17 @@
 //! stands at the place shown, and the place moves by the frame's time.
 
 use crate::app::MicromouseGuiApp;
-use crate::recording::Recording;
+use crate::recording::{KeepSound, Recording};
 use crate::theme::C;
 use crate::timeline::link::Place;
 use eframe::egui::{self, RichText};
 use eventfull_audio_out::CpalOut;
 use eventfull_player::{AudioOut, Extent, NoVideo, Player, PlayerInput, PlayerSettings};
-use eventfull_store::Store;
+use eventfull_store::{MemoryHeld, Store, StoreError};
 use eventfull_time::{ClockKey, Tick, TickSpan};
 use eventfull_view::{PlayClock, Speed, SystemPlayClock};
-use mm_sound::{Loudness, RunOnTape, TapeRuns, TapeSound};
+use mm_sound::{KeptTail, Loudness, RunOnTape, SAMPLE_RATE_HZ, TapeRuns, TapeSound};
+use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 
 /// The volume the app starts at, a share of the sound as made.
@@ -31,11 +32,38 @@ const LIVE_LAG_MS_MAX_DEFAULT: u32 = 100;
 /// The longest lag either live lag setting takes, in ms.
 const LAG_SETTING_MS_MAX: u32 = 2_000;
 
+/// The MiB all runs' kept sound may hold that the app starts at: about 7 minutes of the mix and its five parts at
+/// 48 kHz, 44 of the mix alone.
+const KEPT_MIB_DEFAULT: u32 = 512;
+
+/// The most MiB the kept sound's bound takes.
+const KEPT_MIB_MAX: u32 = 16_384;
+
+/// The least MiB the kept sound's bound takes: the store's least.
+const KEPT_MIB_MIN: u32 = (eventfull_store::MEMORY_BYTES_MIN >> 20) as u32;
+
+/// What the kept sound's bound does, shown beside it.
+const KEPT_BOUND_HELP: &str = "Past this the oldest kept sound is let go: its lanes start later, and its replay is made again from the tape.";
+
+/// Why the parts' toggle is off while no sound is kept.
+const PARTS_NEED_KEEP: &str = "Only kept sound has parts: turn on Keep the sound";
+
 /// Why the sound is quiet before a device is opened: the app made without a window, as tests make it.
 const NO_DEVICE_OPENED: &str = "No sound device is open";
 
 /// Why the sound is quiet at a speed below 1x.
 const SLOWER_THAN_1X: &str = "Sound plays at 1x and faster";
+
+/// How each run's sound is kept, the person's to set in the Kept menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Keeping {
+    /// Whether it is kept.
+    pub(crate) keep: bool,
+    /// Whether each part of the robot is kept beside the mix.
+    pub(crate) parts: bool,
+    /// The MiB the kept sound of all runs may hold.
+    pub(crate) mib_max: u32,
+}
 
 /// What the app shows now, for the sound to follow.
 #[derive(Debug, Clone, Copy)]
@@ -63,6 +91,12 @@ pub(crate) struct SoundSettings {
     /// How far live sound may fall behind the live edge before it starts again `live_lag_ms` behind, in ms: the run
     /// went on faster than its sound.
     pub(crate) live_lag_ms_max: u32,
+    /// Whether each run's sound is kept as tracks of the run, in memory only, from the next run on.
+    pub(crate) keep: bool,
+    /// Whether each part of the robot is kept too, a track each, beside the mix.
+    pub(crate) keep_parts: bool,
+    /// The MiB all runs' kept sound may hold: past them the oldest is let go.
+    pub(crate) kept_mib_max: u32,
 }
 
 impl Default for SoundSettings {
@@ -72,6 +106,9 @@ impl Default for SoundSettings {
             volume: VOLUME_DEFAULT,
             live_lag_ms: LIVE_LAG_MS_DEFAULT,
             live_lag_ms_max: LIVE_LAG_MS_MAX_DEFAULT,
+            keep: true,
+            keep_parts: true,
+            kept_mib_max: KEPT_MIB_DEFAULT,
         }
     }
 }
@@ -91,6 +128,8 @@ pub(crate) struct Sound {
     settings: SoundSettings,
     /// The tick the place shown was at when the sound last moved it or was put there in replay; none live.
     followed: Option<Tick>,
+    /// The samples of the run recorded now made but not kept yet, which the player plays.
+    tail: KeptTail,
 }
 
 impl Sound {
@@ -108,6 +147,7 @@ impl Sound {
             loudness: Loudness::new(VOLUME_DEFAULT),
             settings: SoundSettings::default(),
             followed: None,
+            tail: KeptTail::new(),
         }
     }
 
@@ -120,6 +160,7 @@ impl Sound {
     }
 
     /// The sound without a device, quiet until one is given.
+    #[cfg(test)]
     pub(crate) fn unopened() -> Self {
         Self::new(
             Err(NO_DEVICE_OPENED.to_owned()),
@@ -171,6 +212,33 @@ impl Sound {
         self.settings.live_lag_ms = lag_ms.min(LAG_SETTING_MS_MAX);
         self.settings.live_lag_ms_max =
             lag_ms_max.clamp(self.settings.live_lag_ms, LAG_SETTING_MS_MAX);
+    }
+
+    /// Sets how each run's sound is kept from the next run on, the bound from 1 MiB to 16 GiB.
+    pub(crate) fn set_keeping(&mut self, keeping: Keeping) {
+        self.settings.keep = keeping.keep;
+        self.settings.keep_parts = keeping.parts;
+        self.settings.kept_mib_max = keeping.mib_max.clamp(KEPT_MIB_MIN, KEPT_MIB_MAX);
+    }
+
+    /// How a run's sound is kept as its settings say: at the device's rate, so the player plays what is kept; at
+    /// [`SAMPLE_RATE_HZ`] without a device. None while not kept.
+    fn keep_sound(&self) -> Option<KeepSound> {
+        let rate_hz = match &self.device {
+            Ok(device) => device.shape().rate,
+            Err(_) => NonZeroU32::new(SAMPLE_RATE_HZ).expect("the sound's rate is above 0"),
+        };
+        self.settings.keep.then(|| KeepSound {
+            rate_hz,
+            parts: self.settings.keep_parts,
+            tail: self.tail.clone(),
+        })
+    }
+
+    /// Tells `recording` how to keep the sound of the runs it begins from now on, and the bound of all kept sound.
+    pub(crate) fn apply_keeping(&self, recording: &mut Recording) {
+        recording.keep_sound(self.keep_sound());
+        recording.set_kept_bound(u64::from(self.settings.kept_mib_max) << 20);
     }
 
     /// The tick the sound plays at while it moves the place shown: in replay, playing. None otherwise.
@@ -259,11 +327,10 @@ impl Sound {
         let extent = Arc::clone(&self.extent);
         let input = PlayerInput::<NoVideo, TapeSound> {
             video: None,
-            sound: Some(TapeSound::new(
-                Arc::clone(store),
-                listed,
-                self.loudness.clone(),
-            )),
+            sound: Some(
+                TapeSound::new(Arc::clone(store), listed, self.loudness.clone())
+                    .with_tail(self.tail.clone()),
+            ),
             out: Some(Arc::clone(device)),
             wall: Arc::clone(&self.wall),
             clock,
@@ -384,6 +451,7 @@ impl MicromouseGuiApp {
                 .set_volume(volume, !slider.dragged() || slider.drag_stopped());
         }
         self.live_lag_menu(ui, settings);
+        self.kept_menu(ui, settings);
     }
 
     /// The menu of the live lag settings, `settings` the sound's now.
@@ -416,5 +484,70 @@ impl MicromouseGuiApp {
         if menu.inner == Some(true) {
             self.sound.set_live_lag(lag_ms, lag_ms_max);
         }
+    }
+}
+
+impl MicromouseGuiApp {
+    /// The menu of how each run's sound is kept as its lanes, `settings` the sound's now: whether it is kept, with its
+    /// parts, the bound of all kept sound and what it holds.
+    fn kept_menu(&mut self, ui: &mut egui::Ui, settings: SoundSettings) {
+        let (mut keep, mut parts, mut mib) =
+            (settings.keep, settings.keep_parts, settings.kept_mib_max);
+        let held = self.recording.kept_held();
+        let fault = self.recording.kept_fault().map(str::to_owned);
+        let menu = ui.menu_button(RichText::new("Kept").size(12.0).color(C.ink3), |ui| {
+            let mut changed = ui
+                .checkbox(&mut keep, "Keep the sound")
+                .on_hover_text(
+                    "Each run's sound as lanes of the run, in memory only, from the next run on",
+                )
+                .changed();
+            changed |= ui
+                .add_enabled(keep, egui::Checkbox::new(&mut parts, "With its parts"))
+                .on_hover_text("Motors, tyres, fan, walls and buzzer, a lane each, beside the mix")
+                .on_disabled_hover_text(PARTS_NEED_KEEP)
+                .changed();
+            ui.horizontal(|ui| {
+                ui.label("At most").on_hover_text(KEPT_BOUND_HELP);
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut mib)
+                            .range(KEPT_MIB_MIN..=KEPT_MIB_MAX)
+                            .suffix(" MiB"),
+                    )
+                    .on_hover_text(KEPT_BOUND_HELP)
+                    .changed();
+            });
+            ui.label(RichText::new(held_text(held)).color(C.ink2));
+            if let Some(why) = &fault {
+                ui.label(RichText::new(why).color(C.error));
+            }
+            changed
+        });
+        menu.response
+            .on_hover_text("The robot's sound kept as lanes of each run");
+        if menu.inner == Some(true) {
+            self.sound.set_keeping(Keeping {
+                keep,
+                parts,
+                mib_max: mib,
+            });
+            self.sound.apply_keeping(&mut self.recording);
+        }
+    }
+}
+
+/// What the kept sound holds, and what its bound let go of.
+pub(crate) fn held_text(held: Option<Result<MemoryHeld, StoreError>>) -> String {
+    let mib = |bytes: u64| bytes as f64 / f64::from(1_u32 << 20);
+    match held {
+        None => "No tape".to_owned(),
+        Some(Err(e)) => format!("Not known: {e}"),
+        Some(Ok(h)) if h.dropped_bytes == 0 => format!("Holds {:.1} MiB", mib(h.bytes)),
+        Some(Ok(h)) => format!(
+            "Holds {:.1} MiB; {:.1} MiB of the oldest let go",
+            mib(h.bytes),
+            mib(h.dropped_bytes)
+        ),
     }
 }

@@ -110,6 +110,24 @@ pub(crate) struct Moment {
     pub beep: f32,
 }
 
+/// One sample of the sound, and each part's share of it before the room and the limiter: the part as it goes into
+/// the mix.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Parts {
+    /// The sample as heard.
+    pub mix: f32,
+    /// Both motors: the gear whine and the PWM tone.
+    pub motors: f32,
+    /// The tyres' scrub.
+    pub tyres: f32,
+    /// The suction fan.
+    pub fan: f32,
+    /// The knocks of the chassis on the walls.
+    pub walls: f32,
+    /// The buzzer's beeps.
+    pub buzzer: f32,
+}
+
 /// The sound's state from one sample to the next.
 #[derive(Debug, Clone)]
 pub(crate) struct Synth {
@@ -156,15 +174,29 @@ impl Synth {
 
     /// The next sample.
     pub(crate) fn sample(&mut self, m: &Moment) -> f32 {
+        self.sample_parts(m).mix
+    }
+
+    /// The next sample and what each part of the robot gives it.
+    pub(crate) fn sample_parts(&mut self, m: &Moment) -> Parts {
         let t = m.index as f64 / self.fs;
-        let dry = self.motors(m, t)
-            + self.pwm(m)
-            + self.fan(m, t)
-            + self.scrub(m)
-            + self.knock(m)
-            + self.buzzer(m, t);
+        let (whine, pwm) = (self.motors(m, t), self.pwm(m));
+        let (fan, scrub, knock, buzzer) = (
+            self.fan(m, t),
+            self.scrub(m),
+            self.knock(m),
+            self.buzzer(m, t),
+        );
+        let dry = whine + pwm + fan + scrub + knock + buzzer;
         let wet = self.reverb.process(dry);
-        soft_limit(MASTER_GAIN * (dry + REVERB_WET * wet))
+        Parts {
+            mix: soft_limit(MASTER_GAIN * (dry + REVERB_WET * wet)),
+            motors: MASTER_GAIN * (whine + pwm),
+            tyres: MASTER_GAIN * scrub,
+            fan: MASTER_GAIN * fan,
+            walls: MASTER_GAIN * knock,
+            buzzer: MASTER_GAIN * buzzer,
+        }
     }
 
     /// `level` moved toward `target` by one sample's smoothing.

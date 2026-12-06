@@ -9,9 +9,9 @@ use mm_tape::{RecordedRun, TapeProject, Tick, TickSpan};
 
 use crate::{demo_session, recorded_in};
 
-const RATE_HZ: u32 = 48_000;
+pub(crate) const RATE_HZ: u32 = 48_000;
 
-fn shape(channels: u16) -> SoundShape {
+pub(crate) fn shape(channels: u16) -> SoundShape {
     SoundShape {
         rate: NonZeroU32::new(RATE_HZ).expect("above 0"),
         channels: NonZeroU16::new(channels).expect("at least one channel"),
@@ -19,7 +19,7 @@ fn shape(channels: u16) -> SoundShape {
 }
 
 /// A span from tick 0 that ends far past any run.
-fn from_start() -> TickSpan {
+pub(crate) fn from_start() -> TickSpan {
     TickSpan::new(Tick(0), Tick(i64::MAX / 2)).expect("a span forward")
 }
 
@@ -31,7 +31,7 @@ fn on_tape(run: &RecordedRun) -> RunOnTape {
 }
 
 /// Every sample of `run`'s sound at the test's rate, one channel.
-fn sound_of(run: &RecordedRun) -> Vec<f32> {
+pub(crate) fn sound_of(run: &RecordedRun) -> Vec<f32> {
     let sound = RunSound::open(run)
         .expect("the run's sound")
         .at_rate(NonZeroU32::new(RATE_HZ).expect("above 0"));
@@ -45,7 +45,7 @@ fn sound_of(run: &RecordedRun) -> Vec<f32> {
 }
 
 /// Reads `stream` to its end, at most `max` values.
-fn read_all(stream: &mut impl SoundStream, max: usize) -> Vec<f32> {
+pub(crate) fn read_all(stream: &mut impl SoundStream, max: usize) -> Vec<f32> {
     let mut out = vec![0.0; max];
     let mut at = 0;
     while at < max {
@@ -62,7 +62,7 @@ fn read_all(stream: &mut impl SoundStream, max: usize) -> Vec<f32> {
 
 /// A new live project in a folder `name` of its own: each run an id of its own, where a project in memory names a run
 /// by its setup.
-fn live_project(name: &str) -> TapeProject {
+pub(crate) fn live_project(name: &str) -> TapeProject {
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     if dir.exists() {
         std::fs::remove_dir_all(&dir).expect("an old folder goes");

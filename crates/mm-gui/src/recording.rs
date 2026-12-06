@@ -4,10 +4,13 @@
 //! `--record` names, kept. Each run the app starts or restarts is a new run in it, after the runs before it on the
 //! project's time axis, the project's run gap between them.
 
-use eventfull_store::Store;
+use crate::session::error_chain;
+use eventfull_store::{MemoryBound, MemoryHeld, Store, StoreError};
 use eventfull_time::Tick;
 use mm_core::sim::SimulationSession;
-use mm_tape::{RunId, RunRecorder, TapeError, TapeProject};
+use mm_sound::{KeptTail, SoundKeeper};
+use mm_tape::{RunId, RunRecorder, StoppedRun, TapeError, TapeProject};
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -58,6 +61,17 @@ pub(crate) struct RunStart {
     pub(crate) start: Tick,
 }
 
+/// How each run's sound is kept as tracks of the run, in memory only, for the timeline to draw and the player to play.
+#[derive(Debug, Clone)]
+pub(crate) struct KeepSound {
+    /// Samples a second: the sound device's rate, so what is kept is what is heard.
+    pub(crate) rate_hz: NonZeroU32,
+    /// Whether each part of the robot is kept too, a track each, beside the mix.
+    pub(crate) parts: bool,
+    /// Where the samples made but not kept yet wait for the player.
+    pub(crate) tail: KeptTail,
+}
+
 /// The project the app records into and the run being recorded.
 pub(crate) struct Recording {
     /// None once closed.
@@ -69,6 +83,12 @@ pub(crate) struct Recording {
     ended: Option<Tick>,
     /// The temporary folder holding the project, removed at the end; None for a project at a path given.
     temp_dir: Option<PathBuf>,
+    /// How the next run's sound is kept; none: not kept.
+    keep: Option<KeepSound>,
+    /// Keeps the sound of the run being recorded.
+    keeper: Option<SoundKeeper>,
+    /// Why the sound of the newest run is not kept, or not all of it.
+    kept_fault: Option<String>,
 }
 
 impl Recording {
@@ -100,6 +120,9 @@ impl Recording {
             runs: Vec::new(),
             ended: None,
             temp_dir,
+            keep: None,
+            keeper: None,
+            kept_fault: None,
         }
     }
 
@@ -110,7 +133,14 @@ impl Recording {
         let Some(project) = &self.project else {
             return Ok(());
         };
-        let run = project.begin(session)?;
+        let mut run = project.begin(session)?;
+        self.kept_fault = None;
+        if let Some(keep) = &self.keep {
+            let begun = SoundKeeper::begin(&mut run, keep.rate_hz, keep.parts, keep.tail.clone());
+            self.keeper = begun
+                .map_err(|e| self.kept_fault = Some(error_chain(&e)))
+                .ok();
+        }
         self.runs.push(RunStart {
             id: run.id(),
             start: run.steps().start(),
@@ -172,32 +202,72 @@ impl Recording {
             return Ok(());
         };
         run.flush();
-        if run.failure().is_none() {
-            return Ok(());
+        if run.failure().is_some() {
+            return self.finish(session);
         }
-        self.finish(session)
+        if let Some(keeper) = &mut self.keeper
+            && let Err(e) = keeper.advance()
+        {
+            // the run goes on without its sound kept
+            self.kept_fault = Some(error_chain(&e));
+            self.keeper = None;
+        }
+        Ok(())
     }
 
     /// End the run of `session`: closed, or aborted when a write failed.
     pub(crate) fn finish(&mut self, session: &SimulationSession) -> Result<(), TapeError> {
-        self.end_run(|run| run.finish(session))
+        self.end_run(|run| run.stop(session))
     }
 
     /// End the run of a session the solver ended, for `why`: aborted, with what it holds.
     pub(crate) fn abort(&mut self, why: &str) -> Result<(), TapeError> {
-        self.end_run(|run| run.abort(why))
+        self.end_run(|run| run.stop_aborted(why))
     }
 
-    /// End the run being recorded, if any, through `end`, keeping where it ended on the time axis.
-    fn end_run(
-        &mut self,
-        end: impl FnOnce(RunRecorder) -> Result<RunId, TapeError>,
-    ) -> Result<(), TapeError> {
+    /// End the run being recorded, if any, through `stop`, keeping where it ended on the time axis: its sound kept to
+    /// the end before the run closes.
+    fn end_run(&mut self, stop: impl FnOnce(RunRecorder) -> StoppedRun) -> Result<(), TapeError> {
         let Some(run) = self.run.take() else {
             return Ok(());
         };
         self.ended = Some(run.newest_tick());
-        end(run).map(drop)
+        let stopped = stop(run);
+        if let Some(keeper) = self.keeper.take()
+            && let Err(e) = keeper.finish()
+        {
+            self.kept_fault = Some(error_chain(&e));
+        }
+        stopped.close().map(drop)
+    }
+
+    /// Keeps the sound of each run from the next on as `keep` says; none: not kept.
+    pub(crate) fn keep_sound(&mut self, keep: Option<KeepSound>) {
+        self.keep = keep;
+    }
+
+    /// Sets the bytes all kept sound may hold: past them the oldest pieces are let go. A bound refused is the newest
+    /// run's [`kept_fault`](Self::kept_fault).
+    pub(crate) fn set_kept_bound(&mut self, bytes_max: u64) {
+        let Some(store) = self.store() else {
+            return;
+        };
+        if let Err(e) = store
+            .project()
+            .set_memory_tracks_bound(MemoryBound { bytes_max })
+        {
+            self.kept_fault = Some(error_chain(&e));
+        }
+    }
+
+    /// What the kept sound of all runs holds now and what the bound let go of; none once closed.
+    pub(crate) fn kept_held(&self) -> Option<Result<MemoryHeld, StoreError>> {
+        self.store().map(|s| s.project().memory_tracks_held())
+    }
+
+    /// Why the sound of the newest run is not kept, or not all of it.
+    pub(crate) fn kept_fault(&self) -> Option<&str> {
+        self.kept_fault.as_deref()
     }
 
     /// Close the project, a run still recorded aborted, and remove its temporary folder; a second close does nothing.

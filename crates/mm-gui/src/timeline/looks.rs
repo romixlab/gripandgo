@@ -59,6 +59,7 @@ pub(crate) fn tape_decoders(bounds: [f64; 4]) -> Decoders {
             };
             (info.label, Arc::new(look))
         })
+        .chain(sound_looks())
         .collect();
     let mut decoders = Decoders::default();
     decoders.set_series_looks(Arc::new(move |label: &str| looks.get(label).cloned()));
@@ -202,6 +203,19 @@ impl Decoder for RunEndDecoder {
             out.line("ended by", format_args!("{}", run_end(end)));
         }
     }
+}
+
+/// The looks of a run's kept sound: the mix and each part, one channel named after it.
+fn sound_looks() -> impl Iterator<Item = (String, Arc<SeriesLook>)> {
+    std::iter::once(mm_sound::KEPT_MIX)
+        .chain(mm_sound::KEPT_PARTS)
+        .map(|path| {
+            let look = SeriesLook {
+                names: vec![path[1].to_owned()],
+                ..SeriesLook::default()
+            };
+            (path.join("."), Arc::new(look))
+        })
 }
 
 #[cfg(test)]

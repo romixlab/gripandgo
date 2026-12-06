@@ -215,6 +215,8 @@ const MAZE: &str = "run.maze";
 const CAD: &str = "run.cad";
 const ROBOT: &str = "run.robot";
 const SUMMARY: &str = "run.summary";
+/// The label a read of a kept series names.
+const KEPT: &str = "a series kept in memory";
 
 /// The ids of the tracks a read takes.
 #[derive(Debug, Clone, Copy)]
@@ -236,6 +238,16 @@ struct Ids {
     summary: TrackId,
 }
 
+/// A series of a run kept in memory only ([`RunRecorder::keep_series`](crate::RunRecorder::keep_series)): its track
+/// and its samples a second, the first at the run's start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeptSeries {
+    /// The series' track.
+    pub id: TrackId,
+    /// Samples a second.
+    pub rate_hz: u32,
+}
+
 /// One recorded run, read back.
 pub struct RecordedRun {
     store: Arc<Store>,
@@ -243,6 +255,10 @@ pub struct RecordedRun {
     run: HeldRun,
     ids: Ids,
     clock: StepClock,
+    /// The series kept in memory only, by label.
+    kept: Vec<(String, KeptSeries)>,
+    /// The pieces the bound dropped of them, as of the last read on.
+    dropped: u64,
 }
 
 impl std::fmt::Debug for RecordedRun {
@@ -291,22 +307,32 @@ impl RecordedRun {
                 _ => None,
             })
             .ok_or(ReadError::Track(POSITION))?;
-        // a period of 10⁹ / hz ticks: hz = 10⁹ × den / num
-        let (num, den) = period.parts();
-        let ticks = u128::from(TICKS_PER_S) * u128::from(den);
-        let whole = num != 0 && ticks % u128::from(num) == 0;
-        let hz = u64::try_from(ticks / u128::from(num.max(1))).ok();
-        let clock = hz
-            .filter(|_| whole)
+        let clock = per_second(period)
             .and_then(StepClock::new)
             .ok_or(ReadError::Rate)?;
+        let run = store.read_run(id)?;
+        let kept = defs
+            .iter()
+            .filter(|d| run.memory.contains(&track_def_id(d)))
+            .filter_map(|d| {
+                let TrackKindOwned::Series(grid) = &d.kind else {
+                    return None;
+                };
+                let rate_hz = per_second(grid.period).and_then(|hz| u32::try_from(hz).ok())?;
+                let id = track_def_id(d);
+                Some((d.label.clone(), KeptSeries { id, rate_hz }))
+            })
+            .collect();
         let mut run = Self {
             store: Arc::clone(store),
             id,
-            run: store.read_run(id)?,
+            run,
             ids,
             clock,
+            kept,
+            dropped: 0,
         };
+        run.dropped = run.kept_dropped();
         // the setup goes in at the run's start, before its first step
         let start = run
             .items((MAZE, ids.maze))?
@@ -337,6 +363,12 @@ impl RecordedRun {
     pub fn read_on(&mut self) -> Result<(), ReadError> {
         // the writer's open frames, taken before the chains: a seal between leaves no frame out
         let open = self.store.open_series(self.id);
+        let dropped = self.kept_dropped();
+        if dropped != self.dropped {
+            // the bound let go of the oldest pieces of a kept series: read the run from what is held
+            self.run = self.store.read_run(self.id)?;
+            self.dropped = dropped;
+        }
         self.run.events.refresh()?;
         for chain in self.run.streams.values_mut() {
             chain.refresh()?;
@@ -345,6 +377,49 @@ impl RecordedRun {
             self.run.set_open_series(open);
         }
         Ok(())
+    }
+
+    /// The series at `label` the run keeps in memory only ([`RunRecorder::keep_series`](crate::RunRecorder::keep_series));
+    /// none where it keeps none there, or the bound dropped all of it before the run was opened.
+    pub fn kept(&self, label: &str) -> Option<KeptSeries> {
+        self.kept.iter().find(|(l, _)| l == label).map(|(_, k)| *k)
+    }
+
+    /// The samples of kept series `kept` in `range` that are held, added to `out`, from the first held on as far as
+    /// they follow each other: the index of the first. Samples the bound dropped are not there, so it may be later
+    /// than asked; none held gives `range.end`.
+    pub fn kept_samples(
+        &self,
+        kept: KeptSeries,
+        range: Range<u64>,
+        out: &mut Vec<f32>,
+    ) -> Result<u64, ReadError> {
+        let read = self
+            .run
+            .chain_of(kept.id)
+            .samples::<f32>(kept.id, Some(range.clone()))?;
+        if read.stopped.is_some() {
+            return Err(ReadError::Damaged(KEPT));
+        }
+        let (mut first, before) = (None, out.len());
+        for run in read.runs {
+            let at = *first.get_or_insert(run.first_index);
+            if run.first_index != at + (out.len() - before) as u64 {
+                break;
+            }
+            out.extend_from_slice(&run.values);
+        }
+        Ok(first.unwrap_or(range.end))
+    }
+
+    /// The pieces the bound dropped of the run's kept series, all of them.
+    fn kept_dropped(&self) -> u64 {
+        let project = self.store.project();
+        self.kept
+            .iter()
+            .filter_map(|(_, k)| project.memory_track_held(self.id, k.id)?.ok())
+            .map(|held| held.dropped_pieces)
+            .sum()
     }
 
     /// The physics steps the run holds: the start and every step after it, none before the recorder wrote the start.
@@ -589,4 +664,15 @@ fn decode<T: DeserializeShrinkWrapOwned>(
     bytes: &[u8],
 ) -> Result<T, ReadError> {
     T::from_ww_bytes_owned(bytes).map_err(|e| ReadError::Decode(label, e))
+}
+
+/// Samples a second of a series every `period` ticks of the `sim` clock: none where that is no whole number.
+fn per_second(period: ww_tape::Ratio64) -> Option<u64> {
+    // a period of 10⁹ / hz ticks: hz = 10⁹ × den / num
+    let (num, den) = period.parts();
+    let ticks = u128::from(TICKS_PER_S) * u128::from(den);
+    let whole = num != 0 && ticks % u128::from(num) == 0;
+    whole
+        .then(|| u64::try_from(ticks / u128::from(num)).ok())
+        .flatten()
 }
