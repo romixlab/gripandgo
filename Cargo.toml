@@ -91,6 +91,14 @@ egui_kittest = { version = "0.36", default-features = false, features = [
 ] }
 # ww_tape's track definitions, as eventfull_store takes them
 ww_tape = { git = "https://github.com/vhrdtech/ww_tape", default-features = false }
+# mmsim-gui's shell: top bar, bottom bar, settings and tiles of its views, the layout kept across starts
+ve_app = { git = "https://github.com/vhrdtech/vhrd_egui", default-features = false }
+# the shell's actions and build info
+ve_basics = { git = "https://github.com/vhrdtech/vhrd_egui", default-features = false }
+# the bottom bar's messages
+ve_dash = { git = "https://github.com/vhrdtech/vhrd_egui", default-features = false }
+# the shell's colours, pinned to the app's accent
+ve_theme = { git = "https://github.com/vhrdtech/vhrd_egui", default-features = false }
 
 [workspace.lints.rust]
 # Unsafe code only where a crate says why: mm-core, micromouse-sdk and rust-sdk-template cross the C ABI of solver plugins

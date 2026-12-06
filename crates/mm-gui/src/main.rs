@@ -14,6 +14,7 @@ mod sound;
 mod tests;
 mod theme;
 mod timeline;
+mod views;
 mod worker;
 
 use app::MicromouseGuiApp;

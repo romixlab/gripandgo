@@ -16,7 +16,8 @@ name = "mmsim-gui"
 path = "src/main.rs"
 
 [dependencies]
-eframe.workspace = true
+# the layout, the shell's settings and egui's memory kept across starts
+eframe = { workspace = true, features = ["persistence"] }
 egui.workspace = true
 png.workspace = true
 mm-core.workspace = true
@@ -40,6 +41,12 @@ eventfull_audio_out.workspace = true
 # the contract's phase and cell, decoded for the timeline's labels
 mm_api.workspace = true
 ww_api.workspace = true
+# the window's shell: menus with the app's keys, the bottom bar's messages, settings, the views as tiles kept across
+# starts
+ve_app.workspace = true
+ve_basics.workspace = true
+ve_dash.workspace = true
+ve_theme.workspace = true
 
 [dev-dependencies]
 # the app rendered headless, its timeline's lanes drawn through wgpu on a CPU rasteriser

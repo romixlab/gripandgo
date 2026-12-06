@@ -86,7 +86,7 @@ impl MicromouseGuiApp {
             self.maze_ids.shown = self.maze.id;
             self.maze_ids.typed = self.maze.id.map(|id| id.to_string()).unwrap_or_default();
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Id").small().color(C.ink3));
             let field = ui
                 .add(

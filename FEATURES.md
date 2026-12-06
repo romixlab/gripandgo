@@ -326,7 +326,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `the_algo_argument_selects_that_solver`, `a_solver_path_takes_its_listed_name_or_its_crate_name`.
 - ✅ **GUI-5 solver-launch-blocks-ui**
   - `mmsim-gui` builds and starts the selected solver (gcc, g++ or cargo) on a worker thread when a run starts. The
-    window keeps drawing and shows the solver being built, then installs its session; a failure shows in the banner.
+    window keeps drawing and shows the solver being built, then installs its session; a failure shows in the bottom
+    bar's messages.
     A built-in solver (SDK-6) has nothing to build and starts on the UI thread at once.
   - Only the newest start is installed: a start requested while one runs supersedes it, and the stale session ends
     on its worker. The run begins on the tape when its session is installed.
@@ -350,7 +351,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The maze view shows the run whose stretch holds the cursor: its maze, robot and trail, as the tape holds them.
     Live shows the newest run. Run time, first goal and the scrubber count from the run's own start. A step past an
     earlier run's end goes to the next run's start; a replay plays on over the gap into the next runs.
-  - A resizable timeline panel under the maze view shows that project. It has the physics, sensor and command
+  - The timeline view (GUI-20) shows that project. It has the physics, sensor and command
     series with their units, the heading wrapping at ±π. It has the solver's phase and status and the drive mode
     as coloured bands, each state while it is in force. Every typed item shows its
     fields from the run's bundles, each quantity with its unit and prefix. It has the wall and contact flags as digital rows, the
@@ -365,7 +366,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     tick (20 ms at 50 Hz), where the sensor lanes show that tick's sample; Shift+Step and the scrubber move one physics
     step (1 ms). Step's tooltip says both and names the keys. As in a video editor, L steps forward and J
     back a sensor tick, Shift+L and Shift+J one physics step, and K plays and pauses; no shortcut acts while a text
-    field has focus.
+    field has focus. The keys are the Run menu's actions (GUI-20).
   - Stepping keeps the cursor in view as live play does: where follow holds the view, the cursor stays at the follow
     place (90 % of the window). A view the person panned away stays where it is until a step puts the cursor in it;
     follow then takes the view back.
@@ -387,8 +388,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `each_run_of_one_setup_is_a_run_of_the_project_kept_at_its_path`,
     `every_live_frame_draws_each_lane_s_newest_sample`.
 - ✅ **GUI-7 eventfull-theme**
-  - The whole app takes eventfull's dark theme, so the side panel, maze view and playback bar look like the
-    timeline. egui's visuals come from eventfull's `Colors::DARK`: surfaces, raised fills, hairlines and ink levels.
+  - The whole app takes eventfull's dark theme, so every view looks like the timeline (GUI-20). egui's visuals come from eventfull's `Colors::DARK`: surfaces, raised fills, hairlines and ink levels.
     The red accent marks the selection and a run playing live.
   - eventfull's IBM Plex Sans and JetBrains Mono are egui's proportional and monospace fonts, egui's own kept for the
     glyphs they lack.
@@ -400,9 +400,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     template.
 
 - ✅ **GUI-10 maze-ids**
-  - The maze card makes generated 16 × 16 mazes: Random takes a seed of 1 to 999999 from the system's entropy, and
+  - The Maze view makes generated 16 × 16 mazes: Random takes a seed of 1 to 999999 from the system's entropy, and
     Next takes seeds 1, 2, 3, ... in order from the app's start, so a solver meets the same sequence every session.
-  - The card's id field shows the maze's id (SIM-12), with Copy to share it. An id typed or pasted in opens its
+  - Its id field shows the maze's id (SIM-12), with Copy to share it. An id typed or pasted in opens its
     maze on Enter or Open; one that does not read says why under the field. Copy is disabled, saying why, for a
     maze without an id. `mmsim-gui --maze` takes an id too.
   - Where: `crates/mm-gui/src/maze_ids.rs`, `panels.rs` (`maze_buttons`), `app.rs` (`new_in`).
@@ -443,7 +443,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     it starts the live lag behind again. A run younger than the live lag is quiet until it is that old. In replay
     the device's clock moves the place shown, the cursor with it.
   - Paused the sound is silent and stands at the cursor, so a scrub moves it and play goes on from there.
-  - The playback bar's Sound toggle mutes it and its slider sets the volume. Without a device, below 1x or after a
+  - The Sound view's toggle mutes it and its slider sets the volume. Without a device, below 1x or after a
     device fault both are off, and their hover says why. Muted or quiet, the run plays on without sound.
   - Its Lag menu sets the live lag (25 ms at start) and the restart lag (100 ms at start), each at most 2 s; the
     restart lag is never below the live lag.
@@ -459,7 +459,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - ✅ **GUI-17 sound-lanes**
   - The timeline draws each run's kept sound (SND-4), live and in replay: a lane for the mix and one for each part,
     hidden like any lane. Live they end 0.25 s behind the edge, their age saying so.
-  - The playback bar's Kept menu: Keep the sound and With its parts (from the next run on; parts off while the sound
+  - The Sound view's Kept menu: Keep the sound and With its parts (from the next run on; parts off while the sound
     is not kept, its hover says why), and At most, the bound in MiB (512 at start, 1 to 16384), which applies at
     once. It shows what is held and how much of the oldest was let go; past the bound the oldest lanes start later
     and their replay is made again from the tape.
@@ -467,6 +467,21 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `crates/mm-gui/src/sound.rs` (`kept_menu`), `recording.rs` (`KeepSound`), `timeline/looks.rs`.
   - Tested: `the_sound_lanes_come_live_and_grow`, `the_sound_lane_holds_the_samples_heard`,
     `the_kept_sound_stays_within_its_bound`.
+- ✅ **GUI-20 tiles**
+  - The window is a `ve_app` shell: the top bar with File, View, Windows, Help and Run, the bottom bar with the
+    messages, and tiles of the app's views the person arranges, resizes, tabs, closes and opens again from View →
+    Open widget or a tab bar's + button.
+  - The views: Maze view, Timeline, Playback, Sound and Telemetry (group Run); Maze, Robot, Solver and Display
+    (group Setup). A closed view keeps its state; opened again, it shows as it was, in one tab only.
+  - At start the timeline spans the full width at the bottom, Playback and Sound over it, the maze view in the
+    middle, the Setup views as tabs on its left and Telemetry on its right. View → Reset layout brings it back.
+  - The layout and the shell's settings are kept across starts in eframe's storage.
+  - Play, reset, steps and speed are actions of the Run menu with their keys; they are disabled, saying why, while
+    a file dialog is open. A message the app has for the person goes to the bottom bar. The light theme is off,
+    saying why: the app draws in eventfull's dark look only.
+  - Where: `crates/mm-gui/src/views/mod.rs`, `app.rs` (`save`), `panels.rs` (`render_ui`).
+  - Tested: `the_default_layout_shows_every_view`, `a_closed_view_opens_again_as_it_was`,
+    `the_layout_is_kept_across_a_restart`, and the app's other tests in the shell.
 
 ## CLI (`CLI`)
 
