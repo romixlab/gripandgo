@@ -17,6 +17,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Runs of one tape lie one after another on its time axis; `mmsim sweep --run-gap-s` sets the gap (SIM-5).
 - mmsim-gui puts each restart after the run before, `--run-gap-s` apart; the maze view shows the run under the cursor (GUI-3).
 - Live sensor and command lanes end at their last sample; "ago" stops blinking (GUI-3).
+- Takes eventfull 0.66.0: a new segment of a lane no longer fades in (GUI-3).
 - Takes eventfull 0e353efe: a state band ends with its run (SIM-5).
 - Takes eventfull e931df49 and ww_tape 0.21.0: lane hues, byte sizes, prefixed units, quantities to their resolution (GUI-3).
 - Tapes recorded before ww_tape 0.21.0 no longer open: eventfull refuses their older wire line (SIM-5).
