@@ -525,6 +525,16 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Where: `crates/mm-gui/src/views/mod.rs`, `app.rs` (`save`), `panels.rs` (`render_ui`).
   - Tested: `the_default_layout_shows_every_view`, `a_closed_view_opens_again_as_it_was`,
     `the_layout_is_kept_across_a_restart`, and the app's other tests in the shell.
+- ✅ **GUI-18 solver-settings-form**
+  - The Solver view's "Solver settings" form, built from what the solver declares (SDK-8): a checkbox for a switch,
+    a list for a choice, a field with its unit for a number; each name's hover gives the setting's doc, and Reset
+    goes back to the default. The form changes values between runs: while a run plays it is disabled, with a hint;
+    paused, a change restarts the run with the new values. `mmsim-gui --algo NAME` selects the solver.
+  - Where: `crates/mm-gui/src/panels.rs` (`settings_form`, `setting_widget`), `session.rs`, `views/mod.rs` (Solver).
+  - Tested: `the_settings_form_shows_the_solver_s_settings_and_a_change_restarts_with_it`, through the accessibility
+    tree.
+- 📋 **GUI-21 run-with-recorded-settings**
+  - Start a run with the settings a recorded run used (`run.settings`), from the replay of that run.
 
 ## CLI (`CLI`)
 

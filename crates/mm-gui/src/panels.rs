@@ -18,6 +18,7 @@ use mm_core::physics::RobotProfile;
 use mm_core::quantity::of_number;
 use mm_core::render2d::{RenderOptions, RobotMark, RunPicture, render_run_png};
 use mm_core::sim::TrailColorMode;
+use mm_core::solver::{Setting, SettingKind};
 use mm_tape::{RobotAt, StepClock};
 use std::path::Path;
 
@@ -41,6 +42,9 @@ const STARTING_POLL: std::time::Duration = std::time::Duration::from_millis(50);
 /// Simulated seconds a frame runs at most, live: a long frame slows the run rather than stalling the window.
 const SIM_FRAME_S_MAX: f64 = 0.25;
 
+/// The settings form's hint while a run plays.
+const SETTINGS_HINT: &str =
+    "Settings change between runs: pause the run to change one, which starts the run over.";
 /// The sensor rate slider's hint.
 const SENSOR_RATE_HINT: &str = "The solver's tick rate. The solver takes it when a run starts, so a new rate restarts the run.";
 
@@ -366,6 +370,7 @@ impl MicromouseGuiApp {
         );
         if let Some(idx) = picked_algo {
             self.selected_algo_idx = idx;
+            self.solver_settings.clear();
             self.banner_message = None;
             self.rebuild_simulation(false);
         }
@@ -386,6 +391,63 @@ impl MicromouseGuiApp {
                 self.rebuild_simulation(false);
             }
         });
+        self.settings_form(ui);
+    }
+
+    /// The solver's settings as a form built from what the solver declares: a change restarts the run with it.
+    fn settings_form(&mut self, ui: &mut egui::Ui) {
+        let Some(settings) = self.session.solver().settings() else {
+            return;
+        };
+        if settings.all().is_empty() {
+            return;
+        }
+        let mut changed: Option<(String, String)> = None;
+        let playing = self.playing;
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Solver settings").strong());
+        egui::Grid::new("solver_settings")
+            .num_columns(2)
+            .spacing([10.0, 6.0])
+            .show(ui, |ui| {
+                for setting in settings.all() {
+                    let value = self
+                        .solver_settings
+                        .iter()
+                        .find(|(name, _)| *name == setting.name)
+                        .map_or(setting.default.as_str(), |(_, value)| value.as_str());
+                    let mut label = ui.label(&setting.name);
+                    if !setting.doc.is_empty() {
+                        label = label.on_hover_text(&setting.doc);
+                    }
+                    ui.add_enabled_ui(!playing, |ui| {
+                        ui.horizontal(|ui| {
+                            if let Some(v) = setting_widget(ui, setting, value, label.id) {
+                                changed = Some((setting.name.clone(), v));
+                            }
+                            if value != setting.default
+                                && ui
+                                    .small_button("Reset")
+                                    .on_hover_text(format!("Back to {}", setting.default))
+                                    .clicked()
+                            {
+                                changed = Some((setting.name.clone(), setting.default.clone()));
+                            }
+                        });
+                    })
+                    .response
+                    .on_disabled_hover_text(SETTINGS_HINT);
+                    ui.end_row();
+                }
+            });
+        if let Some((name, value)) = changed {
+            match self.solver_settings.iter_mut().find(|(n, _)| *n == name) {
+                Some(kept) => kept.1 = value,
+                None => self.solver_settings.push((name, value)),
+            }
+            self.banner_message = None;
+            self.rebuild_simulation(false);
+        }
     }
 
     pub(crate) fn telemetry_card(&mut self, ui: &mut egui::Ui) {
@@ -646,6 +708,75 @@ fn preset_combo(
             }
         });
     picked
+}
+
+/// The widget of one setting showing `value`, labelled by the label `label`: the new value's text when the person
+/// changed it.
+fn setting_widget(
+    ui: &mut egui::Ui,
+    setting: &Setting,
+    value: &str,
+    label: egui::Id,
+) -> Option<String> {
+    match &setting.kind {
+        SettingKind::Switch => {
+            let mut on = value == "true";
+            // a checkbox without text names itself with an empty label, which `labelled_by` does not replace
+            let response = ui.add(egui::Checkbox::without_text(&mut on));
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, &setting.name)
+            });
+            response.changed().then(|| on.to_string())
+        }
+        SettingKind::Choice(names) => {
+            let mut picked = None;
+            egui::ComboBox::from_id_salt(("setting", &setting.name))
+                .selected_text(value)
+                .show_ui(ui, |ui| {
+                    for choice in names {
+                        if ui.selectable_label(choice == value, choice).clicked() && choice != value
+                        {
+                            picked = Some(choice.clone());
+                        }
+                    }
+                })
+                .response
+                .labelled_by(label);
+            picked
+        }
+        SettingKind::Number { unit, min, max } => {
+            let mut number: f64 = value
+                .split_whitespace()
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0.0);
+            let lo = min.unwrap_or(f64::MIN);
+            let hi = max.unwrap_or(f64::MAX);
+            let response = ui
+                .add(
+                    egui::DragValue::new(&mut number)
+                        .range(lo..=hi)
+                        .speed((hi - lo).abs().min(1e3) / 200.0)
+                        .suffix(format!(" {unit}")),
+                )
+                .labelled_by(label);
+            // a drag restarts the run once, where it ends
+            (response.drag_stopped() || (response.changed() && !response.dragged()))
+                .then(|| format!("{number} {unit}"))
+        }
+        SettingKind::Count => {
+            let mut number: i64 = value.trim().parse().unwrap_or(0);
+            let response = ui
+                .add(egui::DragValue::new(&mut number).speed(0.2))
+                .labelled_by(label);
+            (response.drag_stopped() || (response.changed() && !response.dragged()))
+                .then(|| number.to_string())
+        }
+        SettingKind::Other => {
+            ui.label(value).labelled_by(label);
+            None
+        }
+    }
 }
 
 /// The solver's name in the solver list, a built-in solver's marked so: it starts at once, with nothing to build.

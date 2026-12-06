@@ -23,13 +23,18 @@ pub(crate) struct Setup {
     pub(crate) robot: RobotProfile,
     pub(crate) cad: CadModel,
     pub(crate) settings: SimSettings,
+    /// The solver's settings the person picked, name and value as text: set before the run's `init`.
+    pub(crate) solver_settings: Vec<(String, String)>,
 }
 
 impl Setup {
     /// A session with the chosen solver, served in this process or built and started first, or with the built-in demo
     /// and the reason when that solver fails.
     pub(crate) fn start(&self) -> Started {
-        let session = |solver: SolverLink| {
+        let session = |mut solver: SolverLink| {
+            for (name, value) in &self.solver_settings {
+                solver.set(name, value)?;
+            }
             SimulationSession::new(
                 self.maze.clone(),
                 self.robot.clone(),

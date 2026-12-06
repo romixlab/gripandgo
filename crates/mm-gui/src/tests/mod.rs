@@ -2128,3 +2128,82 @@ fn the_kept_sound_stays_within_its_bound() {
     let text = crate::sound::held_text(Some(Ok(held)));
     assert!(text.contains("of the oldest let go"), "{text}");
 }
+
+#[test]
+fn the_settings_form_shows_the_solver_s_settings_and_a_change_restarts_with_it() {
+    use egui::accesskit::{Role, Toggled};
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let args = [
+        "mmsim-gui".to_owned(),
+        "--algo".to_owned(),
+        "reference_rust".to_owned(),
+    ];
+    let app = MicromouseGuiApp::new_in(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+        &args,
+        Recording::temporary(mm_tape::RUN_GAP_DEFAULT).unwrap(),
+    );
+    // the window at the size the app starts at, its one view the Solver view, which holds the form
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(Vec2::new(SCREEN_W, SCREEN_H))
+        .build_ui_state(|ui, app: &mut MicromouseGuiApp| app.render_ui(ui), app);
+    let options =
+        crate::views::options().default_layout(|| ve_app::Layout::View(crate::views::SOLVER));
+    let ctx = harness.ctx.clone();
+    harness.state_mut().open_shell_with(&ctx, None, options);
+    harness.run_steps(2);
+    assert!(
+        harness.query_by_label("Solver settings").is_some(),
+        "the form is in the Solver view"
+    );
+    harness.state_mut().playing = true;
+    harness.state_mut().advance(0.5);
+    harness.run_steps(2);
+    let braking = |h: &egui_kittest::Harness<'_, MicromouseGuiApp>| {
+        h.get_by_role_and_label(Role::CheckBox, "per_cell_braking")
+            .accesskit_node()
+            .toggled()
+    };
+    assert_eq!(
+        braking(&harness),
+        Some(Toggled::True),
+        "the solver's default"
+    );
+    harness
+        .get_by_role_and_label(Role::CheckBox, "per_cell_braking")
+        .click();
+    harness.run_steps(2);
+    assert!(
+        harness.state().solver_settings.is_empty(),
+        "no change while the run plays"
+    );
+
+    harness.state_mut().playing = false;
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::CheckBox, "per_cell_braking")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(
+        braking(&harness),
+        Some(Toggled::False),
+        "paused, the click turns it off"
+    );
+    let app = harness.state();
+    assert_eq!(
+        app.solver_settings,
+        [("per_cell_braking".to_owned(), "false".to_owned())],
+        "the app keeps the value for its runs"
+    );
+    assert_eq!(
+        app.session.sim_time_s.to_bits(),
+        0.0f32.to_bits(),
+        "a new run"
+    );
+    let values = app.session.solver().setting_values().unwrap();
+    assert_eq!(
+        values.first().map(|v| v.value.as_str()),
+        Some("false"),
+        "the solver runs with it"
+    );
+}

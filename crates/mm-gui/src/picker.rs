@@ -195,6 +195,7 @@ impl MicromouseGuiApp {
             }
             PickerPurpose::LoadAlgo => {
                 self.selected_algo_idx = select_solver_file(&mut self.algo_presets, path);
+                self.solver_settings.clear();
                 self.banner_message = None;
                 self.rebuild_simulation(false);
             }

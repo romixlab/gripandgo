@@ -57,6 +57,9 @@ pub(crate) struct MicromouseGuiApp {
 
     pub(crate) algo_presets: Vec<SolverEntry>,
     pub(crate) selected_algo_idx: usize,
+    /// The solver's settings the person changed, name and value as text, set before each run; the others keep the
+    /// solver's defaults. Another solver starts without.
+    pub(crate) solver_settings: Vec<(String, String)>,
 
     pub(crate) sensor_hz: f32,
     /// The run shown; until the first start is installed, the built-in demo's, not recorded.
@@ -211,6 +214,7 @@ impl MicromouseGuiApp {
             robot: robot.clone(),
             cad: cad.clone(),
             settings: run_settings(sensor_hz),
+            solver_settings: vec![],
         }
         .start();
 
@@ -229,6 +233,7 @@ impl MicromouseGuiApp {
             kinetic_grip_ratio,
             algo_presets,
             selected_algo_idx,
+            solver_settings: vec![],
             sensor_hz,
             session: shown,
             starter: Starter::new(),
@@ -269,6 +274,7 @@ impl MicromouseGuiApp {
             robot: self.robot.clone(),
             cad: self.cad.clone(),
             settings: run_settings(self.sensor_hz),
+            solver_settings: self.solver_settings.clone(),
         }
     }
 
