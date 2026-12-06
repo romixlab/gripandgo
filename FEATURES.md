@@ -214,6 +214,14 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `a_profile_without_acoustics_sounds_as_the_defaults_and_its_table_sets_them`,
     `a_robot_record_gives_its_profile_back_and_an_old_one_the_default_acoustics`,
     `every_typed_track_round_trips_through_a_tape`, `stored_types_change_only_with_the_wire_bump_they_need`.
+- 🚧 **SIM-15 tyre-slip**
+  - Each wheel's contact patch slips by its own speed over the floor less its rim's; a sliding patch pulls against
+    that slip with its kinetic grip.
+  - Gripping runs are bit for bit as before: `PhysicsState::fold_bits` folds a run's every step into a
+    fingerprint, and the tests hold each gripping run's.
+  - Where: `crates/mm-core/src/physics/`.
+  - Tested: `a_gripping_drive_is_bit_for_bit_what_it_always_was` (each bundled robot), `blessed_runs` (the
+    reference solver's gripping runs on the bundled mazes with each bundled robot).
 
 ## Solvers (`SDK`)
 

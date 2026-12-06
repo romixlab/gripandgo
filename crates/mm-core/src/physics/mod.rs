@@ -213,6 +213,40 @@ impl PhysicsState {
         }
     }
 
+    /// Where a fingerprint of a run starts, for [`Self::fold_bits`].
+    pub const FINGERPRINT_START: u64 = 0xcbf2_9ce4_8422_2325;
+
+    /// Folds the bits of the state's motion, readings and flags, as the tape records them, into `hash`: 64-bit
+    /// FNV-1a from [`Self::FINGERPRINT_START`]. Two runs that fold alike at every step are the same, bit for bit.
+    pub fn fold_bits(&self, hash: &mut u64) {
+        let numbers = [
+            self.x.raw(),
+            self.y.raw(),
+            self.yaw.get(),
+            self.vx.get(),
+            self.vy.get(),
+            self.omega.get(),
+            self.ax.get(),
+            self.ay.get(),
+            self.encoder_left.get(),
+            self.encoder_right.get(),
+            self.traction_utilization.get(),
+            self.lateral_g.get(),
+            self.slip_angle.get(),
+        ];
+        let words = numbers.iter().map(|n| n.to_bits()).chain([
+            u32::from(self.is_slipping),
+            u32::from(self.wall_contact),
+            self.collision_count,
+        ]);
+        for word in words {
+            for byte in word.to_le_bytes() {
+                *hash ^= u64::from(byte);
+                *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+    }
+
     /// Speed over the floor, forward and lateral together.
     pub fn speed(&self) -> Speed<MaybeNan> {
         Fixed::of(self.vx.get().hypot(self.vy.get()))
@@ -715,3 +749,6 @@ fn convex_poly_vs_aabb_mtv(poly: &[[f32; 2]], rect: &ObstacleRect) -> Option<([f
         None
     }
 }
+
+#[cfg(test)]
+mod tests;
