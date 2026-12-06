@@ -93,8 +93,13 @@ pub(crate) fn stage(
         off_left_m,
         arc_mps,
     } = *corner;
-    let planned_rad = if here_rad == 0.0 { ahead_rad } else { here_rad };
     let sliding = motion.slipping;
+    // a drift ahead starts with a flick from grip: a slide that outlasts the drift before is caught first
+    let planned_rad = if here_rad == 0.0 && !sliding {
+        ahead_rad
+    } else {
+        here_rad
+    };
     if planned_rad == 0.0 || *drifting != Drifting::On {
         if planned_rad == 0.0 && !sliding {
             *drifting = Drifting::On;
@@ -223,6 +228,11 @@ mod tests {
             stage(&entry, (&motion(false), 0.8), &mut drifting),
             Stage::Flick { rate: -FLICK_RATE },
             "through the next corner"
+        );
+        assert_eq!(
+            stage(&entry, (&motion(true), 0.8), &mut drifting),
+            Stage::Catch,
+            "a slide that outlasts the drift before is caught before the next"
         );
     }
 }

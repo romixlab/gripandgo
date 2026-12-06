@@ -24,8 +24,9 @@ use rust_reference_solver::units::{mps, speed, yaw_rate};
 use rust_reference_solver::{Clearance, FastRun, Geometry, LineTick, Plan, SAMPLE_M, Solver, wrap};
 use stage::{Corner, Drifting, FLICK_AHEAD_SHARE, FLICK_RATE, Stage};
 
-/// The body turns toward the angle it holds from the line this fast, in rad/s per radian off.
-const DRIFT_GAIN: f32 = 50.0;
+/// The body turns toward the angle it holds from the line this fast, in rad/s per radian off. The motors turn a
+/// sliding body nearly as fast as a gripping one, so a larger gain overshoots and spins it.
+const DRIFT_GAIN: f32 = 6.0;
 
 /// The body turns this late after the robot asks, in seconds, while the tyres slide: the robot asks for the drift
 /// planned this far ahead.

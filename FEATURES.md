@@ -291,19 +291,20 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     solver's search and planning through its library, with a fast run that drifts through the corners. The
     reference solver has no kansei option any more; its runs are bit for bit as before (`blessed_runs`).
   - Before the run, each corner is redrawn as a straight, an arc and a straight between the same ends, driven at
-    the speed the kinetic grip holds on the arc. The body is to turn up to 35 degrees into the turn along the arc
+    the speed the kinetic grip holds on the arc. The body is to turn up to 20 degrees into the turn along the arc
     and back over its last part. The footprint so turned, 8 mm larger, must clear every wall and post; else the
     corner keeps the reference clothoid and grips.
   - The robot flicks where a drifted corner starts, holds the body's angle from the line while the tyres slide,
     keeps its line with its speed, and turns the body back along the line. It gives the corner's drift up when it
-    slides 25 mm off the line or the slip passes 34 degrees, and grips to the corner's end.
+    slides 25 mm off the line or the slip passes 34 degrees, and grips to the corner's end. A slide that outlasts
+    its corner is caught before the next corner drifts.
   - The solver reads only the contract: the robot's size, tyre friction and motors, odometry and `slipping`.
-  - With the classic mouse: drifts of 15 to 42 degrees, no hits on the four bundled mazes and seeds 1 to 3.
-    The heavy prototype drifts without hits on APEC and Quick Sprint, and touches a wall once on the All-Japan
-    Slalom and on the Cornering Benchmark. The featherweight racer touches walls on all four (1 to 6 steps).
-  - The physics limits the angle: in a slide every force, the yaw torque included, is scaled to the kinetic
-    grip against a lateral demand of `m * vy / 14 ms`, so the body keeps about a quarter of its yaw authority
-    at 20 degrees. A drift's angle is built mostly in the flick.
+  - With the classic mouse: drifts of 21 to 33 degrees, no hits on the four bundled mazes and seeds 1 to 3;
+    seed 2026 slides to 84 degrees once and touches a wall (3 steps). The heavy prototype drifts without hits on
+    APEC and Quick Sprint, and touches a wall once on the All-Japan Slalom and on the Cornering Benchmark. The
+    featherweight racer touches walls on all four (1 to 5 steps).
+  - In a slide the motors turn the body nearly as fast as in grip (SIM-15), so the body turns toward its planned
+    angle at only 6 rad/s per radian off; a faster turn overshoots and spins the robot.
   - `mmsim run --algo kansei_rust` and "Rust Kansei Solver (drift)" in `mmsim-gui` run it built in (SDK-6);
     `mmsim run --algo examples/kansei_rust` builds and starts its program.
   - Where: `examples/kansei_rust/src/corner.rs` (the arcs), `src/stage.rs` (the stages), `src/lib.rs` (the
