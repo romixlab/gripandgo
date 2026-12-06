@@ -1557,6 +1557,26 @@ fn live_sound_plays_the_run_and_never_ahead_of_its_live_edge() {
 }
 
 #[test]
+fn the_live_lag_settings_stay_within_2_s_and_the_restart_lag_at_or_above_the_lag() {
+    let (mut app, _, _) = sounding_app();
+    let lags = |app: &MicromouseGuiApp| {
+        let s = app.sound.settings();
+        (s.live_lag_ms, s.live_lag_ms_max)
+    };
+    assert_eq!(lags(&app), (100, 400), "the defaults");
+    app.sound.set_live_lag(300, 500);
+    assert_eq!(lags(&app), (300, 500));
+    app.sound.set_live_lag(600, 100);
+    assert_eq!(
+        lags(&app),
+        (600, 600),
+        "the restart lag is never below the lag"
+    );
+    app.sound.set_live_lag(5_000, 9_000);
+    assert_eq!(lags(&app), (2_000, 2_000), "at most 2 s");
+}
+
+#[test]
 fn a_replay_plays_the_tape_on_the_sound_clock_and_a_pause_is_silent() {
     let (mut app, fake, clock) = sounding_app();
     let ctx = egui::Context::default();
@@ -1602,7 +1622,7 @@ fn a_replay_plays_the_tape_on_the_sound_clock_and_a_pause_is_silent() {
     let mut tape = mm_sound::TapeSound::new(
         store,
         Arc::new(move || runs.clone()),
-        mm_sound::Loudness::new(app.sound.volume()),
+        mm_sound::Loudness::new(app.sound.settings().volume),
     );
     let span = eventfull_time::TickSpan::new(from, ms(2_000)).expect("forward");
     let mono = eventfull_sound::SoundShape {

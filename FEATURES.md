@@ -437,17 +437,21 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - ✅ **GUI-14 live-run-sound**
   - `mmsim-gui` plays the robot's sound (SND-1) on the default sound device while a run plays: the tape's sound
     (SND-2), played by eventfull's sound-only player on `CpalOut`.
-  - Live, the sound starts 100 ms behind the tape's live edge and never passes it; more than 400 ms behind, it starts
-    100 ms behind again. In replay the device's clock moves the place shown, the cursor with it.
+  - Live, the sound starts the live lag behind the tape's live edge and never passes it; past the restart lag behind,
+    it starts the live lag behind again. In replay the device's clock moves the place shown, the cursor with it.
   - Paused the sound is silent and stands at the cursor, so a scrub moves it and play goes on from there.
   - The playback bar's Sound toggle mutes it and its slider sets the volume. Without a device, below 1x or after a
     device fault both are off, and their hover says why. Muted or quiet, the run plays on without sound.
-  - A run's end beep is heard in replay, not live: play stops as the run ends, before the sound reaches its end.
-  - Where: `crates/mm-gui/src/sound.rs`.
+  - Its Lag menu sets the live lag (100 ms at start) and the restart lag (400 ms at start), each at most 2 s; the
+    restart lag is never below the live lag.
+  - Open: a run's end beep live. Play stops as the run ends, before the sound reaches its end; the beep is heard in
+    replay.
+  - Where: `crates/mm-gui/src/sound.rs` (`SoundSettings`).
   - Tested: `live_sound_plays_the_run_and_never_ahead_of_its_live_edge`,
     `a_replay_plays_the_tape_on_the_sound_clock_and_a_pause_is_silent`,
     `a_scrub_moves_the_sound_to_the_cursor_without_a_sound`,
-    `muted_slower_than_1x_or_on_a_failed_device_the_sound_is_quiet_and_says_why`, on a fake device and clock.
+    `muted_slower_than_1x_or_on_a_failed_device_the_sound_is_quiet_and_says_why`,
+    `the_live_lag_settings_stay_within_2_s_and_the_restart_lag_at_or_above_the_lag`, on a fake device and clock.
 
 ## CLI (`CLI`)
 
