@@ -62,6 +62,8 @@ pub(crate) struct TimelinePanel {
     was_live: bool,
     /// The maze outline the widget's decoders draw pose icons in; none before the widget is made.
     bounds: Option<[f64; 4]>,
+    /// The heading, pose and drive mode lanes were set to draw as icons and data where the person had not set them.
+    paired: bool,
     /// The start of each run of the tape, in order, and its marker's name.
     run_marks: Vec<(Tick, String)>,
     error: Option<String>,
@@ -88,6 +90,7 @@ impl TimelinePanel {
             shown: None,
             was_live: false,
             bounds: None,
+            paired: false,
             run_marks: Vec::new(),
             error: None,
         }
@@ -179,6 +182,9 @@ impl TimelinePanel {
         if self.bounds != Some(bounds) {
             widget.set_decoders(Arc::new(looks::tape_decoders(bounds)));
             self.bounds = Some(bounds);
+        }
+        if !self.paired {
+            self.paired = looks::pair_by_default(widget.tracks(), &mut self.layout);
         }
         let lanes = self
             .lanes

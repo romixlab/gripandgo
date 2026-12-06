@@ -3,9 +3,11 @@
 //! The maze, the robot, the CAD model and the summary show by the fields eventfull reads from the run's bundle, each
 //! quantity with the unit its `exact_units` definition there gives.
 
+use eventfull_store::Tracks;
+use eventfull_view::LayoutOwned;
 use eventfull_view::Texts;
 use eventfull_view::decode::{Decoder, Decoders, ItemType, Tooltip};
-use eventfull_view::icons::{AngleIcon, IconKey, PointIcon, StateIcon};
+use eventfull_view::icons::{AngleIcon, IconKey, LaneForm, PointIcon, StateIcon};
 use eventfull_view::series::{SeriesLook, Wrap};
 use mm_api::{Cell, Phase};
 use mm_core::maze::Maze;
@@ -28,6 +30,25 @@ const POSITION: &str = "physics.position";
 const HEADING: &str = "physics.heading";
 /// The state track of the command's drive mode.
 const DRIVE_MODE: &str = "drive.mode";
+
+/// The lanes that start drawn as icons and data (eventfull's TL-186): the heading, the pose and the drive mode.
+const PAIRED: [&str; 3] = [HEADING, POSITION, DRIVE_MODE];
+
+/// Sets each lane of [`PAIRED`] listed in `tracks` to draw as icons and data, unless `layout` has its lane already:
+/// a lane the person set keeps its form. True once every lane of [`PAIRED`] was listed.
+pub(crate) fn pair_by_default(tracks: &Tracks, layout: &mut LayoutOwned) -> bool {
+    let mut listed = 0;
+    for label in PAIRED {
+        let Some(id) = tracks.facts().find(|f| f.label == label).map(|f| f.id) else {
+            continue;
+        };
+        listed += 1;
+        if layout.lane(id).is_none() {
+            layout.lane_mut(id).form = LaneForm::IconsAndData;
+        }
+    }
+    listed == PAIRED.len()
+}
 
 /// The outline of `maze` in metres, x from 0 to its width and y from 0 to its height as the maze view draws it: the
 /// box a pose icon spans.

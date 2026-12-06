@@ -1496,6 +1496,78 @@ fn the_heading_pose_and_drive_mode_lanes_draw_as_icons() {
     assert!(drawn, "the three lanes laid out as icons");
 }
 
+/// The heading, pose and drive mode lanes start drawn as icons and data, each icon row by the app's renderer over
+/// the lane's data (GUI-19); a lane the person sets back to its kind stays so.
+#[test]
+fn the_heading_pose_and_drive_mode_lanes_start_paired() {
+    use eventfull_view::icons::LaneForm;
+    let mut app = demo_app();
+    app.advance(2.0);
+    app.sync_shown();
+    let mut harness = tall_harness(app);
+    let paired = |harness: &mut egui_kittest::Harness<'_, MicromouseGuiApp>| -> Option<Vec<_>> {
+        let timeline = harness.state_mut().timeline.widget_mut()?;
+        let tracks = std::sync::Arc::clone(timeline.tracks());
+        let ids = ICON_LANES
+            .iter()
+            .map(|(label, _)| tracks.facts().find(|f| f.label == *label).map(|f| f.id))
+            .collect::<Option<Vec<_>>>()?;
+        let rows: Vec<_> = ids.iter().filter_map(|id| timeline.icon_row(*id)).collect();
+        if rows.len() < ICON_LANES.len() || ids.iter().any(|id| timeline.body(*id).is_none()) {
+            return None;
+        }
+        for (lane, (label, name)) in rows.into_iter().zip(ICON_LANES) {
+            assert_icons_drawn(lane, label, name);
+        }
+        let data = |id| !matches!(timeline.body(id), Some(Body::Icons(_)));
+        assert!(
+            ids.iter().all(|id| data(*id)),
+            "each lane's data under its icons"
+        );
+        Some(ids)
+    };
+    let ids = (0..LIVE_FRAMES)
+        .find_map(|_| {
+            harness.step();
+            paired(&mut harness)
+        })
+        .expect("the three lanes laid out as icons and data");
+    for id in &ids {
+        let form = harness
+            .state_mut()
+            .timeline
+            .layout_mut()
+            .lane(*id)
+            .map(|d| d.form);
+        assert_eq!(form, Some(LaneForm::IconsAndData));
+    }
+    let heading = *ids.first().expect("the heading lane");
+    harness
+        .state_mut()
+        .timeline
+        .layout_mut()
+        .lane_mut(heading)
+        .form = LaneForm::Auto;
+    harness.run_steps(LIVE_FRAMES as usize);
+    let timeline = harness
+        .state_mut()
+        .timeline
+        .widget_mut()
+        .expect("the widget");
+    assert!(
+        timeline.icon_row(heading).is_none(),
+        "the heading set back to its kind"
+    );
+    assert!(matches!(timeline.body(heading), Some(Body::Series(_))));
+    let form = harness
+        .state_mut()
+        .timeline
+        .layout_mut()
+        .lane(heading)
+        .map(|d| d.form);
+    assert_eq!(form, Some(LaneForm::Auto), "the person's choice kept");
+}
+
 /// Asserts that `lane`, labelled `label`, is drawn by the app's renderer `name` and that each icon of a value paints
 /// what that renderer shows: a needle, the robot inside the maze with its heading bound, the mode's name.
 fn assert_icons_drawn(lane: &eventfull_view::icons::IconLane, label: &str, name: &str) {
