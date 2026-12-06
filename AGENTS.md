@@ -54,4 +54,5 @@ just install    # deploy-profile build of mmsim and mmsim-gui, put on PATH
 
 - `cc`, `pkg-config`: eframe's windowing and wgpu stack (winit, x11 and wayland bindings) on Linux. `cc` is also a build dependency of `blake3` in `mm-tape`, which takes it with the `pure` feature and compiles no C.
 - `objc-sys`: eframe on macOS, never built on Linux.
+- `rayon-core`: eventfull_timeline's thread pool; a `links` key only, pure Rust.
 - `wasm-bindgen-shared`: eframe's web target, never built natively.

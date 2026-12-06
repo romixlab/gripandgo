@@ -9,7 +9,7 @@ extends = ["small-workspace", "egui", "ai"]
 
 # C build steps that stay; AGENTS.md "Native dependencies" says why each one
 [lints.no-sys-crates]
-allow = ["cc", "objc-sys", "pkg-config", "wasm-bindgen-shared"]
+allow = ["cc", "objc-sys", "pkg-config", "rayon-core", "wasm-bindgen-shared"]
 reason = "eframe's windowing stack per platform; AGENTS.md \"Native dependencies\" names each"
 
 # rustfmt and Clippy run inside spl check, so just lint and CI are one command and one report

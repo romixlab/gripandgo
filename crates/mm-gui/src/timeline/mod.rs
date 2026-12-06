@@ -169,20 +169,12 @@ impl TimelinePanel {
             return None;
         }
         self.follow(playhead);
-        let widget = match &mut self.widget {
-            Some(w) => w,
-            None => match Timeline::new(Arc::clone(store), ui.ctx(), &self.view) {
-                Ok(mut w) => {
-                    // Space plays and pauses the app, not the timeline's own transport
-                    w.set_transport_keys(false);
-                    self.widget.insert(w)
-                }
-                Err(e) => {
-                    ui.label(e.to_string());
-                    return None;
-                }
-            },
-        };
+        let widget = self.widget.get_or_insert_with(|| {
+            let mut w = Timeline::new(Arc::clone(store), ui.ctx(), &self.view);
+            // Space plays and pauses the app, not the timeline's own transport
+            w.set_transport_keys(false);
+            w
+        });
         // a maze of another size draws its poses in its own outline
         if self.bounds != Some(bounds) {
             widget.set_decoders(Arc::new(looks::tape_decoders(bounds)));

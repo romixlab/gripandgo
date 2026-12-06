@@ -25,6 +25,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- Live lanes draw their newest sample in its own frame, playing or stepping; takes eventfull 9055c2a1 (GUI-3).
 - A tape that does not open says the eventfull store failed, not that it refused a write (SIM-5).
 - State lanes draw nothing between two runs: each run is shown over its own span (SIM-5).
 - Playback at 60 Hz no longer runs 2% fast: frames keep the leftover part of a step (SIM-1).
