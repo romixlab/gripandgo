@@ -9,8 +9,8 @@ extends = ["small-workspace", "egui", "ai"]
 
 # C build steps that stay; AGENTS.md "Native dependencies" says why each one
 [lints.no-sys-crates]
-allow = ["alsa-sys", "cc", "objc-sys", "pkg-config", "wasm-bindgen-shared"]
-reason = "eframe's windowing stack per platform, and the system ALSA library cpal links for sound on Linux; AGENTS.md \"Native dependencies\" names each"
+allow = ["alsa-sys", "cc", "objc-sys", "pkg-config", "rayon-core", "wasm-bindgen-shared"]
+reason = "eframe's windowing stack per platform, the system ALSA library cpal links for sound on Linux, and rayon-core's links key; AGENTS.md \"Native dependencies\" names each"
 
 # rustfmt and Clippy run inside spl check, so just lint and CI are one command and one report
 [lints.rustfmt-unformatted]

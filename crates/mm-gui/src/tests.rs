@@ -681,7 +681,6 @@ fn no_lane_draws_in_the_gap_between_two_runs() {
         .timeline
         .widget_mut()
         .expect("the timeline shown");
-    assert!(settle_on_newest(timeline), "the lanes laid out");
     let period = i64::try_from(period.as_nanos()).expect("a sensor period in ticks");
     let gap = gap_along(timeline, (ms(500).0, second.start.0), period)
         .expect("samples drawn on both sides of the gap");
@@ -791,8 +790,6 @@ fn the_live_cursor_is_the_covered_edge_the_maze_view_shows() {
 
 /// Frames a live run plays in the headless app, a display frame apart.
 const LIVE_FRAMES: u32 = 40;
-/// How long a frame's lanes take to lay out at most.
-const LAYOUT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// A window tall enough for a timeline panel of every lane, and that panel's height.
 const TALL_H: f32 = 4000.0;
 const TIMELINE_TALL_H: f32 = 3600.0;
@@ -838,10 +835,6 @@ fn while_live_every_lane_holds_a_value_at_the_cursor() {
         let Some(timeline) = app.timeline.widget_mut() else {
             continue;
         };
-        // the first settle may take the list of the frame before; the second waits for this frame's
-        if !(0..2).any(|_| timeline.settle(LAYOUT_WAIT)) {
-            continue;
-        }
         settled += 1;
         for facts in timeline.tracks().facts() {
             let Some(Body::Series(lane)) = timeline.body(facts.id) else {
@@ -868,15 +861,83 @@ fn while_live_every_lane_holds_a_value_at_the_cursor() {
     assert_eq!(read, series, "every series lane read at the cursor");
 }
 
-/// Takes the lists the worker finishes until the one drawn answers the newest request, with no frame run meanwhile:
-/// a list finished first may answer an older frame's request. False when no list comes within [`LAYOUT_WAIT`].
-fn settle_on_newest(timeline: &mut eventfull_timeline::widget::Timeline) -> bool {
-    while !timeline.settle(LAYOUT_WAIT) {
-        if !timeline.wait(LAYOUT_WAIT) {
-            return false;
-        }
+/// One frame of `harness`, then every series lane against the store: the newest sample drawn is the store's newest
+/// (GUI-3). Gives the lanes checked.
+fn frame_draws_the_newest(
+    harness: &mut egui_kittest::Harness<'static, MicromouseGuiApp>,
+    what: &str,
+) -> std::collections::BTreeSet<String> {
+    harness.step();
+    let mut checked = std::collections::BTreeSet::new();
+    let ids: Vec<_> = match harness.state_mut().timeline.widget_mut() {
+        Some(timeline) => timeline
+            .tracks()
+            .facts()
+            .map(|f| (f.id, f.label.clone()))
+            .collect(),
+        None => return checked,
+    };
+    for (id, label) in ids {
+        // the index of the newest sample the store holds of the track
+        let app = harness.state();
+        let merge = app
+            .recording
+            .store()
+            .and_then(|s| s.timeline().ok()?.track(id).ok()?.series_merge().ok());
+        let Some(newest) = merge.and_then(|m| m.stretches.last()?.samples().end.checked_sub(1))
+        else {
+            continue;
+        };
+        let timeline = harness.state_mut().timeline.widget_mut().expect("shown");
+        let Some(Body::Series(lane)) = timeline.body(id) else {
+            continue;
+        };
+        // drawn as its own point, or within a column of several samples
+        let points = lane.points.iter().map(|p| p.index);
+        let drawn = points.chain(lane.columns.iter().map(|c| c.last)).max();
+        // a digital lane draws runs of bits, which name no sample: the live cursor reads its newest
+        let drawn = match lane.cursor.as_ref().map(|c| c.at) {
+            Some(CursorSample::Exact(i) | CursorSample::Past(i)) if lane.digital => Some(i),
+            _ => drawn,
+        };
+        assert_eq!(
+            drawn,
+            Some(newest),
+            "{what}, {label}: the newest sample drawn is the store's"
+        );
+        checked.insert(label);
     }
-    true
+    checked
+}
+
+/// Every frame of a live run draws each series lane up to the store's newest sample: playing, stepping one physics
+/// step and one sensor tick at a time, and paused (GUI-3).
+#[test]
+fn every_live_frame_draws_each_lane_s_newest_sample() {
+    let mut app = demo_app();
+    app.playing = true;
+    let mut harness = tall_harness(app);
+    // the lanes of the run come with its first frames
+    harness.run_steps(4);
+    let mut checked = std::collections::BTreeSet::new();
+    for _ in 0..LIVE_FRAMES {
+        checked.append(&mut frame_draws_the_newest(&mut harness, "playing"));
+    }
+    harness.state_mut().playing = false;
+    for _ in 0..8 {
+        harness.state_mut().step_once();
+        checked.append(&mut frame_draws_the_newest(&mut harness, "a physics step"));
+    }
+    for _ in 0..4 {
+        harness.state_mut().step_tick();
+        checked.append(&mut frame_draws_the_newest(&mut harness, "a sensor tick"));
+        checked.append(&mut frame_draws_the_newest(&mut harness, "paused"));
+    }
+    let series: std::collections::BTreeSet<String> = mm_tape::series_tracks()
+        .into_iter()
+        .map(|s| s.label)
+        .collect();
+    assert_eq!(checked, series, "every series lane checked");
 }
 
 #[test]
@@ -886,15 +947,10 @@ fn a_live_layout_draws_nothing_past_its_cursor() {
     let mut harness = tall_harness(app);
     let mut checked = 0;
     for _ in 0..LIVE_FRAMES {
-        // two frames, two flushes, before the layout is read: one laid out late meets data written after its frame
         harness.run_steps(2);
         let Some(timeline) = harness.state_mut().timeline.widget_mut() else {
             continue;
         };
-        assert!(
-            settle_on_newest(timeline),
-            "the lanes of the frame laid out"
-        );
         for facts in timeline.tracks().facts() {
             let Some(Body::Series(lane)) = timeline.body(facts.id) else {
                 continue;
@@ -935,10 +991,6 @@ fn while_live_no_series_lane_draws_past_the_live_line() {
         let Some(timeline) = harness.state_mut().timeline.widget_mut() else {
             continue;
         };
-        assert!(
-            settle_on_newest(timeline),
-            "the lanes of the frame laid out"
-        );
         for facts in timeline.tracks().facts() {
             let Some(Body::Series(lane)) = timeline.body(facts.id) else {
                 continue;
@@ -972,9 +1024,6 @@ fn sensor_samples_at(
     at: Tick,
 ) -> Option<Vec<(String, CursorSample)>> {
     let timeline = harness.state_mut().timeline.widget_mut()?;
-    if !(0..2).any(|_| timeline.settle(LAYOUT_WAIT)) {
-        return None;
-    }
     let mut samples = Vec::new();
     for facts in timeline.tracks().facts() {
         let Some(Body::Series(lane)) = timeline.body(facts.id) else {
@@ -1415,9 +1464,6 @@ fn the_heading_pose_and_drive_mode_lanes_draw_as_icons() {
         let Some(timeline) = harness.state_mut().timeline.widget_mut() else {
             return false;
         };
-        if !(0..2).any(|_| timeline.settle(LAYOUT_WAIT)) {
-            return false;
-        }
         let lanes: Vec<_> = ids
             .iter()
             .filter_map(|id| match timeline.body(*id) {

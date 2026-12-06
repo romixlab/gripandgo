@@ -360,7 +360,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     the step at or before it. While live, the cursor and the maze view stand at the tape's live edge, the tick up to
     which every track is written, so every lane holds a value at the cursor. A series lane whose last sample is
     older (sensors and commands, at the solver's tick) ends at that sample, and gives no age while its next sample
-    is not yet due. Step moves to the next sensor
+    is not yet due. Every frame draws each lane up to the store's newest sample: the timeline lays out in the
+    frame (eventfull TL-181), and a new segment fades in over 30 ms of wall time. Step moves to the next sensor
     tick (20 ms at 50 Hz), where the sensor lanes show that tick's sample; Shift+Step and the scrubber move one physics
     step (1 ms). Step's tooltip says both and names the keys. As in a video editor, L steps forward and J
     back a sensor tick, Shift+L and Shift+J one physics step, and K plays and pauses; no shortcut acts while a text
@@ -383,7 +384,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`, `a_live_layout_draws_nothing_past_its_cursor`,
     `stepping_keeps_the_cursor_in_view_as_live_follow_does`, `while_live_no_series_lane_draws_past_the_live_line`,
     `a_restart_lies_after_the_run_before_it_and_the_cursor_shows_either`,
-    `each_run_of_one_setup_is_a_run_of_the_project_kept_at_its_path`.
+    `each_run_of_one_setup_is_a_run_of_the_project_kept_at_its_path`,
+    `every_live_frame_draws_each_lane_s_newest_sample`.
 - ✅ **GUI-7 eventfull-theme**
   - The whole app takes eventfull's dark theme, so the side panel, maze view and playback bar look like the
     timeline. egui's visuals come from eventfull's `Colors::DARK`: surfaces, raised fills, hairlines and ink levels.
