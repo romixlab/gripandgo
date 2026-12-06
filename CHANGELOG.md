@@ -15,6 +15,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - mmsim-gui plays the robot's sound live and in replay, with mute, volume and live lag settings (GUI-14).
 - `mm-sound` keeps a run's sound, its mix and each part, as memory-only tracks of the run (SND-4).
 - mmsim-gui draws the kept sound as lanes; its Kept menu sets the parts and the memory bound (GUI-17).
+- Heading, pose and drive mode lanes start as icons over their data; the lane menu sets them back (GUI-19).
 
 ### Changed
 
@@ -27,6 +28,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Takes eventfull e931df49 and ww_tape 0.21.0: lane hues, byte sizes, prefixed units, quantities to their resolution (GUI-3).
 - Takes eventfull 054d43b9: series lanes keep their picture while a live run scrolls (GUI-3).
 - Takes eventfull f462da39: a live lane's new segment draws whole, not faded in; diagonal scrolls pan both ways (GUI-3).
+- Takes eventfull abee74c9: lanes draw as icons and data (GUI-19).
 - Tapes recorded before ww_tape 0.21.0 no longer open: eventfull refuses their older wire line (SIM-5).
 - Physics flags and wall bits keep bit summaries; zoomed-out digital lanes read no samples (SIM-5).
 - The CAD model's tooltip shows by the bundle's fields: volume in cm³, yaw inertia in mm² (GUI-12).

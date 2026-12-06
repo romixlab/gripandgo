@@ -421,6 +421,11 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     mode as its named state. A maze of another size re-sets the outline.
   - Where: `crates/mm-gui/src/timeline/looks.rs` (`tape_decoders`, `maze_bounds`), `timeline/mod.rs`.
   - Tested: `the_heading_pose_and_drive_mode_lanes_draw_as_icons` (`crates/mm-gui/src/tests.rs`).
+- ✅ **GUI-19 lanes-start-paired**
+  - The heading, pose and drive mode lanes start drawn as icons and data (eventfull TL-186): the GUI-13 icons in a
+    row over the lane's data. The lane menu's "Draw as" sets any of them back; a lane the layout has keeps its form.
+  - Where: `crates/mm-gui/src/timeline/looks.rs` (`PAIRED`, `pair_by_default`), `timeline/mod.rs`.
+  - Tested: `the_heading_pose_and_drive_mode_lanes_start_paired` (`crates/mm-gui/src/tests.rs`).
 - 📋 **GUI-15 compare-run-paths**
   - The maze view draws the paths of chosen runs over each other, so runs of one tape compare at a glance.
   - The person picks the runs, for example on the timeline's run markers; each path takes a colour of its own.
