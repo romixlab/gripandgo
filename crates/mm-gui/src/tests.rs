@@ -7,6 +7,8 @@ use crate::timeline::link::Place;
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use eventfull_time::Tick;
 use eventfull_timeline::surface::Body;
+use eventfull_timeline::widget::{FOLDED_LABEL, SETTINGS_LABEL, TRUE_TIME_LABEL};
+use eventfull_view::IdleMode;
 use eventfull_view::series::CursorSample;
 use mm_core::physics::RobotProfile;
 use mm_core::sim::SimulationSession;
@@ -492,6 +494,11 @@ fn ms(ms: i64) -> Tick {
 /// The demo app, paused, after a run of 0.5 s and a restart run for 0.3 s, its runs 250 ms apart on its tape; the
 /// two runs.
 fn two_runs_app() -> (MicromouseGuiApp, RunStart, RunStart) {
+    two_runs_apart(std::time::Duration::from_millis(250))
+}
+
+/// [`two_runs_app`] with its runs `gap` apart.
+fn two_runs_apart(gap: std::time::Duration) -> (MicromouseGuiApp, RunStart, RunStart) {
     let mut app = MicromouseGuiApp::new_in(
         PathBuf::from(env!("CARGO_MANIFEST_DIR")),
         &[
@@ -499,7 +506,7 @@ fn two_runs_app() -> (MicromouseGuiApp, RunStart, RunStart) {
             "--algo".to_owned(),
             "demo".to_owned(),
         ],
-        Recording::temporary(std::time::Duration::from_millis(250)).unwrap(),
+        Recording::temporary(gap).expect("a temporary tape"),
     );
     app.playing = false;
     app.advance(0.5);
@@ -549,6 +556,41 @@ fn a_restart_lies_after_the_run_before_it_and_the_cursor_shows_either() {
         [(ms(0), "run 1".to_owned()), (ms(750), "run 2".to_owned())],
         "a numbered marker at each run's start"
     );
+}
+
+/// Two runs the default gap apart: the timeline folds the stretch between them into one band (TL-50), and the gear's
+/// popover switches it to true time and back.
+#[test]
+fn the_gap_between_two_runs_folds() {
+    use egui_kittest::kittest::Queryable as _;
+    let (app, _, second) = two_runs_apart(mm_tape::RUN_GAP_DEFAULT);
+    let mut harness = tall_harness(app);
+    harness.run_steps(4);
+    let folding = std::sync::Arc::clone(harness.state_mut().timeline.view_mut().folding());
+    let [gap] = folding.as_slice() else {
+        panic!("one fold, between the runs: {folding:?}");
+    };
+    assert_eq!(
+        gap.end(),
+        second.start,
+        "the fold ends at the second run's start"
+    );
+    let gap_s = (gap.end().0 - gap.start().0) as f64 * 1e-9;
+    assert!(
+        (gap_s - 1.0).abs() < 0.01,
+        "the fold spans the run gap: {gap_s} s"
+    );
+
+    harness.get_by_label(SETTINGS_LABEL).click();
+    harness.run_steps(2);
+    harness.get_by_label(TRUE_TIME_LABEL).click();
+    harness.run_steps(2);
+    let idle = harness.state_mut().timeline.view_mut().idle();
+    assert_eq!(idle, IdleMode::TrueTime, "the popover's true time unfolds");
+    harness.get_by_label(FOLDED_LABEL).click();
+    harness.run_steps(2);
+    let idle = harness.state_mut().timeline.view_mut().idle();
+    assert_eq!(idle, IdleMode::Folded, "and folds again");
 }
 
 /// Points along a lane within which a drawing counts as at a sample's place.
