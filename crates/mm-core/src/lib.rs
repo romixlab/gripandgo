@@ -63,7 +63,7 @@ mod tests {
     use exact_units::Fixed;
 
     /// A `width` by `height` arena with its outer walls and no post that no wall meets.
-    fn open_arena(width: u32, height: u32) -> Maze {
+    pub(crate) fn open_arena(width: u32, height: u32) -> Maze {
         let mut maze = Maze::empty_enclosed(width, height);
         maze.absent_posts = (1..width)
             .flat_map(|col| (1..height).map(move |row| (col, row)))
