@@ -38,6 +38,9 @@ const SCRUB_MIN_PT: f32 = 80.0;
 /// How often the window looks for a solver being started.
 const STARTING_POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
+/// Simulated seconds a frame runs at most, live: a long frame slows the run rather than stalling the window.
+const SIM_FRAME_S_MAX: f64 = 0.25;
+
 /// The sensor rate slider's hint.
 const SENSOR_RATE_HINT: &str = "The solver's tick rate. The solver takes it when a run starts, so a new rate restarts the run.";
 
@@ -74,6 +77,9 @@ impl MicromouseGuiApp {
 
         self.show_shell(ui);
         self.show_file_picker_modal(ctx);
+        // play started or stopped by any part of the frame counts from this frame's time
+        let moving = self.playing && !self.edit_walls_mode;
+        self.moved_s = moving.then(|| ctx.input(|i| i.time));
     }
 
     /// Asks for the `--screenshot-after-sec` capture once the run is that far, or has stopped short of it, and saves it
@@ -109,15 +115,17 @@ impl MicromouseGuiApp {
         false
     }
 
-    /// Advance simulation or playback scrubber smoothly.
+    /// Moves the place shown by the time since the frame that last moved it, at the playback speed: the frame that
+    /// starts play moves it by none, every frame after by its own time.
     fn advance_playback(&mut self, ctx: &egui::Context) {
-        let raw_dt = ctx.input(|i| i.stable_dt).clamp(0.001, 0.05);
         if !self.playing || self.edit_walls_mode {
             return;
         }
+        let now_s = ctx.input(|i| i.time);
+        let dt_s = self.moved_s.map_or(0.0, |from_s| (now_s - from_s).max(0.0));
         if self.place != Place::Live {
             // replay the tape up to its newest step before the run goes on, on the sound's clock while it plays
-            let seconds = f64::from(raw_dt * self.playback_speed);
+            let seconds = dt_s * f64::from(self.playback_speed);
             let heard = self.sound.heard();
             let place = self.shown.steps().map_or(Place::Live, |s| match heard {
                 Some(t) => s.played(Place::At(t), 0.0),
@@ -125,8 +133,8 @@ impl MicromouseGuiApp {
             });
             self.show_place(place);
         } else if !self.session.is_finished() {
-            let sim_dt = (raw_dt * self.playback_speed).min(0.25);
-            self.advance(sim_dt);
+            let sim_dt = (dt_s * f64::from(self.playback_speed)).min(SIM_FRAME_S_MAX);
+            self.advance(sim_dt as f32);
         } else {
             self.playing = false;
         }

@@ -67,6 +67,9 @@ pub(crate) struct MicromouseGuiApp {
     // Playback & timeline scrubbing state
     pub(crate) playing: bool,
     pub(crate) playback_speed: f32,
+    /// The time of the frame that last moved the place, in seconds on egui's frame clock: the next frame moves it by
+    /// the time since. None while it stands, so the first frame after play moves it by no time.
+    pub(crate) moved_s: Option<f64>,
     /// Where the maze view is in the run shown.
     pub(crate) place: Place,
     /// A step moved the place since the timeline last drew: it keeps the cursor in view.
@@ -231,6 +234,7 @@ impl MicromouseGuiApp {
             starter: Starter::new(),
             playing: false,
             playback_speed: 1.0,
+            moved_s: None,
             place: Place::Live,
             stepped: false,
             trail_mode: TrailColorMode::RunProgress,

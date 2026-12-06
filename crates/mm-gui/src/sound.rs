@@ -11,7 +11,7 @@ use crate::recording::{KeepSound, Recording};
 use crate::theme::C;
 use crate::timeline::link::Place;
 use eframe::egui::{self, RichText};
-use eventfull_audio_out::CpalOut;
+use eventfull_audio_out::{CpalOut, OutputSettings};
 use eventfull_player::{AudioOut, Extent, NoVideo, Player, PlayerInput, PlayerSettings};
 use eventfull_store::{MemoryHeld, Store, StoreError};
 use eventfull_time::{ClockKey, Tick, TickSpan};
@@ -150,7 +150,7 @@ impl Sound {
 
     /// The sound on the system's default device, or quiet saying why it did not open.
     pub(crate) fn on_default_device() -> Self {
-        let device = CpalOut::open_default()
+        let device = CpalOut::open_default(OutputSettings::default())
             .map(|out| Arc::new(out) as Arc<dyn AudioOut>)
             .map_err(|e| format!("No sound device: {e}"));
         Self::new(device, Arc::new(SystemPlayClock::new()))
@@ -344,15 +344,17 @@ impl Sound {
     }
 }
 
-/// Keeps `player` behind the live edge `edge` of the run from `start`: it starts `lag` ticks behind the edge, and
-/// again once it falls more than `lag_max` behind. While the run is younger than `lag`, the player waits at its start,
-/// paused: false.
+/// Keeps `player` behind the live edge `edge` of the run from `start`: the sound it gives the device starts `lag` ticks
+/// behind the edge, and again once it falls more than `lag_max` behind. The player starts the sound its device's
+/// latency ahead of the playhead, so the playhead trails the edge by that latency more. While the run is younger than
+/// `lag`, the player waits at its start, paused: false.
 fn keep_live(player: &mut Player, start: Tick, edge: Tick, lag: i64, lag_max: i64) -> bool {
-    let behind = edge.0.saturating_sub(player.position().0);
+    let latency = i64::try_from(player.latency().as_nanos()).unwrap_or(i64::MAX);
+    let behind = edge.0.saturating_sub(player.position().0).saturating_sub(latency);
     if player.speed().is_some() && behind <= lag_max {
         return true;
     }
-    let from = Tick(edge.0.saturating_sub(lag));
+    let from = Tick(edge.0.saturating_sub(lag).saturating_sub(latency));
     if from < start {
         if player.speed().is_some() {
             player.pause();

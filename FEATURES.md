@@ -314,7 +314,12 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 
 - ✅ **GUI-1 playback**
   - Play, pause, step, speed presets, timeline scrubbing, gradient trail, wall editor.
-  - Where: `crates/mm-gui/src/main.rs`.
+  - Play moves the cursor by each frame's own time on the wall clock, from the frame after the press: it never
+    stands and never jumps by a guessed frame time. With sound, the cursor joins the sound heard without a step.
+  - Where: `crates/mm-gui/src/main.rs`; `crates/mm-gui/src/panels.rs` (`advance_playback`, `moved_s`).
+  - Tested: `play_after_a_pause_moves_the_replay_cursor_from_the_next_frame_by_its_time`,
+    `play_after_a_pause_moves_the_live_cursor_from_the_next_frame_by_its_time`, frame by frame on an injected clock
+    and a paced sound device.
 - ✅ **GUI-2 egui-036**
   - eframe and egui 0.36 on wgpu, the version eventfull's timeline needs.
   - Where: `crates/mm-gui/src/main.rs` (`App::ui`, `Panel`).

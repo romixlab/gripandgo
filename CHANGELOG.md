@@ -20,6 +20,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- Takes eventfull 83283425: play joins the sound heard, and the sound device's period is a setting (GUI-1).
 - mmsim-gui's run keys are Run menu actions; messages show in the bottom bar, not a banner (GUI-20).
 - Live sound starts 25 ms behind the live edge, not 100 ms; it restarts past 100 ms, not 400 (GUI-14).
 - Runs of one tape lie one after another on its time axis; `mmsim sweep --run-gap-s` sets the gap (SIM-5).
@@ -45,6 +46,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- Play after a pause moves the cursor from the next frame by its time, not standing, then jumping (GUI-1).
 - Live lanes draw their newest sample in its own frame, playing or stepping; takes eventfull 9055c2a1 (GUI-3).
 - A tape that does not open says the eventfull store failed, not that it refused a write (SIM-5).
 - State lanes draw nothing between two runs: each run is shown over its own span (SIM-5).
