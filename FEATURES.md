@@ -12,7 +12,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     the end of a step is taken in that step, so an advance that ends on a tick holds its sensor sample.
   - An advance by a time keeps the part of a step left over for the next one, so frames of 1/60 s run the time asked.
     Stepping by whole steps (`advance_steps`, the step keys) takes exactly the steps asked.
-  - Where: `crates/mm-core/src/physics.rs`, `sim.rs`.
+  - Where: `crates/mm-core/src/physics/mod.rs`, `sim.rs`.
   - Tested: `the_solver_ticks_every_twentieth_physics_step_for_a_whole_run`,
     `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`, `frames_of_a_sixtieth_of_a_second_run_the_time_asked`.
 - ✅ **SIM-2 cad-chassis**
@@ -110,7 +110,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - ✅ **SIM-7 typed-physics**
   - The physics engine and sensor model carry exact_units f32 quantities (`Fixed<_, One, f32>`) instead of suffixed
     f32 fields: same numbers, units checked by the compiler, spl `exact-units-quantity` findings gone from
-    `physics.rs` and `sensor.rs`.
+    `physics/mod.rs` and `sensor.rs`.
   - Lengths name their quantity as the contract's do; positions are points from the maze's corner. Integrated and
     computed values are `MaybeNan`; the contract's edge refuses a NaN.
   - Lateral acceleration in g is in standard gravities (`Gravities`, exact_units' `StandardGravity`, g_n), not a
@@ -119,7 +119,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     trigonometry on its values.
   - The robot profile's TOML is unchanged. The session's settings and summary stay plain numbers; runs are kept
     on the tape (SIM-5).
-  - Where: `crates/mm-core/src/quantity.rs`, `physics.rs`, `sensor.rs`, `contract.rs`.
+  - Where: `crates/mm-core/src/quantity.rs`, `physics/mod.rs`, `sensor.rs`, `contract.rs`.
   - Tested: the workspace tests, `a_physics_rate_that_is_no_number_is_refused`; runs of the C, C++ and built-in
     solvers gave byte-identical CSV, replay and summary.
 - ✅ **SIM-8 yaw-acceleration-limit**
@@ -135,7 +135,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `motor_force_max` (1 mN steps, at least 0.25 N) and `yaw_inertia` (1 g·mm² steps). C ABI version 3 has them
     as `motor_force_max_mn` and `yaw_inertia_g_mm2`; `micromouse_units.h` converts with `mm_from_nano`. A host on
     contract w1.0 sends neither, and a solver reads 0.
-  - Where: `crates/mm-core/src/physics.rs` (`step_vehicle_physics`, `RobotProfile::motor_force`, `yaw_inertia`),
+  - Where: `crates/mm-core/src/physics/mod.rs` (`step_vehicle_physics`, `RobotProfile::motor_force`, `yaw_inertia`),
     `contract.rs` (`config`).
   - Tested: `the_yaw_acceleration_limit_follows_motor_force_track_and_inertia`,
     `a_spin_reaches_its_yaw_rate_sooner_than_the_old_58_rad_per_s2_cap_allowed`,
@@ -150,7 +150,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     its line and gains speed later.
   - The reference solver's runs with the classic mouse change by 7 ms at most: APEC 10.28 s to the goal, a 7.10 s
     fast run, over at 39.7 s; the maze of seed 2026 18.18 s, 11.04 s, 63.5 s. Neither hits a wall.
-  - Where: `crates/mm-core/src/physics.rs` (`share_wheels`, `wheel_force_bounds`, `step_vehicle_physics`).
+  - Where: `crates/mm-core/src/physics/mod.rs` (`share_wheels`, `wheel_force_bounds`, `step_vehicle_physics`).
   - Tested: `a_turn_while_speeding_up_takes_its_share_of_the_motors_first`,
     `the_commands_accel_caps_each_wheels_rim_and_the_turn_comes_first`,
     `the_yaw_acceleration_limit_follows_motor_force_track_and_inertia`.
@@ -161,7 +161,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - A rolling robot thus gets `f_roll` more than its speed servo asks and loses no speed to its tyres. With the
     bundled profiles' coefficient of 0.015, `f_roll` is 14 mN for the classic mouse.
   - Fix: the body's force is the tyres' force less `f_roll`; the motors still pay for it within their bounds.
-  - Where: `crates/mm-core/src/physics.rs` (`step_vehicle_physics`: `f_roll` and `fx_dem` in step 3, `dvx_dt` in
+  - Where: `crates/mm-core/src/physics/mod.rs` (`step_vehicle_physics`: `f_roll` and `fx_dem` in step 3, `dvx_dt` in
     step 6).
 - ✅ **SIM-11 maze-posts**
   - A post stands at every corner where cells meet, unless the maze leaves it out. `Maze::absent_posts` lists the
@@ -209,7 +209,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The tape's `record::Robot` (mm-core w2.1) carries them as `record::Acoustics`. A run recorded before has none
     and sounds as the defaults. `RecordedRun::robot` gives a run's profile back; `RecordedRun::goals` gives every
     goal arrival.
-  - Where: `crates/mm-core/src/record.rs` (`Acoustics`, `Robot`), `physics.rs` (`RobotProfile`),
+  - Where: `crates/mm-core/src/record.rs` (`Acoustics`, `Robot`), `physics/mod.rs` (`RobotProfile`),
     `crates/mm-tape/src/read.rs`.
   - Tested: `a_profile_without_acoustics_sounds_as_the_defaults_and_its_table_sets_them`,
     `a_robot_record_gives_its_profile_back_and_an_old_one_the_default_acoustics`,
