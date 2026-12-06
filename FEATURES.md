@@ -237,6 +237,11 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `full_power_on_a_slippery_floor_spins_the_wheels`, `a_sideways_slide_loses_energy_and_stops_at_its_kinetic_grip`,
     `a_robot_holds_a_power_over_slide_with_its_rims_at_speed_over_cosine`,
     `each_bundled_robot_holds_slides_of_50_degrees_or_more`.
+- 📋 **SIM-16 libm-transcendentals**
+  - The physics computes `sin_cos`, `atan2`, `powf` and `hypot` with the standard library, whose results may differ
+    between platforms and toolchains. These calls go through `libm`, so a run is bit for bit the same everywhere.
+  - Every blessed run and fingerprint changes once, in the same commit.
+  - Where: `crates/mm-core/src/physics/`.
 
 ## Solvers (`SDK`)
 
