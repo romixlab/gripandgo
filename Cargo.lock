@@ -2665,6 +2665,7 @@ name = "mm-builtin"
 version = "0.2.0"
 dependencies = [
  "mm-core",
+ "rust-kansei-solver",
  "rust-reference-solver",
 ]
 
@@ -3815,6 +3816,16 @@ name = "roxmltree"
 version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
+
+[[package]]
+name = "rust-kansei-solver"
+version = "0.2.0"
+dependencies = [
+ "micromouse-sdk",
+ "mm-core",
+ "mm-launch",
+ "rust-reference-solver",
+]
 
 [[package]]
 name = "rust-reference-solver"

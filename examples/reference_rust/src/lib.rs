@@ -9,71 +9,109 @@
 //! 2. Return: from the goal back to the start the same way. Where a way through cells not yet seen looks as short as
 //!    the known one, the robot takes it, and so explores cells that may lie on a shorter path at little cost.
 //! 3. Fast run: the quickest line over walls seen to be open, driven fast (`plan.rs`). It runs diagonally through
-//!    zig-zags and turns wide where the walls leave room. With [`Options::kansei`] it drifts through its corners,
-//!    the tyres sliding (`kansei.rs`).
+//!    zig-zags and turns wide where the walls leave room.
 //!
 //! The robot commits only to a cell whose walls it has all seen, so it never drives into a wall it has yet to find.
 //! `sense.rs` reads the walls from the rangefinders, and `drive.rs` drives the route. `main.rs` serves the solver to
 //! the simulator as a program of its own. `mmsim` and `mmsim-gui` link this library and serve the solver inside their
 //! own process (`mm-builtin`), as the tests do (`tests/it/solves_mazes.rs`).
+//!
+//! Another solver can drive the fast run its own way on this library: a [`FastRun`] reshapes the planned line and
+//! may answer a tick of the fast run with a command of its own. The reference solver drives the line as planned
+//! ([`Grip`]); the kansei solver (`examples/kansei_rust`) drifts through the corners.
 
 mod drive;
 mod geometry;
-mod kansei;
 mod maze;
 mod plan;
 mod sense;
-mod units;
+pub mod units;
 
-use drive::{Doing, Driving, FAST, Motion, Route, SEARCH};
-use geometry::{Geometry, Pose};
-use kansei::Kansei;
+pub use drive::{LineTick, Motion, SAMPLE_M, Sample, YAW_RATE_MAX};
+pub use geometry::{Geometry, wrap};
+pub use plan::{Clearance, Kind, Plan};
+
+use drive::{Doing, Driving, FAST, Route, SEARCH};
+use geometry::Pose;
 use maze::{Dir, Wall, WallMap};
 use micromouse_sdk::MicromouseSolver;
 use micromouse_sdk::mm_api::{
     Cell, Command, ConfigOwned, Period, Phase, ReplyOwned, SensorFrame, SolverFault,
 };
+use std::fmt::Debug;
 use units::mps;
 
 /// The solver's name, as it reports it.
 pub const NAME: &str = "Rust Reference Solver (flood fill)";
-/// The solver's name with [`Options::kansei`], as it reports it.
-pub const KANSEI_NAME: &str = "Rust Reference Solver (kansei drift)";
 
 /// The route holds at most this many cells ahead of the robot's: enough to drive on without slowing, few enough to
 /// take each decision with what the robot has just seen.
 const PLAN_AHEAD_CELLS: usize = 3;
 
-/// How the solver drives.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Options {
-    /// The fast run drifts through its corners, the body turned into each turn and the tyres sliding, where the
-    /// walls leave room (`kansei.rs`). The drift is for the show: the fast run takes about as long.
-    pub kansei: bool,
+/// How a solver on this library drives its fast run: the search and the way back stay the reference solver's.
+///
+/// The solver plans the fast run's line, hands it to [`FastRun::prepare`] and drives it. At each tick of the fast
+/// run it works out how it would follow the line and asks [`FastRun::drive`] first. A fresh clone of the solver's
+/// `FastRun` drives each run.
+pub trait FastRun: Clone + Debug + Send {
+    /// The solver's name, as it reports it.
+    fn name(&self) -> &'static str;
+
+    /// Prepares to drive `plan`, the fast run's line, with the robot of `geometry`; it may reshape the line.
+    /// `clearance` says where the robot's footprint clears the walls the solver has seen.
+    fn prepare(&mut self, plan: &mut Plan, geometry: &Geometry, clearance: &Clearance<'_>);
+
+    /// The command for a tick of the fast run, or `None` to follow the line as planned.
+    ///
+    /// # Errors
+    ///
+    /// [`SolverFault::BadAnswer`] when the command does not fit the contract.
+    fn drive(&mut self, tick: &LineTick<'_>) -> Result<Option<Command>, SolverFault>;
 }
 
-/// The reference solver, between runs or in one.
+/// The reference solver's fast run: the line as planned, the tyres gripping.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Grip;
+
+impl FastRun for Grip {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    fn prepare(&mut self, _plan: &mut Plan, _geometry: &Geometry, _clearance: &Clearance<'_>) {}
+
+    fn drive(&mut self, _tick: &LineTick<'_>) -> Result<Option<Command>, SolverFault> {
+        Ok(None)
+    }
+}
+
+/// The reference solver, between runs or in one, driving its fast run as `F` says.
 #[derive(Debug, Default)]
-pub struct Solver {
-    options: Options,
-    run: Option<Run>,
+pub struct Solver<F: FastRun = Grip> {
+    fast_run: F,
+    run: Option<Run<F>>,
 }
 
 impl Solver {
-    /// A solver before its first run, with the default options: no drift.
+    /// The reference solver before its first run.
     pub fn new() -> Self {
         Self::default()
     }
+}
 
-    /// A solver before its first run, driving with `options`.
-    pub fn with(options: Options) -> Self {
-        Self { options, run: None }
+impl<F: FastRun> Solver<F> {
+    /// A solver before its first run, driving its fast run as `fast_run` says.
+    pub const fn with(fast_run: F) -> Self {
+        Self {
+            fast_run,
+            run: None,
+        }
     }
 }
 
 /// One run: the maze as the solver knows it and what the robot is doing.
 #[derive(Debug)]
-struct Run {
+struct Run<F: FastRun> {
     geometry: Geometry,
     tick_period: Period,
     start: Cell,
@@ -85,18 +123,14 @@ struct Run {
     /// The cell the robot was in at the last tick.
     cell: Cell,
     /// The fast run's plan: how many moves it has and how long it should take, in seconds.
-    fast_run: Option<(usize, f32)>,
-    /// How the solver drives.
-    options: Options,
+    planned: Option<(usize, f32)>,
+    /// How the fast run is driven.
+    fast_run: F,
 }
 
-impl MicromouseSolver for Solver {
-    fn name(&self) -> &'static str {
-        if self.options.kansei {
-            KANSEI_NAME
-        } else {
-            NAME
-        }
+impl<F: FastRun> MicromouseSolver for Solver<F> {
+    fn name(&self) -> &str {
+        self.fast_run.name()
     }
 
     fn init(&mut self, config: &ConfigOwned) -> Result<(), SolverFault> {
@@ -122,8 +156,8 @@ impl MicromouseSolver for Solver {
             route: Route::at(config.start),
             driving: SEARCH.within_grip(&geometry),
             cell: config.start,
-            fast_run: None,
-            options: self.options,
+            planned: None,
+            fast_run: self.fast_run.clone(),
         });
         Ok(())
     }
@@ -145,7 +179,7 @@ impl MicromouseSolver for Solver {
     }
 }
 
-impl Run {
+impl<F: FastRun> Run<F> {
     /// One tick: map what the sensors see, plan, and drive.
     fn step(&mut self, frame: &SensorFrame) -> Result<(Command, String), SolverFault> {
         let pose = Pose::of(frame);
@@ -191,12 +225,13 @@ impl Run {
             lateral_mps: mps(frame.odometry.lateral_speed),
             slipping: frame.slipping,
         };
+        let fast_run = &mut self.fast_run;
         let (command, doing) = self.route.drive(
             &self.geometry,
-            &pose,
-            &motion,
+            (&pose, &motion),
             &self.driving,
             self.tick_period,
+            |tick| fast_run.drive(tick),
         )?;
         Ok((command, self.status(doing)))
     }
@@ -237,13 +272,8 @@ impl Run {
     /// Sets out on the fast run from the start: the quickest line to the goal over walls seen to be open.
     fn plan_fast_run(&mut self, pose: &Pose) -> Result<(), SolverFault> {
         let driving = FAST.within_grip(&self.geometry);
-        let kansei = self
-            .options
-            .kansei
-            .then(|| Kansei::of(&self.geometry))
-            .flatten();
-        let limits = plan::Limits::of(&driving, &self.geometry).drifting(kansei);
-        let plan = plan::fast_run(
+        let limits = plan::Limits::of(&driving, &self.geometry);
+        let mut plan = plan::fast_run(
             &self.map,
             &self.geometry,
             limits,
@@ -251,9 +281,10 @@ impl Run {
             &self.goals,
         )
         .ok_or(SolverFault::Unsupported)?;
-        self.fast_run = Some((plan.moves.len(), plan.estimate_s));
-        self.route =
-            Route::planned(&self.geometry, plan.line, kansei).ok_or(SolverFault::Unsupported)?;
+        let clearance = Clearance::new(&self.map, &self.geometry);
+        self.fast_run.prepare(&mut plan, &self.geometry, &clearance);
+        self.planned = Some((plan.moves.len(), plan.estimate_s));
+        self.route = Route::planned(&self.geometry, plan.line).ok_or(SolverFault::Unsupported)?;
         self.driving = driving;
         self.phase = Phase::SpeedRun;
         Ok(())
@@ -272,7 +303,7 @@ impl Run {
             Doing::Driving => "driving",
         };
         let cells = self.map.flood(targets).get(self.cell);
-        match self.fast_run {
+        match self.planned {
             Some((moves, estimate_s)) if self.phase == Phase::SpeedRun => {
                 format!("{phase}, {moves} moves in {estimate_s:.1} s: {doing}, {cells} cells to go")
             }

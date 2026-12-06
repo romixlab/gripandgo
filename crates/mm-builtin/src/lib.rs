@@ -4,9 +4,9 @@
 //! [`Builtin::link`] serves a fresh instance with `micromouse_sdk`'s in-process server and connects the simulator's
 //! client to it ([`SolverLink::in_process`]), so every call crosses the `wire_weaver` API as it would on a socket.
 //!
-//! `mmsim run --algo reference_rust` runs the reference solver this way; `--algo reference_rust_kansei` runs it with
-//! its fast run drifting through the corners. Building it from source and starting it as a
-//! program stays possible: `mmsim run --algo examples/reference_rust`.
+//! `mmsim run --algo reference_rust` runs the reference solver this way; `--algo kansei_rust` runs the kansei solver,
+//! whose fast run drifts through the corners. Building either from source and starting it as a program stays
+//! possible: `mmsim run --algo examples/reference_rust`.
 
 use mm_core::solver::{BUILTIN_DEMO_NAME, SolverError, SolverLink};
 
@@ -41,15 +41,13 @@ pub const REFERENCE: Builtin = Builtin {
     serve: || SolverLink::in_process(rust_reference_solver::Solver::new()),
 };
 
-/// The reference solver with its fast run drifting through the corners, the tyres sliding: kansei drift.
-pub const REFERENCE_KANSEI: Builtin = Builtin {
-    id: "reference_rust_kansei",
-    name: rust_reference_solver::KANSEI_NAME,
-    about: "the reference solver; its fast run drifts through the corners",
-    serve: || {
-        let options = rust_reference_solver::Options { kansei: true };
-        SolverLink::in_process(rust_reference_solver::Solver::with(options))
-    },
+/// The kansei solver: the reference solver's search, with a fast run that drifts through the corners, the tyres
+/// sliding.
+pub const KANSEI: Builtin = Builtin {
+    id: "kansei_rust",
+    name: rust_kansei_solver::NAME,
+    about: "the reference solver's search; its fast run drifts through the corners",
+    serve: || SolverLink::in_process(rust_kansei_solver::solver()),
 };
 
 /// The demo: it cruises down corridors and turns where blocked, without a map. The simulator falls back to it when the
@@ -62,7 +60,7 @@ pub const DEMO: Builtin = Builtin {
 };
 
 /// Every built-in solver, the ones that solve the maze first.
-pub const ALL: [&Builtin; 3] = [&REFERENCE, &REFERENCE_KANSEI, &DEMO];
+pub const ALL: [&Builtin; 3] = [&REFERENCE, &KANSEI, &DEMO];
 
 /// The built-in solver `id` names, ASCII case ignored.
 pub fn find(id: &str) -> Option<&'static Builtin> {
@@ -108,9 +106,10 @@ mod tests {
     fn find_takes_ids_in_any_case_and_nothing_else() {
         assert_eq!(find("reference_rust").map(|b| b.name), Some(REFERENCE.name));
         assert_eq!(find("DEMO").map(|b| b.name), Some(DEMO.name));
-        assert_eq!(
-            find("reference_rust_kansei").map(|b| b.name),
-            Some(REFERENCE_KANSEI.name)
+        assert_eq!(find("kansei_rust").map(|b| b.name), Some(KANSEI.name));
+        assert!(
+            find("reference_rust_kansei").is_none(),
+            "the kansei solver's old id is gone"
         );
         assert!(find("builtin").is_none(), "the demo's old id is gone");
         assert!(find("examples/reference_rust").is_none());

@@ -99,7 +99,7 @@ The simulator computes in floats and converts at the edge of the contract. It ro
 
 `mmsim` and `mmsim-gui` take a solver as a path and start it in a process of its own. A crash or a hang in the solver then ends that process and leaves the simulator running. The simulator and the solver process talk over a local socket, a Unix domain socket in the user's runtime directory.
 
-Three solvers are built into the simulator and need no path: the reference solver, the reference solver with kansei drift, and the demo. They run inside the simulator's process, ready at once, with nothing to build.
+Three solvers are built into the simulator and need no path: the reference solver, the kansei solver, and the demo. They run inside the simulator's process, ready at once, with nothing to build.
 
 | Solver | What the simulator does |
 |---|---|
@@ -108,7 +108,7 @@ Three solvers are built into the simulator and need no path: the reference solve
 | `.so` | Runs the library in the solver host. |
 | `Cargo.toml`, or a Rust crate's directory | Builds the crate with `cargo build --release` and runs its binary. |
 | `reference_rust`, or "Rust Reference Solver (flood fill)" in `mmsim-gui` | Runs the built-in reference solver inside the simulator, with no process. |
-| `reference_rust_kansei`, or "Rust Reference Solver (kansei drift)" in `mmsim-gui` | Runs the built-in reference solver with its fast run drifting through the corners. |
+| `kansei_rust`, or "Rust Kansei Solver (drift)" in `mmsim-gui` | Runs the built-in kansei solver, whose fast run drifts through the corners, inside the simulator. |
 | `demo`, or "Built-in Demo (Corridor Cruiser)" in `mmsim-gui` | Runs the built-in demo solver inside the simulator, with no process. |
 
 ```mermaid

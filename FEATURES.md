@@ -264,38 +264,36 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `the_run_in_process_is_the_run_of_the_program`: a whole run served in process equals the run of the program.
     The summary, the answer at every tick and the pose at every physics step are the same.
 - ✅ **SDK-7 kansei-drift**
-  - An option of the reference solver, off by default: its fast run drifts through the corners. Where a corner
-    starts, the robot flicks its body into the turn faster than the tyres' static grip holds, so they slide. It
-    holds the body 20 degrees into the turn while the slide carries it round, turns it back over the corner's last
-    40 %, and grips again on the straight after it. The search and the return grip as before.
-  - Planned from the contract's robot: a drifted corner is nearly an arc, with short clothoids, at a speed that
-    85 % of the kinetic grip holds sideways. The robot's footprint, turned by the drift and 12 mm larger, is swept
-    along it; where that touches a wall or a post, or the corner is slower than `grip / 16 rad/s`, the corner
-    grips. The flick asks for 2.5 times the yaw rate the static grip holds, with each rim accelerating as fast as
-    the motors' yaw bound asks (SIM-8); a host on contract w1.0 does not say that bound, so every corner grips.
-  - The robot gives a drift up when the flick turns the body 0.15 rad past the line before the tyres slide, or the
-    slide carries it 8 mm off the line; it catches the line and grips through the rest of the run.
-  - With the classic mouse, kansei on (off): APEC fast run 3.96 s (4.08 s), over at 36.1 s (36.2 s); seed 2026
-    5.72 s (5.82 s), 57.4 s (57.5 s). The tyres slide at up to 17 and 19 degrees. No hits on the bundled mazes and
-    seeds 1 to 40; the heavy prototype drifts without hits too. With kansei off every run is bit for bit as before.
-  - The featherweight racer's fan presses it down with a force the contract does not carry, so its tyres grip
-    harder than planned: it gives the drift up in its first corner, and touches a wall for one step on the Quick
-    Sprint maze.
-  - `mmsim run --algo reference_rust_kansei` and "Rust Reference Solver (kansei drift)" in `mmsim-gui` run it
-    (SDK-6); `Solver::with(Options { kansei: true })` in a program of its own.
-  - Where: `examples/reference_rust/src/kansei.rs`, the drifted turns in `src/plan.rs`, the stages in `src/drive.rs`.
-  - Tested: `a_drifted_corner_slides_and_grips_again_after_it` (one corner slides at over 10 degrees, the tyres
-    grip for the last 0.3 s), `it_solves_the_apec_classic_maze_gripping_and_drifting`,
-    `it_solves_a_random_maze_gripping_and_drifting` (no hits; the drifted fast run slides and is within 10 % of the
-    gripping one, which never slides), `only_a_drifting_plan_turns_the_body_from_its_line`,
-    `the_robot_flicks_slides_and_after_a_slide_off_the_line_grips`; all three robots on the bundled mazes and the
-    classic mouse on seeds 1 to 40 by hand.
+  - The kansei solver, a solver of its own (`examples/kansei_rust`, crate `rust-kansei-solver`): the reference
+    solver's search and planning through its library, with a fast run that drifts through the corners. The
+    reference solver has no kansei option any more; its runs are bit for bit as before (`blessed_runs`).
+  - Before the run, each corner is redrawn as a straight, an arc and a straight between the same ends, driven at
+    the speed the kinetic grip holds on the arc. The body is to turn up to 35 degrees into the turn along the arc
+    and back over its last part. The footprint so turned, 8 mm larger, must clear every wall and post; else the
+    corner keeps the reference clothoid and grips.
+  - The robot flicks where a drifted corner starts, holds the body's angle from the line while the tyres slide,
+    keeps its line with its speed, and turns the body back along the line. It gives the corner's drift up when it
+    slides 25 mm off the line or the slip passes 34 degrees, and grips to the corner's end.
+  - The solver reads only the contract: the robot's size, tyre friction and motors, odometry and `slipping`.
+  - With the classic mouse: drifts of 15 to 42 degrees, no hits on the four bundled mazes and seeds 1 to 3.
+    The heavy prototype drifts without hits on APEC and Quick Sprint, and touches a wall once on the All-Japan
+    Slalom and on the Cornering Benchmark. The featherweight racer touches walls on all four (1 to 6 steps).
+  - The physics limits the angle: in a slide every force, the yaw torque included, is scaled to the kinetic
+    grip against a lateral demand of `m * vy / 14 ms`, so the body keeps about a quarter of its yaw authority
+    at 20 degrees. A drift's angle is built mostly in the flick.
+  - `mmsim run --algo kansei_rust` and "Rust Kansei Solver (drift)" in `mmsim-gui` run it built in (SDK-6);
+    `mmsim run --algo examples/kansei_rust` builds and starts its program.
+  - Where: `examples/kansei_rust/src/corner.rs` (the arcs), `src/stage.rs` (the stages), `src/lib.rs` (the
+    driving); the reference solver's `FastRun` trait in `examples/reference_rust/src/lib.rs`.
+  - Tested: `tests/it/drifts.rs` starts the solver's program through `mm-launch` on the bundled mazes and
+    generated seeds: no hits, at least two drifts past 10 degrees, the largest past 15; unit tests of the arcs,
+    the drift profile and the stages.
 - ✅ **SDK-6 builtin-solvers**
-  - The reference solver, the reference solver with kansei drift (SDK-7) and the demo are built into `mmsim` and
+  - The reference solver, the kansei solver (SDK-7) and the demo are built into `mmsim` and
     `mmsim-gui`: ready at once, with no build step.
     `micromouse-sdk`'s in-process server serves each in the simulator's process. The simulator calls it over the
     contract, as it calls a solver in a process of its own.
-  - `mmsim run --algo reference_rust`, `--algo reference_rust_kansei` and `--algo demo` run them; `mmsim algo list`
+  - `mmsim run --algo reference_rust`, `--algo kansei_rust` and `--algo demo` run them; `mmsim algo list`
     lists them under "Built in".
     Solvers of the user's and the C, C++ and Rust templates are built from source and started as before.
   - `mmsim-gui` lists them in its solver list, marked built-in, after the private solvers and before the templates.

@@ -122,7 +122,7 @@ struct RunArgs {
     #[arg(long, default_value_t = 42)]
     seed: u64,
 
-    /// A built-in solver (`reference_rust`, `reference_rust_kansei`, `demo`), a solver path (`.c`, `.cpp`, `Cargo.toml`, crate dir,
+    /// A built-in solver (`reference_rust`, `kansei_rust`, `demo`), a solver path (`.c`, `.cpp`, `Cargo.toml`, crate dir,
     /// `.so`) or an `examples/` name (`rust_template`)
     #[arg(short, long, default_value = "demo")]
     algo: String,

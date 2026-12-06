@@ -59,7 +59,7 @@ pub(crate) fn kg_m2(inertia: MomentOfInertia) -> f32 {
 }
 
 /// A contract speed in m/s.
-pub(crate) fn mps(speed: Speed) -> f32 {
+pub fn mps(speed: Speed) -> f32 {
     real(speed)
 }
 
@@ -73,7 +73,7 @@ pub(crate) fn mps2(accel: Acceleration) -> f32 {
 /// # Errors
 ///
 /// [`SolverFault::BadAnswer`] for a speed that is no number or past the contract's ±2 147 m/s.
-pub(crate) fn speed(mps: f32) -> Result<Speed, SolverFault> {
+pub fn speed(mps: f32) -> Result<Speed, SolverFault> {
     Fixed::<units::Speed, One, f32>::try_new(mps)
         .ok()
         .and_then(|v| v.to_rounded::<Micro, i32>(ROUNDING))
@@ -85,7 +85,7 @@ pub(crate) fn speed(mps: f32) -> Result<Speed, SolverFault> {
 /// # Errors
 ///
 /// [`SolverFault::BadAnswer`] for an acceleration that is no number or past the contract's ±2 147 km/s².
-pub(crate) fn acceleration(mps2: f32) -> Result<Acceleration, SolverFault> {
+pub fn acceleration(mps2: f32) -> Result<Acceleration, SolverFault> {
     Fixed::<units::Acceleration, One, f32>::try_new(mps2)
         .ok()
         .and_then(|v| v.to_rounded::<Milli, i32>(ROUNDING))
@@ -97,7 +97,7 @@ pub(crate) fn acceleration(mps2: f32) -> Result<Acceleration, SolverFault> {
 /// # Errors
 ///
 /// [`SolverFault::BadAnswer`] for a rate that is no number or past the contract's ±2 147 rad/s.
-pub(crate) fn yaw_rate(rad_per_s: f32) -> Result<YawRate, SolverFault> {
+pub fn yaw_rate(rad_per_s: f32) -> Result<YawRate, SolverFault> {
     Fixed::<units::AngularVelocity, One, f32>::try_new(rad_per_s)
         .ok()
         .and_then(|v| v.to_rounded::<Micro, i32>(ROUNDING))
