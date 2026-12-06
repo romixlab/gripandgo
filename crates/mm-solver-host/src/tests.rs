@@ -18,7 +18,7 @@ fn layout() -> Vec<(String, usize)> {
     let mut out = Vec::new();
     fields!(out, MmCell: col, row);
     fields!(out, MmRobot: length_um, width_um, wheel_track_um, wheelbase_um, mass_mg, mu_static_milli, mu_kinetic_milli,
-        motor_force_max_mn, yaw_inertia_g_mm2);
+        motor_force_max_mn, yaw_inertia_g_mm2, downforce_mn);
     fields!(out, MmConfig: maze_width, maze_height, goal_count, start, goals, cell_size_um, wall_thickness_um,
         step_period_us, robot, absent_posts);
     fields!(out, MmRanges: front_um, front_left_um, front_right_um, left_um, right_um);
@@ -221,6 +221,7 @@ fn the_c_config_carries_a_bit_for_each_post() {
         mu_kinetic: mm_api::Friction::bounded(600),
         motor_force_max: mm_api::Force::bounded(1_350),
         yaw_inertia: mm_api::MomentOfInertia::bounded(72_000),
+        downforce: mm_api::Force::bounded(400),
     };
     let centre = post_index(16, 8, 8);
     let absent_posts = (0..17 * 17).map(|i| i == centre).collect();
@@ -244,6 +245,7 @@ fn the_c_config_carries_a_bit_for_each_post() {
     );
     assert_eq!(c.robot.motor_force_max_mn, 1_350);
     assert_eq!(c.robot.yaw_inertia_g_mm2, 72_000);
+    assert_eq!(c.robot.downforce_mn, 400, "the downforce in mN");
     config.absent_posts = Vec::new();
     let c = MmConfig::from_config(&config).unwrap();
     assert!(

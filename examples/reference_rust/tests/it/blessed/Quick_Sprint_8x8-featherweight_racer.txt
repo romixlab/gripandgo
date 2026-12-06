@@ -1,1 +1,1 @@
-Quick Sprint 8x8 with featherweight_racer: digest 08bf923ca5901d77, first arrival Some(6.3630004) s, over at 17.341002 s, 0 collisions
+Quick Sprint 8x8 with featherweight_racer: digest cb174a8fa5e088fc, first arrival Some(6.3630004) s, over at 17.321001 s, 0 collisions

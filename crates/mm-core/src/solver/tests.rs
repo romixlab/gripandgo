@@ -131,6 +131,7 @@ fn config(maze_width: u8) -> ConfigOwned {
             mu_kinetic: mm_api::Friction::bounded(800),
             motor_force_max: mm_api::Force::bounded(1_350),
             yaw_inertia: mm_api::MomentOfInertia::bounded(120_000),
+            downforce: mm_api::Force::bounded(0),
         },
         absent_posts: Vec::new(),
     }

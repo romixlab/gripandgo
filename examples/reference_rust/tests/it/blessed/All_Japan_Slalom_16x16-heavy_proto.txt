@@ -1,1 +1,1 @@
-All-Japan Slalom 16x16 with heavy_proto: digest 78616db45d3eede4, first arrival Some(13.814001) s, over at 31.321001 s, 0 collisions
+All-Japan Slalom 16x16 with heavy_proto: digest 06ad0b4a73cad652, first arrival Some(14.1) s, over at 31.981 s, 0 collisions

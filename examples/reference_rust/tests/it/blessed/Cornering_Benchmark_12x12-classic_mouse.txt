@@ -1,1 +1,1 @@
-Cornering Benchmark 12x12 with classic_mouse: digest ca8aaf71f0381249, first arrival Some(8.867001) s, over at 23.021002 s, 0 collisions
+Cornering Benchmark 12x12 with classic_mouse: digest 596513417d5af357, first arrival Some(8.867001) s, over at 23.021002 s, 0 collisions

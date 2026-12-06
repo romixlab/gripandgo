@@ -1,1 +1,1 @@
-APEC Classic 16x16 with featherweight_racer: digest 0b3b535f52f137ab, first arrival Some(10.022) s, over at 35.661003 s, 0 collisions
+APEC Classic 16x16 with featherweight_racer: digest 9fc04b1d65a117f6, first arrival Some(10.022) s, over at 35.641003 s, 0 collisions

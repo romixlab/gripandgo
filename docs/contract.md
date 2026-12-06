@@ -16,6 +16,8 @@ A run makes two kinds of calls:
 
 The robot's build gives its size, mass, tyre friction, the motors' largest force and the body's yaw moment of inertia. From these a solver works out how hard the robot can turn: the motors push the wheels apart with a couple of `motor_force_max * wheel_track / 2`, and the yaw inertia turns that couple into a yaw acceleration. A host of contract version w1.0 sends no motor force or inertia, and a solver reads both as 0.
 
+The friction coefficients are the ones the physics applies at the robot's load: a heavier robot's tyres grip a little less than its profile's coefficients say, and the contract sends what is left. The grip limit is the coefficient times the force that presses the tyres onto the floor: the robot's weight and its `downforce`, a suction fan's pull. A robot without a fan has a downforce of 0, and a host of contract version w1.1 or older sends none, so a solver reads 0.
+
 A post stands at every corner where cells meet, unless the maze leaves it out. Some mazes leave out the post at the centre of the goal area, for example, so that a robot may cut across it. `Config::absent_posts` holds one flag for each post, `true` where the maze lacks it. The posts run row by row from the south and west to east within a row, from 0 at the maze's south-west corner, so a 16 by 16 maze has 17 × 17 flags; `post_index` gives a post's place. On the wire each flag is one bit. No wall meets an absent post.
 
 In C, `MmConfig::absent_posts` holds the same flags as bits, room for the largest maze, and `mm_post_absent(config, col, row)` reads one. A host of contract version w1.0 sends no flags, and then every post stands.

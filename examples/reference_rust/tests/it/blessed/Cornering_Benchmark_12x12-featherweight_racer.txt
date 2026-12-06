@@ -1,1 +1,1 @@
-Cornering Benchmark 12x12 with featherweight_racer: digest cb253d145b1998f6, first arrival Some(8.821) s, over at 22.681002 s, 0 collisions
+Cornering Benchmark 12x12 with featherweight_racer: digest 184e9ed638850405, first arrival Some(8.821) s, over at 22.681002 s, 0 collisions

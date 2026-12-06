@@ -56,12 +56,17 @@ typedef struct MmRobot {
     /** Between the axles, along. */
     int32_t wheelbase_um;
     uint32_t mass_mg;
+    /** The tyres' static friction coefficient at the robot's load: the grip limit is this times the weight and the
+     * downforce. */
     uint16_t mu_static_milli;
+    /** The tyres' sliding friction coefficient at the robot's load, once they slide. */
     uint16_t mu_kinetic_milli;
     /** The most force the motors give together, half at each wheel. */
     uint32_t motor_force_max_mn;
     /** The body's moment of inertia about its vertical axis through its centre of mass. */
     uint32_t yaw_inertia_g_mm2;
+    /** What presses the robot onto the floor besides its weight: a suction fan's pull; 0 without one. */
+    uint32_t downforce_mn;
 } MmRobot;
 
 /**

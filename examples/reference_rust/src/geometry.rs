@@ -151,6 +151,7 @@ mod tests {
                 mu_kinetic: Friction::bounded(600),
                 motor_force_max,
                 yaw_inertia,
+                downforce: Force::bounded(0),
             },
             absent_posts: Vec::new(),
         }

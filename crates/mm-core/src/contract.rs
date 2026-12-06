@@ -115,16 +115,19 @@ pub fn absent_posts(maze: &Maze) -> Vec<bool> {
 
 /// The robot's build as the contract's: the profile `robot` on the chassis `cad`.
 fn robot_build(robot: &RobotProfile, cad: &CadModel) -> Result<Robot, ConvertError> {
+    // the grip the physics applies, at the robot's load, not the profile's raw coefficients
+    let (mu_static, mu_kinetic) = robot.effective_grip();
     Ok(Robot {
         length: quantize("robot length", metres::<BodyLength>(cad.length_m))?,
         width: quantize("robot width", metres::<Width>(cad.width_m))?,
         wheel_track: quantize("wheel_track", robot.wheel_track(cad))?,
         wheelbase: quantize("wheelbase", robot.wheelbase(cad))?,
         mass: quantize("mass", robot.mass)?,
-        mu_static: quantize("mu_static", robot.mu_static)?,
-        mu_kinetic: quantize("mu_kinetic", robot.mu_kinetic)?,
+        mu_static: quantize("mu_static", mu_static)?,
+        mu_kinetic: quantize("mu_kinetic", mu_kinetic)?,
         motor_force_max: quantize("motor_force_max", robot.motor_force())?,
         yaw_inertia: quantize("yaw_inertia", robot.yaw_inertia(cad))?,
+        downforce: quantize("downforce", robot.applied_downforce())?,
     })
 }
 
@@ -282,6 +285,48 @@ mod tests {
             c.robot.motor_force_max.get(),
             250,
             "the 0.25 N the physics drives at least"
+        );
+    }
+
+    #[test]
+    fn the_config_carries_the_grip_and_downforce_the_physics_applies() {
+        let cad = CadModel::default_classic_chassis();
+        let maze = Maze::empty_enclosed(4, 4);
+        // a heavy robot's tyres grip less than its profile says, and a fan presses it down
+        let heavy = RobotProfile {
+            mass: crate::quantity::Mass::bounded(0.168),
+            mu_static: crate::quantity::Ratio::bounded(0.52),
+            mu_kinetic: crate::quantity::Ratio::bounded(0.35),
+            downforce: crate::quantity::Force::bounded(0.15),
+            ..RobotProfile::default()
+        };
+        let c = config(&maze, &heavy, &cad, &SimSettings::default()).unwrap();
+        let (ms, mk) = heavy.effective_grip();
+        for (name, sent, applied) in [
+            ("mu_static", c.robot.mu_static, ms),
+            ("mu_kinetic", c.robot.mu_kinetic, mk),
+        ] {
+            let sent = real(sent).get();
+            assert!(
+                (sent - applied.get()).abs() <= 0.5e-3,
+                "{name}: {sent} sent, the physics applies {}",
+                applied.get()
+            );
+        }
+        assert!(
+            c.robot.mu_static.get() < 520,
+            "below the profile's 0.52 at 168 g"
+        );
+        assert_eq!(c.robot.downforce.get(), 150, "0.15 N in mN");
+        let pulled = RobotProfile {
+            downforce: crate::quantity::Force::bounded(-0.2),
+            ..heavy
+        };
+        let c = config(&maze, &pulled, &cad, &SimSettings::default()).unwrap();
+        assert_eq!(
+            c.robot.downforce.get(),
+            0,
+            "a negative downforce the physics ignores"
         );
     }
 

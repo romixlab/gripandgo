@@ -276,8 +276,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     slides 25 mm off the line or the slip passes 34 degrees, and grips to the corner's end.
   - The solver reads only the contract: the robot's size, tyre friction and motors, odometry and `slipping`.
   - With the classic mouse: drifts of 15 to 42 degrees, no hits on the four bundled mazes and seeds 1 to 3.
-    The heavy prototype drifts without hits on APEC and Quick Sprint, and touches a wall once on the All-Japan
-    Slalom and on the Cornering Benchmark. The featherweight racer touches walls on all four (1 to 6 steps).
+    The heavy prototype drifts without hits on APEC, Quick Sprint and the All-Japan Slalom, and touches a wall once
+    on the Cornering Benchmark. The featherweight racer touches walls on all four (1 to 12 steps).
   - The physics limits the angle: in a slide every force, the yaw torque included, is scaled to the kinetic
     grip against a lateral demand of `m * vy / 14 ms`, so the body keeps about a quarter of its yaw authority
     at 20 degrees. A drift's angle is built mostly in the flick.
@@ -328,6 +328,17 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `writes_go_to_the_struct_within_the_bounds`, `a_broken_table_is_refused_naming_the_setting`;
     `without_per_cell_braking_the_speed_holds_up_the_straight`, `with_per_cell_braking_the_speed_dips_at_each_cell`,
     `it_solves_the_mazes_without_per_cell_braking`; `a_run_reads_back_the_solver_settings_it_used`.
+- ✅ **SDK-9 contract-downforce-grip**
+  - The contract's robot carries its `downforce`, a suction fan's pull (contract w1.2, `MmRobot.downforce_mn`; 0
+    from an older host). Its friction coefficients are the ones the physics applies at the robot's load, not the
+    profile's: the heavy prototype's 0.52 is sent as 0.49.
+  - The contract reads both where the physics does: `RobotProfile::effective_grip` and
+    `RobotProfile::applied_downforce` in `crates/mm-core/src/physics.rs`. The reference and kansei solvers do not
+    read the downforce yet: they plan with the coefficient times gravity, less grip than a robot with a fan has.
+  - Where: `crates/mm_api/src/lib.rs` (`Robot`), `crates/mm-core/src/contract.rs` (`robot_build`).
+  - Tested: `the_config_carries_the_grip_and_downforce_the_physics_applies`,
+    `a_robot_from_a_w1_1_host_has_no_downforce_and_a_w1_1_solver_reads_the_rest`, `rust_mirror_matches_the_c_header`;
+    the reference runs reblessed (`blessed_runs`): no hits, the heavy prototype about 2 % slower.
 - 📋 **SDK-10 live-settings**
   - Change a setting during a run, from the form or a script. Needs: the solver reads a setting at each step, not
     only in `init`; the C solver host writes the struct between `mm_step` calls; `run.settings` records each change

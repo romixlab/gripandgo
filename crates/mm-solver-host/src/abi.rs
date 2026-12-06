@@ -119,6 +119,7 @@ pub struct MmRobot {
     pub mu_kinetic_milli: u16,
     pub motor_force_max_mn: u32,
     pub yaw_inertia_g_mm2: u32,
+    pub downforce_mn: u32,
 }
 
 /// `MmConfig`
@@ -273,6 +274,7 @@ impl MmConfig {
                 mu_kinetic_milli: c.robot.mu_kinetic.get(),
                 motor_force_max_mn: c.robot.motor_force_max.get(),
                 yaw_inertia_g_mm2: c.robot.yaw_inertia.get(),
+                downforce_mn: c.robot.downforce.get(),
             },
             absent_posts,
         })

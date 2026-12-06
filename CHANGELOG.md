@@ -21,6 +21,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Solvers declare typed settings over the contract's `settings` slot; each run records the values it used (SDK-8).
 - C and C++ solvers declare settings with `MM_SETTINGS`, a struct and a table of its fields (SDK-8).
 - The reference solver's `per_cell_braking` setting, on by default; off, it keeps its speed up a straight (SDK-8).
+- The contract carries the robot's downforce, a suction fan's pull (SDK-9).
 - mmsim-gui's Solver settings form sets the solver's settings between runs (GUI-18).
 - `mmsim run --set NAME=VALUE` sets a solver setting; `mmsim algo settings` lists them (CLI-6).
 
@@ -30,7 +31,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - mmsim-gui's run keys are Run menu actions; messages show in the bottom bar, not a banner (GUI-20).
 - Kansei drift is its own solver, `kansei_rust`; the reference solver loses its kansei option (SDK-7).
 - Kansei redraws drifted corners as arcs and slides through them at up to 40 degrees (SDK-7).
-- C and C++ solvers build against ABI 4: `mm_settings` is a new optional export (SDK-1).
+- The contract's friction coefficients are the ones the physics applies at the robot's load (SDK-9).
+- C and C++ solvers build against ABI 4: `MmRobot` gains `downforce_mn`, and `mm_settings` is a new export (SDK-1).
 - Live sound starts 25 ms behind the live edge, not 100 ms; it restarts past 100 ms, not 400 (GUI-14).
 - Runs of one tape lie one after another on its time axis; `mmsim sweep --run-gap-s` sets the gap (SIM-5).
 - mmsim-gui puts each restart after the run before, `--run-gap-s` apart; the maze view shows the run under the cursor (GUI-3).

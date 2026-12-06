@@ -120,6 +120,11 @@ impl RobotProfile {
         (of_number(ms), of_number(mk))
     }
 
+    /// The fan's downforce as the physics applies it: a negative one counts as none.
+    pub fn applied_downforce(&self) -> Force {
+        of_number(self.downforce.get().max(0.0))
+    }
+
     /// The most force the motors give together, as the physics drives them: at least 0.25 N.
     pub fn motor_force(&self) -> Force {
         of_number(self.motor_force_max.get().max(0.25))
@@ -330,7 +335,7 @@ pub fn step_vehicle_physics(
     let (vx_cmd, omega_cmd) = (vx_cmd.get(), omega_cmd.get());
 
     // 2. Compute normal load and static/kinetic friction limits
-    let normal_force_n = (mass * GRAVITY.get() + profile.downforce.get().max(0.0)).max(0.05);
+    let normal_force_n = (mass * GRAVITY.get() + profile.applied_downforce().get()).max(0.05);
     let (mu_s, mu_k) = profile.effective_grip();
     let f_static_max = mu_s.get() * normal_force_n;
     let f_kinetic_max = mu_k.get() * normal_force_n;

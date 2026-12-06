@@ -1,1 +1,1 @@
-APEC Classic 16x16 with classic_mouse: digest a51a1c3b060ef326, first arrival Some(10.094001) s, over at 36.141003 s, 0 collisions
+APEC Classic 16x16 with classic_mouse: digest 472273ceda93c93d, first arrival Some(10.094001) s, over at 36.161003 s, 0 collisions

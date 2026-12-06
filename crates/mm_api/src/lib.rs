@@ -189,9 +189,10 @@ pub struct Robot {
     /// Between the axles, along.
     pub wheelbase: Length<Distance>,
     pub mass: Mass,
-    /// The tyres' static friction coefficient.
+    /// The tyres' static friction coefficient at the robot's load: the grip limit is this times the weight and the
+    /// [downforce](Robot::downforce).
     pub mu_static: Friction,
-    /// The tyres' sliding friction coefficient.
+    /// The tyres' sliding friction coefficient at the robot's load, once they slide.
     pub mu_kinetic: Friction,
     /// The most force the motors give together, half at each wheel; 0 from a host that does not say.
     #[since = "w1.1"]
@@ -202,6 +203,11 @@ pub struct Robot {
     #[since = "w1.1"]
     #[default = MomentOfInertia::bounded(0)]
     pub yaw_inertia: MomentOfInertia,
+    /// What presses the robot onto the floor besides its weight: a suction fan's pull. 0 for a robot without one,
+    /// and from a host that does not say.
+    #[since = "w1.2"]
+    #[default = Force::bounded(0)]
+    pub downforce: Force,
 }
 
 /// What the robot's sensors read at one tick.
@@ -393,6 +399,55 @@ mod tests {
         x: i32,
         y: i32,
         cell: Cell,
+    }
+
+    /// [Robot] as a host of contract w1.1 sends it: without the downforce.
+    #[derive_shrink_wrap(borrowed, derive(Debug, PartialEq))]
+    struct OlderRobot {
+        length: Length<BodyLength>,
+        width: Length<Width>,
+        wheel_track: Length<Width>,
+        wheelbase: Length<Distance>,
+        mass: Mass,
+        mu_static: Friction,
+        mu_kinetic: Friction,
+        motor_force_max: Force,
+        yaw_inertia: MomentOfInertia,
+    }
+
+    #[test]
+    fn a_robot_from_a_w1_1_host_has_no_downforce_and_a_w1_1_solver_reads_the_rest() {
+        let old = OlderRobot {
+            length: Length::bounded(96_000),
+            width: Length::bounded(76_000),
+            wheel_track: Length::bounded(65_000),
+            wheelbase: Length::bounded(52_000),
+            mass: Mass::bounded(58_000),
+            mu_static: Friction::bounded(880),
+            mu_kinetic: Friction::bounded(620),
+            motor_force_max: Force::bounded(1_350),
+            yaw_inertia: MomentOfInertia::bounded(40_000),
+        };
+        let mut buf = [0u8; 128];
+        let robot = Robot::from_ww_bytes(old.to_ww_bytes(&mut buf).unwrap()).unwrap();
+        assert_eq!(robot.downforce.get(), 0, "a w1.1 host says no downforce");
+        assert_eq!(
+            robot.mu_static.get(),
+            880,
+            "the fields before it read as sent"
+        );
+        assert_eq!(
+            robot.yaw_inertia.get(),
+            40_000,
+            "the fields before it read as sent"
+        );
+        let new = Robot {
+            downforce: Force::bounded(150),
+            ..robot
+        };
+        let mut buf = [0u8; 128];
+        let read = OlderRobot::from_ww_bytes(new.to_ww_bytes(&mut buf).unwrap()).unwrap();
+        assert_eq!(read, old, "a w1.1 solver skips the downforce");
     }
 
     #[test]
