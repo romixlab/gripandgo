@@ -27,7 +27,7 @@ mod wav;
 #[cfg(test)]
 mod tests;
 
-pub use keep::{KEPT_MIX, KEPT_PARTS, KeptTail, SoundKeeper};
+pub use keep::{KEPT_MIX, KEPT_PARTS, SoundKeeper};
 pub use run::{RunSound, RunStream};
 pub use synth::{Parts, SAMPLE_RATE_HZ};
 pub use tape::{Loudness, RunOnTape, TapeRuns, TapeSound, TapeStream};

@@ -194,8 +194,6 @@ fn a_run_still_written_reads_on_as_it_grows_as_if_read_at_once() {
     live.extend(rest);
 
     let full = sound_of(&project.read(id).unwrap());
-    assert_eq!(live.len(), full.len(), "to the run's last step");
-    // the end beep is known only once the run ended: up to it, the sound is the one read at once
-    let beep = full.len() - RATE_HZ as usize / 4 - 1;
-    assert_eq!(live.get(..beep), full.get(..beep));
+    assert_eq!(live.len(), full.len(), "to the end beep's end");
+    assert!(live == full, "the sound read at once");
 }

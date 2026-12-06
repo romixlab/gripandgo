@@ -8,7 +8,7 @@ use crate::session::error_chain;
 use eventfull_store::{MemoryBound, MemoryHeld, Store, StoreError};
 use eventfull_time::Tick;
 use mm_core::sim::SimulationSession;
-use mm_sound::{KeptTail, SoundKeeper};
+use mm_sound::SoundKeeper;
 use mm_tape::{RunId, RunRecorder, StoppedRun, TapeError, TapeProject};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -68,8 +68,6 @@ pub(crate) struct KeepSound {
     pub(crate) rate_hz: NonZeroU32,
     /// Whether each part of the robot is kept too, a track each, beside the mix.
     pub(crate) parts: bool,
-    /// Where the samples made but not kept yet wait for the player.
-    pub(crate) tail: KeptTail,
 }
 
 /// The project the app records into and the run being recorded.
@@ -136,7 +134,7 @@ impl Recording {
         let mut run = project.begin(session)?;
         self.kept_fault = None;
         if let Some(keep) = &self.keep {
-            let begun = SoundKeeper::begin(&mut run, keep.rate_hz, keep.parts, keep.tail.clone());
+            let begun = SoundKeeper::begin(&mut run, keep.rate_hz, keep.parts);
             self.keeper = begun
                 .map_err(|e| self.kept_fault = Some(error_chain(&e)))
                 .ok();
@@ -177,7 +175,8 @@ impl Recording {
         self.runs.get(at + 1).map(|r| r.start)
     }
 
-    /// The tick the time axis ends at: the newest step of the run being recorded, else the end of the last run.
+    /// The tick the time axis ends at: the newest step of the run being recorded, else the end of the last run, its
+    /// end beep past its last step.
     pub(crate) fn end(&self) -> Option<Tick> {
         self.run
             .as_ref()
@@ -231,8 +230,8 @@ impl Recording {
         let Some(run) = self.run.take() else {
             return Ok(());
         };
-        self.ended = Some(run.newest_tick());
         let stopped = stop(run);
+        self.ended = Some(stopped.end());
         if let Some(keeper) = self.keeper.take()
             && let Err(e) = keeper.finish()
         {
@@ -342,7 +341,7 @@ mod tests {
         let path = dir.join("runs.wwt");
         let mut recording = Recording::at(&path, Duration::from_millis(250)).unwrap();
         let mut ends = Vec::new();
-        for start_ms in [0, 750] {
+        for start_ms in [0, 1_000] {
             let mut sim = session();
             recording.begin(&sim).unwrap();
             let recorder = recording.observer().expect("a run is recorded");
@@ -357,16 +356,16 @@ mod tests {
         };
         assert_eq!(
             (first.start, second.start),
-            (ms(0), ms(750)),
-            "the second 250 ms after the first"
+            (ms(0), ms(1_000)),
+            "the second 250 ms after the first's end beep"
         );
-        assert_eq!(ends, [ms(500), ms(1250)]);
+        assert_eq!(ends, [ms(750), ms(1_750)], "each 250 ms past its last step");
         assert_eq!(recording.newest(), Some(second.id));
         let at = |t| recording.run_at(t);
         assert_eq!(at(ms(600)), Some(first.id), "the gap is the first's");
-        assert_eq!(at(ms(750)), Some(second.id));
+        assert_eq!(at(ms(1_000)), Some(second.id));
         assert_eq!(at(Tick(-1)), Some(first.id), "before all: the first");
-        assert_eq!(recording.next_start(first.id), Some(ms(750)));
+        assert_eq!(recording.next_start(first.id), Some(ms(1_000)));
         assert_eq!(recording.next_start(second.id), None, "the newest");
         recording.close().unwrap();
         recording.close().unwrap();

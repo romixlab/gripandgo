@@ -518,14 +518,23 @@ fn a_restart_lies_after_the_run_before_it_and_the_cursor_shows_either() {
     let (mut app, first, second) = two_runs_app();
     assert_eq!(
         (first.start, second.start),
-        (ms(0), ms(750)),
-        "the restart 250 ms after the first run's end"
+        (ms(0), ms(1_000)),
+        "the restart 250 ms after the first run's end, its end beep 250 ms past its last step"
     );
     assert_eq!(app.shown.id(), Some(second.id), "live shows the newest run");
     assert_eq!(app.shown.robot().map(|r| r.step), Some(300));
-    assert_eq!(app.playhead().end, ms(1050), "the timeline draws both runs");
+    assert_eq!(
+        app.playhead().end,
+        ms(1_300),
+        "the timeline draws both runs"
+    );
 
-    for (put, run, step) in [(250, first, 250), (600, first, 500), (900, second, 150)] {
+    for (put, run, step) in [
+        (250, first, 250),
+        (600, first, 500),
+        (900, first, 500),
+        (1_150, second, 150),
+    ] {
         app.cursor_put(ms(put));
         assert_eq!(app.shown.id(), Some(run.id), "the run at {put} ms");
         assert_eq!(app.shown.robot().map(|r| r.step), Some(step), "at {put} ms");
@@ -546,7 +555,7 @@ fn a_restart_lies_after_the_run_before_it_and_the_cursor_shows_either() {
     let marks = harness.state().timeline.run_marks().to_vec();
     assert_eq!(
         marks,
-        [(ms(0), "run 1".to_owned()), (ms(750), "run 2".to_owned())],
+        [(ms(0), "run 1".to_owned()), (ms(1_000), "run 2".to_owned())],
         "a numbered marker at each run's start"
     );
 }
@@ -554,24 +563,33 @@ fn a_restart_lies_after_the_run_before_it_and_the_cursor_shows_either() {
 /// Points along a lane within which a drawing counts as at a sample's place.
 const ALONG_SLACK_PX: f64 = 2.0;
 
-/// The gap between two runs: from the first run's last tick to the second run's start, where the lanes draw them,
-/// and the ticks the first run's last sample stands for.
+/// The gap between two runs: from the first run's end to the second run's start. `ticks` and `along` run from the
+/// first run's last sample to the second run's start, where the lanes draw them; `period` is the ticks the last
+/// sample stands for.
 #[derive(Debug, Clone, Copy)]
 struct Gap {
     ticks: (i64, i64),
     along: (f64, f64),
     period: i64,
+    /// The first run's end: its end beep's end, past its last sample.
+    end: i64,
 }
 
 impl Gap {
     /// Whether `t` lies inside the gap, its ends not counted.
     fn holds_tick(self, t: i64) -> bool {
-        t > self.ticks.0 && t < self.ticks.1
+        t > self.end && t < self.ticks.1
     }
 
     /// Whether `along` lies inside the gap, [`ALONG_SLACK_PX`] off each end.
     fn holds_along(self, along: f64) -> bool {
-        along > self.along.0 + ALONG_SLACK_PX && along < self.along.1 - ALONG_SLACK_PX
+        along > self.end_along() + ALONG_SLACK_PX && along < self.along.1 - ALONG_SLACK_PX
+    }
+
+    /// Where the first run ends, along the lanes.
+    fn end_along(self) -> f64 {
+        let per_tick = (self.along.1 - self.along.0) / (self.ticks.1 - self.ticks.0) as f64;
+        self.along.0 + (self.end - self.ticks.0) as f64 * per_tick
     }
 
     /// Where the first run's last sample stops standing: a period past it, along the lanes.
@@ -581,11 +599,12 @@ impl Gap {
     }
 }
 
-/// The gap from tick `ticks.0` to `ticks.1` on `timeline`, along where its series lanes draw the samples at its ends,
-/// the last sample standing for `period` ticks; None while no lane draws a sample on each side.
+/// The gap on `timeline` from the first run's end at tick `end` to the second run's start at `ticks.1`, its first
+/// run's last sample at `ticks.0` standing for `period` ticks; None while no lane draws a sample on each side.
 fn gap_along(
     timeline: &eventfull_timeline::widget::Timeline,
     ticks: (i64, i64),
+    end: i64,
     period: i64,
 ) -> Option<Gap> {
     let (mut before, mut after) = (None::<f64>, None::<f64>);
@@ -605,6 +624,7 @@ fn gap_along(
         ticks,
         along: (before?, after?),
         period,
+        end,
     })
 }
 
@@ -656,22 +676,22 @@ fn states_in_gap(lane: &eventfull_view::events::EventLane, gap: Gap) -> Vec<Stri
         .iter()
         .filter(|m| matches!(m.glyph, eventfull_view::events::Glyph::State { .. }))
         .filter(|m| {
-            m.along0 < gap.along.1 - ALONG_SLACK_PX && m.along1 > gap.along.0 + ALONG_SLACK_PX
+            m.along0 < gap.along.1 - ALONG_SLACK_PX && m.along1 > gap.end_along() + ALONG_SLACK_PX
         })
         .map(|m| format!("a state band from {:?} to {:?}", m.start, m.end))
         .collect()
 }
 
-/// Between two runs no series, icon or state lane draws anything: no sample, envelope, icon or state band, no line
-/// across the gap from the first run's last sample to the second run's first, and bits only for the last sample's
-/// period (SIM-5).
+/// Between two runs, from the first run's end beep's end to the second run's start, no series, icon or state lane
+/// draws anything: no sample, envelope, icon or state band, no line across the gap from the first run's last sample
+/// to the second run's first, and bits only for the last sample's period (SIM-5).
 #[test]
 fn no_lane_draws_in_the_gap_between_two_runs() {
     let (mut app, _, second) = two_runs_app();
     let period = std::time::Duration::from_secs_f32(app.session.settings.sensor_period_s());
-    app.cursor_put(ms(800));
+    app.cursor_put(ms(1_050));
     let view = app.timeline.view_mut();
-    let span = eventfull_time::TickSpan::new(ms(400), ms(850)).expect("a span");
+    let span = eventfull_time::TickSpan::new(ms(400), ms(1_100)).expect("a span");
     let window = eventfull_view::Window::of_ticks(view.clock(), span).expect("a window");
     view.set_window(window).expect("the window shown");
     let mut harness = tall_harness(app);
@@ -682,7 +702,8 @@ fn no_lane_draws_in_the_gap_between_two_runs() {
         .widget_mut()
         .expect("the timeline shown");
     let period = i64::try_from(period.as_nanos()).expect("a sensor period in ticks");
-    let gap = gap_along(timeline, (ms(500).0, second.start.0), period)
+    // the first run ends with its end beep, 250 ms past its last step
+    let gap = gap_along(timeline, (ms(500).0, second.start.0), ms(750).0, period)
         .expect("samples drawn on both sides of the gap");
     assert!(
         gap.along.1 - gap.held_to() > 4.0 * ALONG_SLACK_PX,
@@ -730,11 +751,11 @@ fn a_step_past_a_runs_end_goes_to_the_next_runs_start() {
         Some(451),
         "a step inside the first run"
     );
-    app.cursor_put(ms(600));
+    app.cursor_put(ms(800));
     app.step_once();
     assert_eq!(
         app.place,
-        Place::At(ms(750)),
+        Place::At(ms(1_000)),
         "the step after the first run's end"
     );
     assert_eq!(app.shown.id(), Some(second.id));
@@ -842,10 +863,6 @@ fn while_live_every_lane_holds_a_value_at_the_cursor() {
             };
             let cursor = lane.cursor.as_ref().expect("the cursor in view");
             assert_eq!(cursor.tick, head.at, "{}: the frame's cursor", facts.label);
-            // the kept sound settles 0.25 s behind the edge, for the end beep (SND-4)
-            if kept_labels().contains(&facts.label) {
-                continue;
-            }
             let texts: Vec<&str> = lane.list(cursor.texts).collect();
             assert!(
                 cursor.at != CursorSample::NoData && texts.iter().all(|t| !t.contains("no data")),
@@ -861,8 +878,12 @@ fn while_live_every_lane_holds_a_value_at_the_cursor() {
     let series: std::collections::BTreeSet<String> = mm_tape::series_tracks()
         .into_iter()
         .map(|s| s.label)
+        .chain(kept_labels())
         .collect();
-    assert_eq!(read, series, "every series lane read at the cursor");
+    assert_eq!(
+        read, series,
+        "every series lane read at the cursor, the kept sound's too"
+    );
 }
 
 /// The labels of the tracks of a run's kept sound.
@@ -1021,10 +1042,7 @@ fn while_live_no_series_lane_draws_past_the_live_line() {
                 .held
                 .and_then(|h| h.age)
                 .map(|a| lane.text(a).to_owned());
-            // the kept sound settles 0.25 s behind the edge: its age says so (SND-4)
-            if !kept_labels().contains(label) {
-                assert_eq!(age, None, "{label}: an age within the track's period");
-            }
+            assert_eq!(age, None, "{label}: an age within the track's period");
             checked += 1;
         }
     }

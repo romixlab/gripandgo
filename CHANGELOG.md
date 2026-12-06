@@ -29,6 +29,14 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Tapes recorded before ww_tape 0.21.0 no longer open: eventfull refuses their older wire line (SIM-5).
 - Physics flags and wall bits keep bit summaries; zoomed-out digital lanes read no samples (SIM-5).
 - The CAD model's tooltip shows by the bundle's fields: volume in cm³, yaw inertia in mm² (GUI-12).
+- The end beep rings for 0.25 s after a run's last step, not before it (SND-1).
+- A run that ended spans 0.25 s past its last step; the next starts the gap after that (SIM-5).
+- `mmsim run --audio` writes the sound to the end beep's end, 0.25 s past the last step (CLI-5).
+- Kept sound goes in as each step is recorded; sound lanes reach the live edge (SND-4, GUI-17).
+
+### Removed
+
+- Breaking: `KeptTail`, `TapeSound::with_tail`, `RunStream::held_to` and `SoundKeeper::begin`'s tail argument; nothing is held back (SND-4).
 
 ### Fixed
 

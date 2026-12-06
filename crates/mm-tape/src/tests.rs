@@ -473,8 +473,13 @@ fn the_runs_of_a_project_lie_one_after_another_with_the_gap_between() {
         tracks(&run).get("physics.position").expect("recorded").0
     };
     let ms = |n: u64| Tick(i64::try_from(n).unwrap() * 1_000_000);
-    let first_end = ms(first_steps);
-    assert_eq!(project.read(first).unwrap().end().unwrap(), first_end);
+    let tail = i64::try_from(RUN_TAIL.as_nanos()).unwrap();
+    let first_end = Tick(ms(first_steps).0 + tail);
+    assert_eq!(
+        project.read(first).unwrap().end().unwrap(),
+        first_end,
+        "its end beep past its last step"
+    );
 
     let mut second = session(0.12, 8.0);
     let mut recorder = project.begin(&second).unwrap();
@@ -500,7 +505,7 @@ fn the_runs_of_a_project_lie_one_after_another_with_the_gap_between() {
             (span(past_first, start), None),
             (span(start, whole.end()), Some(newer))
         ],
-        "the first run to its last step, the gap shows no run, the second from its start on"
+        "the first run to its end beep's end, the gap shows no run, the second from its start on"
     );
 
     let merge = timeline.track(position).unwrap().series_merge().unwrap();
@@ -511,7 +516,7 @@ fn the_runs_of_a_project_lie_one_after_another_with_the_gap_between() {
     let id = recorder.finish(&second).unwrap();
     assert_eq!(newer, id);
     let timeline = project.store().timeline().unwrap();
-    let past_end = Tick(end + 1);
+    let past_end = Tick(end + tail + 1);
     assert_eq!(
         owners(&timeline, position, whole).get(2..),
         Some(
@@ -521,7 +526,7 @@ fn the_runs_of_a_project_lie_one_after_another_with_the_gap_between() {
             ]
             .as_slice()
         ),
-        "once ended, the second run to its last step alone"
+        "once ended, the second run to its end beep's end alone"
     );
     let read = project.read(id).unwrap();
     assert_eq!(read.clock().start(), start, "the run reads its start");

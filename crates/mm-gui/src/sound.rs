@@ -16,7 +16,7 @@ use eventfull_player::{AudioOut, Extent, NoVideo, Player, PlayerInput, PlayerSet
 use eventfull_store::{MemoryHeld, Store, StoreError};
 use eventfull_time::{ClockKey, Tick, TickSpan};
 use eventfull_view::{PlayClock, Speed, SystemPlayClock};
-use mm_sound::{KeptTail, Loudness, RunOnTape, SAMPLE_RATE_HZ, TapeRuns, TapeSound};
+use mm_sound::{Loudness, RunOnTape, SAMPLE_RATE_HZ, TapeRuns, TapeSound};
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 
@@ -128,8 +128,6 @@ pub(crate) struct Sound {
     settings: SoundSettings,
     /// The tick the place shown was at when the sound last moved it or was put there in replay; none live.
     followed: Option<Tick>,
-    /// The samples of the run recorded now made but not kept yet, which the player plays.
-    tail: KeptTail,
 }
 
 impl Sound {
@@ -147,7 +145,6 @@ impl Sound {
             loudness: Loudness::new(VOLUME_DEFAULT),
             settings: SoundSettings::default(),
             followed: None,
-            tail: KeptTail::new(),
         }
     }
 
@@ -228,10 +225,9 @@ impl Sound {
             Ok(device) => device.shape().rate,
             Err(_) => NonZeroU32::new(SAMPLE_RATE_HZ).expect("the sound's rate is above 0"),
         };
-        self.settings.keep.then(|| KeepSound {
+        self.settings.keep.then_some(KeepSound {
             rate_hz,
             parts: self.settings.keep_parts,
-            tail: self.tail.clone(),
         })
     }
 
@@ -327,10 +323,11 @@ impl Sound {
         let extent = Arc::clone(&self.extent);
         let input = PlayerInput::<NoVideo, TapeSound> {
             video: None,
-            sound: Some(
-                TapeSound::new(Arc::clone(store), listed, self.loudness.clone())
-                    .with_tail(self.tail.clone()),
-            ),
+            sound: Some(TapeSound::new(
+                Arc::clone(store),
+                listed,
+                self.loudness.clone(),
+            )),
             out: Some(Arc::clone(device)),
             wall: Arc::clone(&self.wall),
             clock,

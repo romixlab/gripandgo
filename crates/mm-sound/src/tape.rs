@@ -10,7 +10,7 @@ use eventfull_sound::{AudioInfo, SoundRead, SoundShape, SoundStream};
 use eventfull_store::Store;
 use mm_tape::{KeptSeries, ReadError, RecordedRun, RunId, Tick, TickSpan};
 
-use crate::keep::{KEPT_MIX, KeptTail};
+use crate::keep::KEPT_MIX;
 use crate::run::{RunSound, RunStream};
 use crate::synth::DEFAULT_RATE;
 
@@ -73,8 +73,6 @@ pub struct TapeSound {
     opened: BTreeMap<RunId, Opened>,
     /// The runs open, the one opened longest ago first.
     order: VecDeque<RunId>,
-    /// The samples a keeper of the run recorded now made but has not kept yet.
-    tail: KeptTail,
     /// Kept samples read from the store, before they are copied out.
     held: Vec<f32>,
 }
@@ -102,17 +100,8 @@ impl TapeSound {
             },
             opened: BTreeMap::new(),
             order: VecDeque::new(),
-            tail: KeptTail::new(),
             held: Vec::new(),
         }
-    }
-
-    /// Plays the samples a [`SoundKeeper`](crate::SoundKeeper) shares in `tail` before it keeps them, so a run
-    /// recorded now sounds as its kept mix will.
-    #[must_use]
-    pub fn with_tail(mut self, tail: KeptTail) -> Self {
-        self.tail = tail;
-        self
     }
 
     /// Run `id`, opened at the first ask; at most [`OPENED_MAX`] stay open.
@@ -131,39 +120,53 @@ impl TapeSound {
         Ok(self.opened.get_mut(&id).expect("opened above"))
     }
 
-    /// Run `id`'s kept samples of `kept` from its own sample `at` on into `out`: how many, 0 where neither the
-    /// keeper's tail nor the store holds sample `at`. A `live` run is read on once before giving up.
+    /// Run `id`'s kept samples of `kept` from its own sample `at` on into `out`. A `live` run, one not seen ended, is
+    /// read on once before it is found not to hold sample `at`.
     fn kept(
         &mut self,
         id: RunId,
         (kept, at): (KeptSeries, u64),
         live: bool,
         out: &mut [f32],
-    ) -> Result<usize, ReadError> {
-        let n = self.tail.read((id, kept.rate_hz), at, out);
-        if n > 0 {
-            return Ok(n);
-        }
+    ) -> Result<Kept, ReadError> {
         let range = at..at + out.len() as u64;
         let mut held = std::mem::take(&mut self.held);
-        let mut n = 0;
-        for read_on in [false, live] {
+        let mut found = Kept::Dropped;
+        for read_on in [false, true] {
             let opened = self.open(id)?;
             if read_on {
+                if !live {
+                    break;
+                }
                 opened.run.read_on()?;
             }
+            // its keeper goes on while its writer is open
+            let writing = opened.run.covered().is_some();
             held.clear();
             if opened.run.kept_samples(kept, range.clone(), &mut held)? == at {
-                n = out.iter_mut().zip(&held).map(|(o, &x)| *o = x).count();
+                found = Kept::Read(out.iter_mut().zip(&held).map(|(o, &x)| *o = x).count());
                 break;
             }
-            if !live {
-                break;
-            }
+            found = if writing && at >= opened.run.kept_end(kept)? {
+                Kept::Later
+            } else {
+                Kept::Dropped
+            };
         }
         self.held = held;
-        Ok(n)
+        Ok(found)
     }
+}
+
+/// What a run's kept track holds of a sample.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kept {
+    /// It and the samples after it, this many copied out.
+    Read(usize),
+    /// Not yet: the run's keeper makes it next, while its writer is open.
+    Later,
+    /// Not: the bound dropped it, or the run's sound was not kept that far.
+    Dropped,
 }
 
 impl SoundRead for TapeSound {
@@ -305,31 +308,27 @@ impl TapeStream<'_> {
             .mono
             .get_mut(..left.min(BLOCK_SAMPLES).min(ahead))
             .expect("at most the block");
-        let held = match *kept {
+        let found = match *kept {
             Some(k) => self.tape.kept(id, (k, *at), !stream.is_ended(), mono)?,
-            None => 0,
+            None => Kept::Dropped,
         };
-        let waits = kept.is_some_and(|k| {
-            let end = self.tape.tail.end_of((id, k.rate_hz));
-            !stream.is_ended() && end.is_some_and(|end| *at >= end)
-        });
-        let n = if held > 0 {
-            held
-        } else if waits {
-            // the keeper makes it next: what plays is what the run keeps
-            0
-        } else {
-            // not kept, or dropped by the bound: made again, from here on
-            let opened = self.tape.open(id)?;
-            if stream.position() != *at {
-                **stream = opened
-                    .sound
-                    .clone()
-                    .at_rate(self.shape.rate)
-                    .into_stream(*at);
-                stream.read_on(&opened.run)?;
+        let n = match found {
+            Kept::Read(n) => n,
+            // what plays is what the run keeps
+            Kept::Later => 0,
+            Kept::Dropped => {
+                // not kept, or dropped by the bound: made again, from here on
+                let opened = self.tape.open(id)?;
+                if stream.position() != *at {
+                    **stream = opened
+                        .sound
+                        .clone()
+                        .at_rate(self.shape.rate)
+                        .into_stream(*at);
+                    stream.read_on(&opened.run)?;
+                }
+                stream.read(&opened.run, mono)?
             }
-            stream.read(&opened.run, mono)?
         };
         if n == 0 {
             return Ok(None);

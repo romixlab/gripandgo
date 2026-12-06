@@ -412,6 +412,12 @@ impl RecordedRun {
         Ok(first.unwrap_or(range.end))
     }
 
+    /// The index past the last sample of kept series `kept` held: where its keeper goes on while the run is written.
+    pub fn kept_end(&self, kept: KeptSeries) -> Result<u64, ReadError> {
+        let (timeline, _) = self.run.chain_of(kept.id).series_timeline(kept.id)?;
+        Ok(timeline.stretches().last().map_or(0, |s| s.end_item.get()))
+    }
+
     /// The pieces the bound dropped of the run's kept series, all of them.
     fn kept_dropped(&self) -> u64 {
         let project = self.store.project();
@@ -431,10 +437,15 @@ impl RecordedRun {
         Ok(timeline.stretches().last().map_or(0, |s| s.end_item.get()))
     }
 
-    /// The tick of the run's newest step, its start before the recorder wrote one: where it ends on the `sim` axis
-    /// as far as it is read.
+    /// The tick the run ends at on the `sim` axis: [`RUN_TAIL`](crate::RUN_TAIL) past its last step once it ended,
+    /// else its newest step as far as it is read, its start before the recorder wrote one.
     pub fn end(&self) -> Result<Tick, ReadError> {
-        Ok(self.clock.tick_of(self.steps()?.saturating_sub(1)))
+        let newest = self.clock.tick_of(self.steps()?.saturating_sub(1));
+        if self.summary()?.is_none() {
+            return Ok(newest);
+        }
+        // the recorder refused an end past the axis's last tick
+        Ok(Tick(newest.0.saturating_add(crate::RUN_TAIL_TICKS)))
     }
 
     /// The robot at each step of `steps`.
