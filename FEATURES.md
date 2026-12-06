@@ -40,13 +40,14 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Track identities depend on names alone, so the runs of a sweep line up.
   - The runs of a project lie one after another on its time axis: run k starts where run k-1 ended plus the
     project's run gap (`TapeProject::with_run_gap`, 1 s unless set; `mmsim sweep --run-gap-s`). Each track is one
-    lane across the runs; each run owns its own span alone: from its start to its last step once it ends, from its
-    start on while it is written. One run is recorded at a time: a second `begin` while one is open is refused. A reader takes a run's start from its setup item, so its
+    lane across the runs; each run owns its own span alone: from its start to `RUN_TAIL` (0.25 s, where its sound's
+    end beep rings) past its last step once it ends, to its last step when aborted, from its start on while it is
+    written (`RecordedRun::end`). One run is recorded at a time: a second `begin` while one is open is refused. A reader takes a run's start from its setup item, so its
     `StepClock` gives ticks on the project's axis and seconds from the run's start. A reader in the recording
     process sees the run as it is written, up to `RunRecorder::flush`. Each flush moves the run's live edge
     (`RecordedRun::covered`, eventfull's `Store::covered`) to the newest step flushed.
   - Between two runs no lane draws: a line ends at its run's last sample, a bit row one period after it, and a state
-    band (phase, status, drive mode, the setup) at its run's last step. A run is put from its start on as it begins;
+    band (phase, status, drive mode, the setup) at its run's end. A run is put from its start on as it begins;
     as it ends, it is put over its own span and the first put is withdrawn.
   - Open: a ruler of time since each run's start; eventfull's ruler measures from the project's tick 0 or a
     pinned tick only.
@@ -458,7 +459,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `the_live_lag_settings_stay_within_2_s_and_the_restart_lag_at_or_above_the_lag`, on a fake device and clock.
 - ✅ **GUI-17 sound-lanes**
   - The timeline draws each run's kept sound (SND-4), live and in replay: a lane for the mix and one for each part,
-    hidden like any lane. Live they end 0.25 s behind the edge, their age saying so.
+    hidden like any lane. Live they reach the edge like every other lane.
   - The playback bar's Kept menu: Keep the sound and With its parts (from the next run on; parts off while the sound
     is not kept, its hover says why), and At most, the bound in MiB (512 at start, 1 to 16384), which applies at
     once. It shows what is held and how much of the oldest was let go; past the bound the oldest lanes start later
@@ -466,7 +467,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The sound is kept at the device's rate, 48 kHz without one.
   - Where: `crates/mm-gui/src/sound.rs` (`kept_menu`), `recording.rs` (`KeepSound`), `timeline/looks.rs`.
   - Tested: `the_sound_lanes_come_live_and_grow`, `the_sound_lane_holds_the_samples_heard`,
-    `the_kept_sound_stays_within_its_bound`.
+    `the_kept_sound_stays_within_its_bound`, `while_live_every_lane_holds_a_value_at_the_cursor`,
+    `while_live_no_series_lane_draws_past_the_live_line`.
 
 ## CLI (`CLI`)
 
@@ -494,7 +496,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `the_version_names_the_commit` (both binaries), `help_prints_the_usage`.
 - ✅ **CLI-5 run-audio**
   - `mmsim run --audio PATH.wav` writes the robot's sound, synthesized from the run (SND-1), as 48 kHz 16-bit mono
-    WAV. The run is read from its tape: the `--record` file, else one in memory.
+    WAV, to its end beep's end 0.25 s past its last step. The run is read from its tape: the `--record` file, else
+    one in memory.
   - Where: `crates/mm-cli/src/main.rs`, `crates/mm-sound/src/wav.rs`.
   - Tested: `audio_writes_the_runs_sound_to_a_wav_file`, through the binary.
 
@@ -511,12 +514,12 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     | Suction fan | Blade-pass whine at `fan_blades` times `fan_hz`; only a robot with downforce has a fan |
     | Tyre scrub | Band-passed noise only while a tyre slides, louder at a larger slip angle and sideways speed |
     | Wall knock | A damped resonator struck where a wall contact begins, harder at a faster impact |
-    | Buzzer | Beeps at the run's start, twice at each goal arrival, and a long one at its end |
+    | Buzzer | Beeps at the run's start, twice at each goal arrival, and a long one for 0.25 s after its last step |
 
   - Oscillators carry a few harmonics and a slight deterministic drift; a small room reverb and a soft limiter end
     the mix. A run sounds the same bits every time. A robot standing still without a fan is silent.
-  - The sound covers the run's own steps, from its first to its last, wherever the run lies on the project's
-    clock. `RunSound::stream(step)` starts at any step; `write_wav` writes a whole run as 16-bit mono WAV.
+  - The sound covers the run's own steps, from its first to its last, and once the run ended its end beep, 0.25 s
+    past its last step (`RUN_TAIL`), wherever the run lies on the project's clock. An aborted run has no end beep. `RunSound::stream(step)` starts at any step; `write_wav` writes a whole run as 16-bit mono WAV.
   - `RunSound::at_rate` makes the sound at another rate; `RunStream::read_on` takes in the steps a run still
     written has added, its sources' state kept.
   - Where: `crates/mm-sound/`.
@@ -524,13 +527,14 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `at_another_rate_the_whine_sounds_at_the_same_pitch`,
     `a_robot_standing_still_is_silent`, `a_wall_contact_knocks_at_its_step_harder_at_a_faster_impact`,
     `the_tyres_scrub_only_while_they_slide`, `the_buzzer_beeps_at_the_start_and_twice_at_a_goal`,
-    `a_recorded_run_sounds_from_its_first_step_to_its_last`, `a_run_writes_to_a_wav_file_that_reads_back`.
+    `a_recorded_run_sounds_from_its_first_step_to_its_end_beep_past_its_last`,
+    `a_run_writes_to_a_wav_file_that_reads_back`.
 - ✅ **SND-2 tape-sound**
   - `TapeSound` is the sound of a tape's runs along its time axis as an eventfull `SoundRead`: each run from its
     start, silence before the first run and between two, the end after the last. It makes the sound at the shape
     a player asks for, its one channel copied to each, scaled by a `Loudness` the host turns while it plays.
   - The host lists the runs and their starts (`TapeRuns`). A run still written sounds up to its newest step and
-    reads on as it grows, the same sound as read at once, except for the end beep, known only once the run ended.
+    reads on as it grows, the same sound as read at once; the end beep follows once the run ended.
   - Where: `crates/mm-sound/src/tape.rs`.
   - It keeps at most 8 runs open, the one opened longest ago closed first.
   - Tested: `each_run_sounds_at_its_start_with_silence_between_and_none_after`,
@@ -542,16 +546,17 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     heard, and with its parts `sound.motors`, `sound.tyres`, `sound.fan`, `sound.walls`, `sound.buzzer`. Each is an
     `f32` series at the player's rate on the run's clock, kept in memory only (eventfull `SeriesChain::Memory`), never
     written to the file; read as any track (`RecordedRun::kept`, `kept_samples`).
-  - A sample goes in once nothing to come changes it: while the run goes on, 0.25 s before the newest step, where the
-    end beep could start. The samples past that wait in a `KeptTail` a live player plays; at the run's end they are
-    made again with the end beep and kept.
+  - Each sample goes in as soon as its step is recorded, up to the newest step: the end beep starts after the last
+    step, so nothing to come changes a sample made. At the run's end the end beep follows. A live player waits at
+    the kept end while the run is written.
   - `TapeSound` plays the kept samples, so what is heard is what the lanes hold; it makes the sound itself where
     none is kept, the bound let it go or the rate differs.
   - One bound holds the kept tracks of every run: past it the oldest pieces go. Release, 60 frames a second: 0.36 ms
     a frame for the mix, 0.43 ms with its parts; 15 MiB a minute for the mix, 90 MiB with its parts.
   - Where: `crates/mm-sound/src/keep.rs`; `crates/mm-tape/src/read.rs` (`KeptSeries`); `lib.rs` (`keep_series`).
   - Tested: `the_kept_mix_is_the_runs_sound_each_part_beside_it`, `without_its_parts_a_run_keeps_the_mix_alone`,
-    `a_live_run_plays_its_kept_sound_and_the_tail_not_kept_yet`,
+    `a_straight_run_plays_live_and_again_as_made_at_once_across_chunk_seals`,
+    `kept_tracks_reach_the_newest_step_during_a_live_run`,
     `past_the_bound_the_oldest_kept_sound_goes_and_plays_made_again`.
 
 ## Documentation (`DOC`)

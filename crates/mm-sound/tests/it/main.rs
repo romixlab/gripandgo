@@ -32,6 +32,22 @@ pub(crate) fn demo_session(seconds: f32, seed: u64) -> SimulationSession {
     .expect("a session of the demo")
 }
 
+/// The built-in demo's session of `seconds` down a long empty corridor: it cruises straight ahead.
+pub(crate) fn straight_session(seconds: f32) -> SimulationSession {
+    let settings = SimSettings {
+        max_time_s: seconds,
+        ..SimSettings::default()
+    };
+    SimulationSession::new(
+        Maze::empty_enclosed(2, 64),
+        RobotProfile::default(),
+        CadModel::default_classic_chassis(),
+        settings,
+        SolverLink::builtin_demo().expect("the demo is built in"),
+    )
+    .expect("a session of the demo")
+}
+
 /// [`recorded`] in the maze generated from `seed`.
 fn recorded_in(project: &TapeProject, seconds: f32, seed: u64) -> RecordedRun {
     let mut session = demo_session(seconds, seed);
@@ -48,14 +64,15 @@ fn rms(x: &[f32]) -> f64 {
 }
 
 #[test]
-fn a_recorded_run_sounds_from_its_first_step_to_its_last() {
+fn a_recorded_run_sounds_from_its_first_step_to_its_end_beep_past_its_last() {
     let project = TapeProject::in_memory().unwrap();
     let run = recorded(&project, 3.0);
     let sound = RunSound::open(&run).unwrap();
     let steps = run.steps().unwrap();
     assert_eq!(sound.steps(), 0..steps);
     let per_step = u64::from(SAMPLE_RATE_HZ) / run.clock().physics_hz();
-    assert_eq!(sound.samples(), (steps - 1) * per_step + 1);
+    let tail = u64::from(SAMPLE_RATE_HZ) / 4;
+    assert_eq!(sound.samples(), (steps - 1) * per_step + tail);
 
     let mut all = vec![0.0; sound.samples() as usize + 10];
     let n = sound.stream(0).read(&run, &mut all).unwrap();
@@ -90,8 +107,8 @@ fn a_run_writes_to_a_wav_file_that_reads_back() {
     );
     assert_eq!(u64::from(reader.duration()), written.samples);
     assert!(
-        (written.seconds() - 1.0).abs() < 0.01,
-        "{} s",
+        (written.seconds() - 1.25).abs() < 0.01,
+        "the run's second and its end beep: {} s",
         written.seconds()
     );
 }

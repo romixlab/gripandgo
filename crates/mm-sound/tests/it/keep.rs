@@ -5,16 +5,16 @@ use std::sync::Arc;
 
 use eventfull_sound::SoundRead;
 use eventfull_store::{MEMORY_BYTES_MIN, MemoryBound};
-use mm_sound::{
-    KEPT_MIX, KEPT_PARTS, KeptTail, Loudness, RunOnTape, SoundKeeper, TapeRuns, TapeSound,
-};
+use mm_sound::{KEPT_MIX, KEPT_PARTS, Loudness, RunOnTape, SoundKeeper, TapeRuns, TapeSound};
 use mm_tape::{RecordedRun, RunId, TapeProject};
 
-use crate::demo_session;
 use crate::tape::{RATE_HZ, from_start, live_project, read_all, shape, sound_of};
+use crate::{demo_session, straight_session};
 
 /// Seconds of the run each frame records.
 const FRAME_S: f32 = 0.1;
+/// Samples of a kept track's memory chunk: 64 KiB of f32.
+const CHUNK_SAMPLES: usize = 16_384;
 
 fn rate() -> NonZeroU32 {
     NonZeroU32::new(RATE_HZ).expect("above 0")
@@ -25,8 +25,7 @@ fn rate() -> NonZeroU32 {
 fn kept_run(project: &TapeProject, seconds: f32, parts: bool, mut each: impl FnMut()) -> RunId {
     let mut session = demo_session(seconds, 7);
     let mut recorder = project.begin(&session).expect("recording begins");
-    let mut keeper = SoundKeeper::begin(&mut recorder, rate(), parts, KeptTail::new())
-        .expect("the keeper begins");
+    let mut keeper = SoundKeeper::begin(&mut recorder, rate(), parts).expect("the keeper begins");
     while !session.is_finished() {
         session
             .advance_observed(FRAME_S, &mut recorder)
@@ -75,21 +74,20 @@ fn without_its_parts_a_run_keeps_the_mix_alone() {
     assert!(KEPT_PARTS.iter().all(|p| run.kept(&p.join(".")).is_none()));
 }
 
+/// A straight run across many chunk seals of its kept mix: what plays live, what plays again once it closed and what
+/// it keeps are each its sound made at once, sample for sample.
 #[test]
-fn a_live_run_plays_its_kept_sound_and_the_tail_not_kept_yet() {
-    let project = live_project("kept-live");
-    let mut session = demo_session(1.5, 7);
+fn a_straight_run_plays_live_and_again_as_made_at_once_across_chunk_seals() {
+    let project = live_project("kept-straight");
+    let mut session = straight_session(5.0);
     let mut recorder = project.begin(&session).expect("recording begins");
-    let tail = KeptTail::new();
-    let mut keeper =
-        SoundKeeper::begin(&mut recorder, rate(), false, tail.clone()).expect("the keeper begins");
+    let mut keeper = SoundKeeper::begin(&mut recorder, rate(), false).expect("the keeper begins");
     let on = RunOnTape {
         id: recorder.id(),
         start: recorder.steps().start(),
     };
     let list: TapeRuns = Arc::new(move || vec![on]);
-    let mut tape =
-        TapeSound::new(Arc::clone(project.store()), list, Loudness::new(1.0)).with_tail(tail);
+    let mut tape = TapeSound::new(Arc::clone(project.store()), list, Loudness::new(1.0));
     let mut stream = tape.sound(from_start(), shape(1)).expect("the tape sounds");
     let mut live = Vec::new();
     while !session.is_finished() {
@@ -98,27 +96,61 @@ fn a_live_run_plays_its_kept_sound_and_the_tail_not_kept_yet() {
             .expect("the demo runs");
         recorder.flush();
         keeper.advance().expect("the keeper keeps");
-        // what the run holds now plays at once: the kept samples, then the tail
         live.extend(read_all(&mut stream, 10_000_000));
     }
     let stopped = recorder.stop(&session);
     keeper.finish().expect("the keeper finishes");
     let id = stopped.close().expect("the run closes");
     live.extend(read_all(&mut stream, 10_000_000));
+    drop(stream);
 
     let run = project.read(id).expect("the run reads back");
     let full = sound_of(&run);
-    assert_eq!(live.len(), full.len(), "to the run's last step");
-    // the end beep is known only once the run ended: up to it, what played live is what the run keeps
-    let beep = full.len() - RATE_HZ as usize / 4 - 1;
+    assert!(full.len() > 10 * CHUNK_SAMPLES, "{} samples", full.len());
+    assert_eq!(first_difference(&live, &full), None, "live");
     assert_eq!(
-        first_difference(
-            live.get(..beep).expect("played to the beep"),
-            full.get(..beep).expect("the run is past its beep"),
-        ),
-        None
+        first_difference(&kept(&run, KEPT_MIX).1, &full),
+        None,
+        "kept"
     );
-    assert_eq!(kept(&run, KEPT_MIX).1, full);
+    let mut again = tape.sound(from_start(), shape(1)).expect("the tape sounds");
+    let played = read_all(&mut again, 10_000_000);
+    assert_eq!(first_difference(&played, &full), None, "played again");
+}
+
+/// While a run is recorded, its kept tracks reach its newest step after every flush: no stretch of it is held back.
+#[test]
+fn kept_tracks_reach_the_newest_step_during_a_live_run() {
+    let project = live_project("kept-edge");
+    let mut session = demo_session(1.0, 7);
+    let mut recorder = project.begin(&session).expect("recording begins");
+    let mut keeper = SoundKeeper::begin(&mut recorder, rate(), true).expect("the keeper begins");
+    let mut run = RecordedRun::open(project.store(), recorder.id()).expect("the run opens");
+    let mut frames = 0;
+    while !session.is_finished() {
+        session
+            .advance_observed(FRAME_S, &mut recorder)
+            .expect("the demo runs");
+        recorder.flush();
+        keeper.advance().expect("the keeper keeps");
+        run.read_on().expect("the run reads on");
+        let last = run.steps().expect("its steps") - 1;
+        // up to its sample at the newest step's time, that one included
+        let newest = last * u64::from(RATE_HZ) / run.clock().physics_hz() + 1;
+        for path in std::iter::once(KEPT_MIX).chain(KEPT_PARTS) {
+            let series = run.kept(&path.join(".")).expect("the run keeps the series");
+            assert_eq!(
+                run.kept_end(series).expect("its end"),
+                newest,
+                "{path:?} at step {last}"
+            );
+        }
+        frames += 1;
+    }
+    assert!(frames >= 10, "{frames} frames");
+    let stopped = recorder.stop(&session);
+    keeper.finish().expect("the keeper finishes");
+    stopped.close().expect("the run closes");
 }
 
 #[test]

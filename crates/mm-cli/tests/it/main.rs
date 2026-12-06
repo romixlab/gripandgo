@@ -136,7 +136,7 @@ fn audio_writes_the_runs_sound_to_a_wav_file() {
     assert_eq!(field(34, 2), 16u16.to_le_bytes(), "16-bit");
     let samples = (bytes.len() - 44) / 2;
     assert!(
-        (23_000..=24_100).contains(&samples),
-        "about 0.5 s at 48 kHz: {samples} samples"
+        (35_000..=36_100).contains(&samples),
+        "about 0.5 s at 48 kHz and the 0.25 s end beep after it: {samples} samples"
     );
 }

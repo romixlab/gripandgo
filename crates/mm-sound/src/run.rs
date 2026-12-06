@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use mm_core::cad::CadModel;
 use mm_core::physics::RobotProfile;
-use mm_tape::{ReadError, RecordedRun, RobotAt};
+use mm_tape::{RUN_TAIL, ReadError, RecordedRun, RobotAt};
 
 use crate::controls::{Controls, Drivetrain};
 use crate::synth::{DEFAULT_RATE, Moment, Parts, Synth, Voices};
@@ -22,8 +22,8 @@ const START_BEEP: Beep = Beep {
 /// Each of the two beeps at a goal arrival, and the gap between them.
 const GOAL_BEEP_S: f64 = 0.07;
 const GOAL_GAP_S: f64 = 0.05;
-/// The long beep that ends a run, sounding up to its last step.
-const END_BEEP_S: f64 = 0.25;
+/// The long beep that ends a run, from its last step on: the run's sound lasts this long past its last step.
+const END_BEEP_S: f64 = RUN_TAIL.as_secs_f64();
 
 /// Reads the robot at each of a stretch of steps: a recorded run's, or a test's.
 pub(crate) type Robots<'r> = dyn Fn(Range<u64>) -> Result<Vec<RobotAt>, ReadError> + 'r;
@@ -113,12 +113,27 @@ impl RunSound {
         self.rate_hz.get()
     }
 
-    /// The samples of the whole run: from its first step to its last.
+    /// The samples of the run: up to its last step's time, and once it ended, to its end beep's end after it. A
+    /// sample of a run still written reads the same once more steps came in or the run ended: at the last step's
+    /// time the end beep has not risen yet.
     pub fn samples(&self) -> u64 {
         match self.steps.end.checked_sub(1) {
-            Some(last) if last >= self.steps.start => self.sample_at(last) + 1,
+            Some(last) if last >= self.steps.start && self.ended => {
+                self.sample_at(last) + self.tail_samples()
+            }
+            Some(last) if last >= self.steps.start => {
+                let from_start = u128::from(last - self.steps.start);
+                let n = from_start * u128::from(self.rate_hz.get()) / u128::from(self.physics_hz);
+                u64::try_from(n + 1).unwrap_or(u64::MAX)
+            }
             _ => 0,
         }
+    }
+
+    /// The samples of [`RUN_TAIL`], the time the end beep rings past the last step.
+    fn tail_samples(&self) -> u64 {
+        let n = (RUN_TAIL.as_nanos() * u128::from(self.rate_hz.get())).div_ceil(1_000_000_000);
+        u64::try_from(n).unwrap_or(u64::MAX)
     }
 
     /// The index of the first sample at or after step `step`, from the run's start.
@@ -128,13 +143,13 @@ impl RunSound {
         u64::try_from(n).unwrap_or(u64::MAX)
     }
 
-    /// The sound from step `step` on, to the run's last step.
+    /// The sound from step `step` on, to the run's end.
     pub fn stream(&self, step: u64) -> RunStream {
         let first = self.sample_at(step.max(self.steps.start));
         self.clone().into_stream(first)
     }
 
-    /// The sound from its sample `first` on, counted from the run's start, to the run's last step.
+    /// The sound from its sample `first` on, counted from the run's start, to the run's end.
     pub fn into_stream(self, first: u64) -> RunStream {
         RunStream {
             synth: Synth::new(self.voices, self.rate_hz),
@@ -151,13 +166,18 @@ impl RunSound {
         self.beeps.iter().map(|b| b.gate(t)).fold(0.0, f32::max)
     }
 
-    /// Where sample `index` falls: the step before it and how far it is toward the next.
+    /// Where sample `index` falls: the step before it and how far it is toward the next. Past the last step the robot
+    /// stays as it was there.
     fn position(&self, index: u64) -> (u64, f32) {
         let scaled = u128::from(index) * u128::from(self.physics_hz);
         let rate = u128::from(self.rate_hz.get());
         let step = u64::try_from(scaled / rate).unwrap_or(u64::MAX);
         let frac = (scaled % rate) as f32 / self.rate_hz.get() as f32;
-        (self.steps.start.saturating_add(step), frac)
+        let step = self.steps.start.saturating_add(step);
+        match self.steps.end.checked_sub(1) {
+            Some(last) if step >= last => (last, 0.0),
+            _ => (step, frac),
+        }
     }
 }
 
@@ -184,9 +204,8 @@ fn beeps(steps: &Range<u64>, goals: &[u64], ended: bool, physics_hz: u64) -> Vec
         });
     }
     if ended && !steps.is_empty() {
-        let end = seconds(steps.end - 1);
         beeps.push(Beep {
-            start_s: (end - END_BEEP_S).max(0.0),
+            start_s: seconds(steps.end - 1),
             length_s: END_BEEP_S,
         });
     }
@@ -232,7 +251,7 @@ impl RunStream {
         self.end
     }
 
-    /// The run is over: its sound ends at [`RunStream::end`], and no step comes after.
+    /// The run is over: its sound ends at [`RunStream::end`], its end beep's length past its last step.
     pub fn is_ended(&self) -> bool {
         self.sound.ended
     }
@@ -299,42 +318,6 @@ impl RunStream {
             self.next += 1;
         }
         Ok(())
-    }
-
-    /// The index past the last sample the steps held now settle: its step and the one after are held, or the run
-    /// ended. Up to it a sample reads the same now as once more steps came in, but for the end beep.
-    pub fn held_to(&self) -> u64 {
-        if self.sound.ended {
-            return self.end;
-        }
-        let steps = &self.sound.steps;
-        match steps.end.checked_sub(1) {
-            Some(last) if last > steps.start => self.sound.sample_at(last),
-            _ => 0,
-        }
-    }
-
-    /// The index past the last sample nothing to come changes: [`RunStream::held_to`], and while the run goes on,
-    /// before the earliest start of its end beep.
-    pub fn settled_to(&self) -> u64 {
-        let held = self.held_to();
-        if self.sound.ended {
-            return held;
-        }
-        let beep = (END_BEEP_S * f64::from(self.sound.rate_hz.get())).ceil() as u64 + 1;
-        held.saturating_sub(beep)
-    }
-
-    /// The stream as it is now, to go on from here again: the steps read are left out and read again when needed.
-    pub(crate) fn mark(&self) -> Self {
-        Self {
-            sound: self.sound.clone(),
-            synth: self.synth.clone(),
-            next: self.next,
-            end: self.end,
-            chunk: Chunk::default(),
-            step_heard: self.step_heard,
-        }
     }
 
     /// The input of the next sample: the controls there, the buzzer's loudness.

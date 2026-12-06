@@ -11,7 +11,8 @@
 //! runs shows nothing, state tracks included. A reader in the recording process, such as an eventfull timeline over
 //! [`TapeProject::store`], sees the run as it is written, up to the last [`RunRecorder::flush`]. Each flush moves the
 //! run's live edge, [`Store::covered`] on the `sim` clock, to the newest physics step flushed: every track is written
-//! up to there. Once the run ends, it is shown from its start to its last step.
+//! up to there. Once the run ends, it is shown from its start to [`RUN_TAIL`] past its last step, where its sound's
+//! end beep rings; an aborted run to its last step.
 //!
 //! The tracks run on one clock, `sim`: nanoseconds from the start of the project's first run, which count the
 //! session's physics steps exactly. A run's [`StepClock`] gives the tick of each of its steps. The tracks' identities
@@ -89,6 +90,13 @@ const PRODUCER: &str = "mmsim";
 /// The time from the end of one run of a project to the start of the next, unless [`TapeProject::with_run_gap`] sets
 /// another.
 pub const RUN_GAP_DEFAULT: Duration = Duration::from_secs(1);
+
+/// The time a run that ended lasts past its last step on its project's axis: its sound's end beep rings there. A run
+/// aborted ends at its last step.
+pub const RUN_TAIL: Duration = Duration::from_nanos(RUN_TAIL_TICKS.unsigned_abs());
+
+/// [`RUN_TAIL`] in ticks of the `sim` clock.
+const RUN_TAIL_TICKS: i64 = 250_000_000;
 
 /// An eventfull project file holding recorded runs.
 #[derive(Debug)]
@@ -701,7 +709,9 @@ impl RunRecorder {
     pub fn stop_aborted(mut self, why: &str) -> StoppedRun {
         let ended = match self.failed.take() {
             Some(e) => Err(e),
-            None => self.flush_series().and_then(|()| self.show_own_span()),
+            None => self
+                .flush_series()
+                .and_then(|()| self.show_own_span(Duration::ZERO)),
         };
         StoppedRun {
             recorder: self,
@@ -790,17 +800,23 @@ impl RunRecorder {
         let summary = SummaryOwned::of(&session.summary())?.to_ww_bytes_owned()?;
         self.events.summary.push(at, at, 0, &summary)?;
         self.flush_series()?;
-        self.show_own_span()
+        self.show_own_span(RUN_TAIL)
     }
 
-    /// Show the run over its own span alone, from its start to its last step, and take back the put from its start
-    /// on: its last state ends there instead of reaching into the gap to the next run.
-    fn show_own_span(&self) -> Result<(), TapeError> {
+    /// Show the run over its own span alone, from its start to `tail` past its last step, and take back the put from
+    /// its start on: its last state ends there instead of reaching into the gap to the next run. The next run starts
+    /// the run gap after it.
+    fn show_own_span(&mut self, tail: Duration) -> Result<(), TapeError> {
         let last = self.newest_tick();
-        let end = last.0.checked_add(1).ok_or(TapeError::Axis(last))?;
+        let end = i64::try_from(tail.as_nanos())
+            .ok()
+            .and_then(|tail| last.0.checked_add(tail))
+            .ok_or(TapeError::Axis(last))?;
+        let shown = end.checked_add(1).ok_or(TapeError::Axis(last))?;
         let run = (self.id(), self.ids.as_slice());
-        show(&self.store, run, self.steps.start(), Tick(end))?;
+        show(&self.store, run, self.steps.start(), Tick(shown))?;
         self.store.withdraw(self.from_start, &self.ids)?;
+        self.place.end = end;
         Ok(())
     }
 
@@ -833,6 +849,12 @@ impl StoppedRun {
     /// The tick of the run's last step.
     pub fn newest_tick(&self) -> Tick {
         self.recorder.newest_tick()
+    }
+
+    /// The tick the run ends at on the project's axis: [`RUN_TAIL`] past its last step once its end went in, else its
+    /// last step.
+    pub fn end(&self) -> Tick {
+        Tick(self.recorder.place.end)
     }
 
     /// Close the run: as closed once its end went in, as aborted for the session's failure or a write that failed.

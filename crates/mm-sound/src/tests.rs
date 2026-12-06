@@ -168,7 +168,11 @@ fn at_another_rate_the_whine_sounds_at_the_same_pitch() {
     let robots = driving(1_000, |_| 2.0);
     let rate = core::num::NonZeroU32::new(44_100).expect("above 0");
     let sound = RunSound::new(&s, 0..1_000, &[], true).at_rate(rate);
-    assert_eq!(sound.samples(), (999 * 44_100_u64).div_ceil(1_000) + 1);
+    assert_eq!(
+        sound.samples(),
+        (999 * 44_100_u64).div_ceil(1_000) + 44_100 / 4,
+        "to the end beep's end, 0.25 s past the last step"
+    );
     let mut out = vec![0.0; sound.samples() as usize];
     let read = |steps: core::ops::Range<u64>| {
         Ok(robots
@@ -199,7 +203,11 @@ fn a_robot_standing_still_is_silent() {
         ..Acoustics::default()
     };
     let sound = render(&setup(quiet), &driving(500, |_| 0.0));
-    assert_eq!(sound.len(), 499 * 48 + 1, "from the first step to the last");
+    assert_eq!(
+        sound.len(),
+        499 * 48 + FS / 4,
+        "from the first step to the end beep's end"
+    );
     assert!(sound.iter().all(|&x| x == 0.0), "no sound at all");
 }
 
@@ -302,7 +310,16 @@ fn the_buzzer_beeps_at_the_start_and_twice_at_a_goal() {
         "two beeps at the goal"
     );
     assert!(!loud(1.075, 1.115), "a gap between them");
-    assert!(loud(1.8, 1.95), "the long beep that ends the run");
+    assert!(!loud(1.5, 1.995), "quiet up to the last step");
+    assert!(
+        loud(2.004, 2.24),
+        "the long beep that ends the run, after its last step"
+    );
+    assert_eq!(
+        sound.len(),
+        1_999 * FS / 1_000 + FS / 4,
+        "the sound ends with it"
+    );
     let peak = peak_hz(span(&sound, 1.01, 1.06), 1_000.0, 8_000.0);
     assert!(
         (peak - 4_000.0).abs() < 25.0,
