@@ -36,6 +36,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - The contract's friction coefficients are the ones the physics applies at the robot's load (SDK-9).
 - C and C++ solvers build against ABI 4: `MmRobot` gains `downforce_mn`, and `mm_settings` is a new export (SDK-1).
 - Kansei drifts up to 20 degrees, turns its body gently in a slide and grips between corners (SDK-7).
+- Kansei turns the body at the slide's yaw authority from the contract; the heavy prototype drifts again (SDK-7).
 - Live sound starts 25 ms behind the live edge, not 100 ms; it restarts past 100 ms, not 400 (GUI-14).
 - Runs of one tape lie one after another on its time axis; `mmsim sweep --run-gap-s` sets the gap (SIM-5).
 - mmsim-gui puts each restart after the run before, `--run-gap-s` apart; the maze view shows the run under the cursor (GUI-3).

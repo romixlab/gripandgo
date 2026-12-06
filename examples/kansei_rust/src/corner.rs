@@ -35,6 +35,13 @@ const GRIP_SHARE: f32 = 0.3;
 const SWEEP_MARGIN_M: f32 = 0.008;
 /// The robot speeds up from standstill at this share of its tyres' grip at most, for where a corner can drift.
 const RUN_UP_SHARE: f32 = 0.5;
+/// The body turns toward the angle it holds from the line at the slide's yaw acceleration times this, in rad/s per
+/// radian off: the turn rate a slide gives the body in about a tick. A body the slide turns slowly is asked more; a
+/// larger gain overshoots and spins the robot.
+const GAIN_S: f32 = 0.024;
+/// Through a drift's rise, the slide slows the body's turn from the line at this share of its yaw acceleration: the
+/// rest of the tyres' kinetic grip holds the robot on its arc.
+const RISE_YAW_SHARE: f32 = 0.3;
 /// A corner turns at most this far, in radians, to be redrawn: past it, its two straights hardly meet.
 const TURN_MAX_RAD: f32 = 0.75 * PI;
 
@@ -50,6 +57,12 @@ pub(crate) struct Drift {
     /// The command's acceleration through a drift: each wheel's rim may speed up as fast as the motors' yaw
     /// acceleration asks.
     pub(crate) accel: Acceleration,
+    /// How fast the body turns toward the angle it holds from the line, in rad/s per radian off.
+    pub(crate) gain: f32,
+    /// The most yaw acceleration the tyres give while they slide, in rad/s².
+    pub(crate) slide_yaw_accel: f32,
+    /// How fast a slide slows the body's turn from the line through a drift's rise, in rad/s².
+    pub(crate) rise_yaw_accel: f32,
 }
 
 /// A drifted corner: its samples and the drift at each.
@@ -59,15 +72,19 @@ struct Redrawn {
 }
 
 impl Drift {
-    /// Drifting with the robot of `geometry`, or `None` where the contract does not say the motors' yaw
-    /// acceleration, or a command cannot carry the rim acceleration it asks.
+    /// Drifting with the robot of `geometry`, or `None` where the contract does not say the motors' or the slide's
+    /// yaw acceleration, or a command cannot carry the rim acceleration it asks.
     pub(crate) fn of(geometry: &Geometry) -> Option<Self> {
         let accel = acceleration(0.5 * geometry.motor_yaw_accel? * geometry.track_m).ok()?;
+        let slide_yaw_accel = geometry.slide_yaw_accel?;
         Some(Self {
             speed_min_mps: geometry.grip_mps2 / YAW_RATE_MAX,
             slide_mps2: geometry.slide_mps2,
             run_up_mps2: RUN_UP_SHARE * geometry.grip_mps2,
             accel,
+            gain: GAIN_S * slide_yaw_accel,
+            slide_yaw_accel,
+            rise_yaw_accel: RISE_YAW_SHARE * slide_yaw_accel,
         })
     }
 

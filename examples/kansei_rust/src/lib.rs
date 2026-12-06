@@ -12,8 +12,8 @@
 //!
 //! `corner.rs` redraws each corner of the planned line as an arc a slide can hold, with the drift along it, where the
 //! body so turned clears the walls. `stage.rs` decides at each tick whether the robot grips, flicks, holds the drift
-//! or catches the line. The solver knows the robot only from the contract: its size, its tyres' friction and its
-//! motors.
+//! or catches the line. The solver knows the robot only from the contract: its size, mass, yaw inertia and downforce,
+//! its tyres' friction and its motors.
 
 mod corner;
 mod stage;
@@ -23,10 +23,6 @@ use micromouse_sdk::mm_api::{Command, SolverFault};
 use rust_reference_solver::units::{mps, speed, yaw_rate};
 use rust_reference_solver::{Clearance, FastRun, Geometry, LineTick, Plan, SAMPLE_M, Solver, wrap};
 use stage::{Corner, Drifting, FLICK_AHEAD_SHARE, FLICK_RATE, Stage};
-
-/// The body turns toward the angle it holds from the line this fast, in rad/s per radian off. The motors turn a
-/// sliding body nearly as fast as a gripping one, so a larger gain overshoots and spins it.
-const DRIFT_GAIN: f32 = 6.0;
 
 /// The body turns this late after the robot asks, in seconds, while the tyres slide: the robot asks for the drift
 /// planned this far ahead.
@@ -39,10 +35,10 @@ const CATCH_SPEED_DOWN_MPS: f32 = 0.1;
 /// The driver looks this many ticks ahead for the drift.
 const PREDICT_TICKS: f32 = 2.0;
 
-/// The yaw rate that turns the body `off_rad` farther left of the line, the line turning at `line_rate`.
-fn hold(off_rad: f32, line_rate: f32) -> f32 {
-    DRIFT_GAIN
-        .mul_add(off_rad, line_rate)
+/// The yaw rate that turns the body `off_rad` farther left of the line, the line turning at `line_rate`, at `gain`
+/// rad/s per radian off.
+fn hold(gain: f32, off_rad: f32, line_rate: f32) -> f32 {
+    gain.mul_add(off_rad, line_rate)
         .clamp(-FLICK_RATE, FLICK_RATE)
 }
 
@@ -93,6 +89,9 @@ impl FastRun for Kansei {
         // the body's turn from the line a little ahead, where the robot's turn takes effect: the body turns late in a
         // slide
         let body_left_rad = -tick.facing_away_rad;
+        let body_rate = self
+            .body_left_rad
+            .map_or(0.0, |last| (body_left_rad - last) / tick.tick_s);
         let body_ahead_rad = self.body_left_rad.map_or(body_left_rad, |last| {
             PREDICT_TICKS.mul_add(body_left_rad - last, body_left_rad)
         });
@@ -106,23 +105,33 @@ impl FastRun for Kansei {
             ahead_rad: body(ahead),
             arc_mps: tick.line.get(ahead).map_or(0.0, |s| s.speed_mps_max),
             body_left_rad,
+            body_rate,
             course_left_rad: wrap(body_left_rad - drift_rad),
             off_left_m: tick.off_left_m,
         };
-        let (speed_mps, rate) =
-            match stage::stage(&corner, (tick.motion, speed_mps), &mut self.drifting) {
-                Stage::Grip => return Ok(None),
-                Stage::Flick { rate } => (speed_mps, rate),
-                Stage::Hold {
-                    drift_rad: target_rad,
-                    speed_mps,
-                } => (speed_mps, hold(target_rad - body_ahead_rad, line_rate)),
-                Stage::Catch => (
-                    tick.speed_target_mps
-                        .clamp(speed_mps - CATCH_SPEED_DOWN_MPS, speed_mps),
-                    hold(-body_ahead_rad, line_rate),
-                ),
-            };
+        let (speed_mps, rate) = match stage::stage(
+            &corner,
+            (tick.motion, speed_mps),
+            drift,
+            tick.tick_s,
+            &mut self.drifting,
+        ) {
+            Stage::Grip => return Ok(None),
+            Stage::Flick { rate } => (speed_mps, rate),
+            Stage::Rise { rate } => (speed_mps, line_rate + rate),
+            Stage::Hold {
+                drift_rad: target_rad,
+                speed_mps,
+            } => (
+                speed_mps,
+                hold(drift.gain, target_rad - body_ahead_rad, line_rate),
+            ),
+            Stage::Catch => (
+                tick.speed_target_mps
+                    .clamp(speed_mps - CATCH_SPEED_DOWN_MPS, speed_mps),
+                hold(drift.gain, -body_ahead_rad, line_rate),
+            ),
+        };
         Ok(Some(Command::Twist {
             speed: speed(speed_mps)?,
             yaw_rate: yaw_rate(rate)?,

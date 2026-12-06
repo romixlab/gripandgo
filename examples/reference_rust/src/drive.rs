@@ -212,6 +212,8 @@ pub struct LineTick<'a> {
     pub facing_away_rad: f32,
     /// How far the robot is left of the line at `nearest`, in metres.
     pub off_left_m: f32,
+    /// How long a tick lasts, in seconds.
+    pub tick_s: f32,
 }
 
 impl Route {
@@ -411,6 +413,7 @@ impl Route {
                 curvature,
                 facing_away_rad: facing_away,
                 off_left_m,
+                tick_s: seconds(tick_period),
             };
             if let Some(command) = fast_run(&tick)? {
                 return Ok((command, Doing::Driving));

@@ -21,9 +21,9 @@ A robot with two driven wheels has no steering: it turns its body with the diffe
 5. When a slide carries the robot more than 25 mm off its line, or the body turns more than 34 degrees from where the robot moves, the robot gives the corner's drift up. It catches the line and grips through the rest of the corner.
 6. A slide that outlasts its corner is caught before the next corner drifts: each drift starts with a flick from grip.
 
-The solver knows the robot only from the contract: its size, its tyres' friction and its motors.
+The solver knows the robot only from the contract: its size, mass, yaw inertia and downforce, its tyres' friction and its motors.
 
-What the simulator's physics allows: in a slide, each wheel pulls against its own slip with its kinetic grip. The motors turn a sliding body nearly as fast as a gripping one, so the robot turns its body toward the planned angle gently, at 6 rad/s per radian off. With the classic mouse, drifts reach 21 to 33 degrees on the bundled mazes without hits. An S-bend in one generated maze still spins it to 84 degrees once, into a wall. The featherweight racer and the heavy prototype touch walls in some drifted corners.
+What the simulator's physics allows: in a slide, each wheel pulls against its own slip with its kinetic grip. That grip, pulling the two ways half the track out, turns the body at most at the slide's yaw acceleration: 251 rad/s² for the classic mouse, 128 for the heavy prototype. The robot turns its body toward the planned angle at that acceleration times 0.024 s per radian off, about 6 rad/s for the classic mouse; faster, it overshoots and spins. Where the tyres break before the flick has turned the body, the robot rises into the drift: it asks for the fastest turn from the line that the slide can still stop at the planned angle. With the classic mouse, drifts reach 18 to 34 degrees on the bundled mazes without hits; the heavy prototype drifts to 21 degrees on APEC. Some drifted corners in generated mazes, and the featherweight racer's, still touch walls.
 
 ## The parts
 

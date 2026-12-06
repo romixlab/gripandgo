@@ -9,8 +9,8 @@ use micromouse_sdk::mm_api::ww_si::{
     Fixed, FixedScale, QuantitySpec, Rounding, Storage, Unit, units,
 };
 use micromouse_sdk::mm_api::{
-    Acceleration, Angle, Force, Friction, Length, MomentOfInertia, Period, Position, SolverFault,
-    Speed, YawRate,
+    Acceleration, Angle, Force, Friction, Length, Mass, MomentOfInertia, Period, Position,
+    SolverFault, Speed, YawRate,
 };
 
 /// How a float becomes a whole number of steps: to the nearest, a tie to the even step, as the simulator rounds.
@@ -51,6 +51,11 @@ pub(crate) fn ratio(value: Friction) -> f32 {
 /// A contract force in newtons.
 pub(crate) fn newtons(force: Force) -> f32 {
     real(force)
+}
+
+/// A contract mass in kilograms: the contract's base unit for a mass is the gram.
+pub(crate) fn kilograms(mass: Mass) -> f32 {
+    1e-3 * real(mass)
 }
 
 /// A contract moment of inertia in kg·m².

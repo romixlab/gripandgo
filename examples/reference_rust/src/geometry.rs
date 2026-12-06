@@ -1,7 +1,7 @@
 //! Where things are: the maze's cells in metres, and the robot's pose in the maze.
 
 use crate::maze::Dir;
-use crate::units::{kg_m2, metres, newtons, position_m, radians, ratio};
+use crate::units::{kg_m2, kilograms, metres, newtons, position_m, radians, ratio};
 use micromouse_sdk::mm_api::{Cell, ConfigOwned, SensorFrame};
 use std::f32::consts::{PI, TAU};
 
@@ -27,6 +27,10 @@ pub struct Geometry {
     pub slide_mps2: f32,
     /// The most yaw acceleration the motors give, in rad/s²; `None` where the contract does not say.
     pub motor_yaw_accel: Option<f32>,
+    /// The most yaw acceleration the tyres give while they slide, in rad/s²: each wheel's kinetic grip on its share
+    /// of the weight and the downforce, pulling the two ways half the track out. `None` where the contract does not
+    /// say the body's moment of inertia.
+    pub slide_yaw_accel: Option<f32>,
 }
 
 impl Geometry {
@@ -40,6 +44,7 @@ impl Geometry {
         grip_mps2: 0.85 * GRAVITY_MPS2,
         slide_mps2: 0.60 * GRAVITY_MPS2,
         motor_yaw_accel: Some(610.0),
+        slide_yaw_accel: Some(251.0),
     };
 
     /// The measures in `config`.
@@ -50,6 +55,10 @@ impl Geometry {
         let (force_n, inertia_kg_m2) = (newtons(robot.motor_force_max), kg_m2(robot.yaw_inertia));
         let motor_yaw_accel =
             (force_n > 0.0 && inertia_kg_m2 > 0.0).then(|| 0.5 * force_n * track_m / inertia_kg_m2);
+        // the kinetic grip on the weight and the downforce, half at each wheel, makes a couple of force * track / 2
+        let load_n = kilograms(robot.mass).mul_add(GRAVITY_MPS2, newtons(robot.downforce));
+        let slide_yaw_accel = (inertia_kg_m2 > 0.0)
+            .then(|| 0.5 * ratio(robot.mu_kinetic) * load_n * track_m / inertia_kg_m2);
         Self {
             cell_m: metres(config.cell_size),
             wall_m: metres(config.wall_thickness),
@@ -59,6 +68,7 @@ impl Geometry {
             grip_mps2: ratio(robot.mu_static) * GRAVITY_MPS2,
             slide_mps2: ratio(robot.mu_kinetic) * GRAVITY_MPS2,
             motor_yaw_accel,
+            slide_yaw_accel,
         }
     }
 

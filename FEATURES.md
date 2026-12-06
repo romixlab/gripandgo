@@ -298,13 +298,21 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     keeps its line with its speed, and turns the body back along the line. It gives the corner's drift up when it
     slides 25 mm off the line or the slip passes 34 degrees, and grips to the corner's end. A slide that outlasts
     its corner is caught before the next corner drifts.
-  - The solver reads only the contract: the robot's size, tyre friction and motors, odometry and `slipping`.
-  - With the classic mouse: drifts of 21 to 33 degrees, no hits on the four bundled mazes and seeds 1 to 3;
-    seed 2026 slides to 84 degrees once and touches a wall (3 steps). The heavy prototype drifts without hits on
-    APEC and Quick Sprint, and touches a wall once on the All-Japan Slalom and on the Cornering Benchmark. The
-    featherweight racer touches walls on all four (1 to 5 steps).
-  - In a slide the motors turn the body nearly as fast as in grip (SIM-15), so the body turns toward its planned
-    angle at only 6 rad/s per radian off; a faster turn overshoots and spins the robot.
+  - The solver reads only the contract: the robot's size, mass, yaw inertia, downforce, tyre friction and motors,
+    odometry and `slipping`.
+  - The slide's yaw acceleration, the kinetic grip on the weight and the downforce pulling the two ways half the
+    track out over the yaw inertia, sets how the body turns in a slide: 251 rad/s² for the classic mouse, 128 for
+    the heavy prototype, 526 for the featherweight racer. The body turns toward its planned angle at that times
+    0.024 s per radian off: about 6 rad/s for the classic mouse; a faster turn overshoots and spins the robot.
+  - Where the tyres break before the flick has turned the body, as the heavy prototype's do, the robot rises: it
+    asks for the fastest turn from the line that the slide, at 0.3 of its yaw acceleration, still stops at the
+    drift, allowing for a solver tick.
+  - With the classic mouse: drifts of 18 to 34 degrees, no hits on the four bundled mazes and seeds 1 to 3;
+    seed 6 touches a wall (1 step), seed 2026 slides to 31 degrees and touches walls (12 steps). The heavy
+    prototype drifts to 21 degrees on APEC without hits, and touches a wall once on the Cornering Benchmark. The
+    featherweight racer touches walls on all four (1 to 8 steps). Over the bundled mazes and seeds 1, 2, 3, 6 and
+    2026 with the three robots, 73 hit steps in all (78 before the contract carried the applied grip, SDK-9).
+    A kansei run that touches a wall here and there is accepted: drifting is for the show.
   - `mmsim run --algo kansei_rust` and "Rust Kansei Solver (drift)" in `mmsim-gui` run it built in (SDK-6);
     `mmsim run --algo examples/kansei_rust` builds and starts its program.
   - Where: `examples/kansei_rust/src/corner.rs` (the arcs), `src/stage.rs` (the stages), `src/lib.rs` (the
