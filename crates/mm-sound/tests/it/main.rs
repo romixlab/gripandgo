@@ -1,5 +1,6 @@
 //! A recorded run's sound, read from its tape.
 
+mod keep;
 mod tape;
 
 use mm_core::cad::CadModel;
@@ -16,7 +17,7 @@ fn recorded(project: &TapeProject, seconds: f32) -> RecordedRun {
 }
 
 /// The built-in demo's session of `seconds` in the maze generated from `seed`.
-fn demo_session(seconds: f32, seed: u64) -> SimulationSession {
+pub(crate) fn demo_session(seconds: f32, seed: u64) -> SimulationSession {
     let settings = SimSettings {
         max_time_s: seconds,
         ..SimSettings::default()

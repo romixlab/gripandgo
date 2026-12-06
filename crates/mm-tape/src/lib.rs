@@ -41,12 +41,13 @@ mod error;
 mod read;
 mod tracks;
 
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
-use eventfull_core::{FactRef, ProducerOwned, RunRecordOwned, TrackHints, TrackId, TypedItemOwned};
+use eventfull_core::{FactRef, ProducerOwned, RunRecordOwned, TrackHints, TypedItemOwned};
 use eventfull_store::describe::track_def_id;
 use eventfull_store::{
     Aborted, CloseAs, EventsWriter, Follow, MemoryBound, RunOptions, SeriesChain, SeriesWriter,
@@ -63,11 +64,11 @@ use ww_api::prelude::SerializeShrinkWrapOwned;
 use ww_tape::{Magnitude, Ratio64, Segment, TrackDefOwned};
 
 pub use error::TapeError;
-/// The id of a run, as [`RecordedRun::open`] takes it.
-pub use eventfull_core::RunId;
+/// The id of a run, as [`RecordedRun::open`] takes it, and of a track, as [`KeptSeries`] gives it.
+pub use eventfull_core::{RunId, TrackId};
 /// A time on the `sim` clock, and a span of it, as [`StepClock`] takes them.
 pub use eventfull_time::{Tick, TickSpan};
-pub use read::{ReadError, RecordedRun, RobotAt, StepClock};
+pub use read::{KeptSeries, ReadError, RecordedRun, RobotAt, StepClock};
 pub use tracks::{
     API_ROOT, CONTRACT_BUNDLE, CONTRACT_BUNDLE_HASH, FLAG_SLIPPING, FLAG_WALL_CONTACT,
     RECORDS_BUNDLE, RECORDS_BUNDLE_HASH, SeriesInfo, series_tracks,
@@ -450,8 +451,10 @@ pub struct RunRecorder {
     /// The store the run is shown in.
     store: Arc<Store>,
     writer: StoreWriter,
-    /// The run's tracks.
+    /// The run's tracks the puts name: all but those kept in memory only.
     ids: Vec<TrackId>,
+    /// The number of the `sim` clock in the run, and the last track number given.
+    numbers: (u32, u32),
     /// The put that shows the run from its start on while it is written.
     from_start: FactRef,
     /// The `sim` clock, which the live edge is said on.
@@ -510,12 +513,13 @@ impl RunRecorder {
         let sensor_cell = SeriesSet::add(&mut run, tracks::SENSOR_CELL, tick_period)?;
         let command = SeriesSet::add(&mut run, tracks::COMMAND, tick_period)?;
         let events = Events::add(&mut run)?;
-        let ids = run.ids;
+        let (ids, numbers) = (run.ids, (run.clock, run.number));
         let from_start = show(store, (writer.id(), &ids), start, Tick(i64::MAX))?;
         let mut recorder = Self {
             store: Arc::clone(store),
             writer,
             ids,
+            numbers,
             from_start,
             sim,
             steps,
@@ -559,6 +563,11 @@ impl RunRecorder {
         self.writer.id()
     }
 
+    /// The store the run is written to, to read it back while it is written.
+    pub fn store(&self) -> &Arc<Store> {
+        &self.store
+    }
+
     /// The ticks of the run's physics steps on the project's `sim` axis.
     pub fn steps(&self) -> StepClock {
         self.steps
@@ -567,6 +576,30 @@ impl RunRecorder {
     /// The tick of the newest step recorded: where the run ends so far.
     pub fn newest_tick(&self) -> Tick {
         self.steps.tick_of(self.last.step)
+    }
+
+    /// Add a series of one `f32` value at `path` to the run, `rate_hz` samples a second from the run's start, kept in
+    /// memory only: never written to the project file, bounded by the project's bound for such tracks
+    /// ([`ProjectFile::set_memory_tracks_bound`](eventfull_store::ProjectFile::set_memory_tracks_bound)).
+    ///
+    /// The track is shown wherever its run is. Its writer is the caller's to drop before the run closes
+    /// ([`StoppedRun::close`]): a series still written then is never finished.
+    pub fn keep_series(
+        &mut self,
+        path: &[&str],
+        rate_hz: NonZeroU32,
+    ) -> Result<SeriesWriter, TapeError> {
+        let (clock, number) = self.numbers;
+        let number = number + 1;
+        let period = period(u64::from(rate_hz.get()), 1)?;
+        let def =
+            tracks::series_def::<f32>((number, clock), path, 1, (period, None, Magnitude::ONE));
+        let start = self.steps.start();
+        let writer = self
+            .writer
+            .add_series_track(&def, start, None, SeriesChain::Memory)?;
+        self.numbers.1 = number;
+        Ok(writer)
     }
 
     fn tick(&mut self, t: &SolverTick<'_>) -> Result<(), TapeError> {
@@ -636,20 +669,8 @@ impl RunRecorder {
     /// # Errors
     ///
     /// A write failed during the run or now: the run is closed as aborted, with what it holds.
-    pub fn finish(mut self, session: &SimulationSession) -> Result<RunId, TapeError> {
-        let ended = match self.failed.take() {
-            Some(e) => Err(e),
-            None => self.end(session),
-        };
-        match ended {
-            Ok(()) => self.close(CloseAs::Closed),
-            Err(e) => {
-                self.close(CloseAs::Aborted {
-                    why: &e.to_string(),
-                })?;
-                Err(e)
-            }
-        }
+    pub fn finish(self, session: &SimulationSession) -> Result<RunId, TapeError> {
+        self.stop(session).close()
     }
 
     /// Close the run of a session that failed, for `why`, as aborted with what it holds. Its id.
@@ -657,13 +678,36 @@ impl RunRecorder {
     /// # Errors
     ///
     /// A write failed during the run or now.
-    pub fn abort(mut self, why: &str) -> Result<RunId, TapeError> {
-        let flushed = match self.failed.take() {
+    pub fn abort(self, why: &str) -> Result<RunId, TapeError> {
+        self.stop_aborted(why).close()
+    }
+
+    /// End the run as [`finish`](Self::finish) does, but leave it open: the open spans end, the end of the run and
+    /// its summary go in. The tracks kept in memory ([`keep_series`](Self::keep_series)) are finished from what it
+    /// holds, then [`StoppedRun::close`] closes it.
+    pub fn stop(mut self, session: &SimulationSession) -> StoppedRun {
+        let ended = match self.failed.take() {
+            Some(e) => Err(e),
+            None => self.end(session),
+        };
+        StoppedRun {
+            recorder: self,
+            ended,
+            aborted: None,
+        }
+    }
+
+    /// End the run as [`abort`](Self::abort) does, for `why`, but leave it open, as [`stop`](Self::stop) does.
+    pub fn stop_aborted(mut self, why: &str) -> StoppedRun {
+        let ended = match self.failed.take() {
             Some(e) => Err(e),
             None => self.flush_series().and_then(|()| self.show_own_span()),
         };
-        let id = self.close(CloseAs::Aborted { why })?;
-        flushed.map(|()| id)
+        StoppedRun {
+            recorder: self,
+            ended,
+            aborted: Some(why.to_owned()),
+        }
     }
 
     /// Close the run as `how` says, every track's handle given back first.
@@ -766,6 +810,55 @@ impl RunRecorder {
             && let Err(e) = write(self)
         {
             self.failed = Some(e);
+        }
+    }
+}
+
+/// A run whose end is written but which is still open ([`RunRecorder::stop`]): what it holds reads in full, for the
+/// tracks kept in memory to be finished from it before it closes.
+pub struct StoppedRun {
+    recorder: RunRecorder,
+    /// Whether its end went in: a write failed during the run or at its end, it closes as aborted.
+    ended: Result<(), TapeError>,
+    /// Why the session failed, for a run closed as aborted.
+    aborted: Option<String>,
+}
+
+impl StoppedRun {
+    /// The run's id.
+    pub fn id(&self) -> RunId {
+        self.recorder.id()
+    }
+
+    /// The tick of the run's last step.
+    pub fn newest_tick(&self) -> Tick {
+        self.recorder.newest_tick()
+    }
+
+    /// Close the run: as closed once its end went in, as aborted for the session's failure or a write that failed.
+    /// Its id.
+    ///
+    /// # Errors
+    ///
+    /// A write failed during the run, at its end or now.
+    pub fn close(self) -> Result<RunId, TapeError> {
+        let Self {
+            recorder,
+            ended,
+            aborted,
+        } = self;
+        match (aborted, ended) {
+            (None, Ok(())) => recorder.close(CloseAs::Closed),
+            (None, Err(e)) => {
+                recorder.close(CloseAs::Aborted {
+                    why: &e.to_string(),
+                })?;
+                Err(e)
+            }
+            (Some(why), ended) => {
+                let id = recorder.close(CloseAs::Aborted { why: &why })?;
+                ended.map(|()| id)
+            }
         }
     }
 }

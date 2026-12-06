@@ -526,6 +526,22 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `more_runs_than_stay_open_each_sound_where_they_lie_read_again`,
     `loudness_scales_the_sound_and_a_tick_inside_a_run_starts_there`,
     `a_run_still_written_reads_on_as_it_grows_as_if_read_at_once`.
+- ✅ **SND-4 kept-run-sound**
+  - `SoundKeeper` makes a run's sound as the run is recorded and keeps it as tracks of the run: `sound.mix`, as
+    heard, and with its parts `sound.motors`, `sound.tyres`, `sound.fan`, `sound.walls`, `sound.buzzer`. Each is an
+    `f32` series at the player's rate on the run's clock, kept in memory only (eventfull `SeriesChain::Memory`), never
+    written to the file; read as any track (`RecordedRun::kept`, `kept_samples`).
+  - A sample goes in once nothing to come changes it: while the run goes on, 0.25 s before the newest step, where the
+    end beep could start. The samples past that wait in a `KeptTail` a live player plays; at the run's end they are
+    made again with the end beep and kept.
+  - `TapeSound` plays the kept samples, so what is heard is what the lanes hold; it makes the sound itself where
+    none is kept, the bound let it go or the rate differs.
+  - One bound holds the kept tracks of every run: past it the oldest pieces go. Release, 60 frames a second: 0.36 ms
+    a frame for the mix, 0.43 ms with its parts; 15 MiB a minute for the mix, 90 MiB with its parts.
+  - Where: `crates/mm-sound/src/keep.rs`; `crates/mm-tape/src/read.rs` (`KeptSeries`); `lib.rs` (`keep_series`).
+  - Tested: `the_kept_mix_is_the_runs_sound_each_part_beside_it`, `without_its_parts_a_run_keeps_the_mix_alone`,
+    `a_live_run_plays_its_kept_sound_and_the_tail_not_kept_yet`,
+    `past_the_bound_the_oldest_kept_sound_goes_and_plays_made_again`.
 
 ## Documentation (`DOC`)
 

@@ -13,6 +13,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mmsim run --audio PATH.wav` writes the run's synthesized sound as a WAV file (CLI-5).
 - `mm-sound` reads a tape's sound along its time axis for an eventfull player, a live run included (SND-2).
 - mmsim-gui plays the robot's sound live and in replay, with mute, volume and live lag settings (GUI-14).
+- `mm-sound` keeps a run's sound as it is recorded: the mix and each part as tracks of the run, in memory only (SND-4).
 
 ### Changed
 

@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use eventfull_sound::{AudioInfo, SoundRead, SoundShape, SoundStream};
 use eventfull_store::Store;
-use mm_tape::{ReadError, RecordedRun, RunId, Tick, TickSpan};
+use mm_tape::{KeptSeries, ReadError, RecordedRun, RunId, Tick, TickSpan};
 
+use crate::keep::{KEPT_MIX, KeptTail};
 use crate::run::{RunSound, RunStream};
 use crate::synth::DEFAULT_RATE;
 
@@ -72,6 +73,10 @@ pub struct TapeSound {
     opened: BTreeMap<RunId, Opened>,
     /// The runs open, the one opened longest ago first.
     order: VecDeque<RunId>,
+    /// The samples a keeper of the run recorded now made but has not kept yet.
+    tail: KeptTail,
+    /// Kept samples read from the store, before they are copied out.
+    held: Vec<f32>,
 }
 
 impl std::fmt::Debug for TapeSound {
@@ -97,7 +102,17 @@ impl TapeSound {
             },
             opened: BTreeMap::new(),
             order: VecDeque::new(),
+            tail: KeptTail::new(),
+            held: Vec::new(),
         }
+    }
+
+    /// Plays the samples a [`SoundKeeper`](crate::SoundKeeper) shares in `tail` before it keeps them, so a run
+    /// recorded now sounds as its kept mix will.
+    #[must_use]
+    pub fn with_tail(mut self, tail: KeptTail) -> Self {
+        self.tail = tail;
+        self
     }
 
     /// Run `id`, opened at the first ask; at most [`OPENED_MAX`] stay open.
@@ -114,6 +129,40 @@ impl TapeSound {
             self.opened.insert(id, Opened { run, sound });
         }
         Ok(self.opened.get_mut(&id).expect("opened above"))
+    }
+
+    /// Run `id`'s kept samples of `kept` from its own sample `at` on into `out`: how many, 0 where neither the
+    /// keeper's tail nor the store holds sample `at`. A `live` run is read on once before giving up.
+    fn kept(
+        &mut self,
+        id: RunId,
+        (kept, at): (KeptSeries, u64),
+        live: bool,
+        out: &mut [f32],
+    ) -> Result<usize, ReadError> {
+        let n = self.tail.read((id, kept.rate_hz), at, out);
+        if n > 0 {
+            return Ok(n);
+        }
+        let range = at..at + out.len() as u64;
+        let mut held = std::mem::take(&mut self.held);
+        let mut n = 0;
+        for read_on in [false, live] {
+            let opened = self.open(id)?;
+            if read_on {
+                opened.run.read_on()?;
+            }
+            held.clear();
+            if opened.run.kept_samples(kept, range.clone(), &mut held)? == at {
+                n = out.iter_mut().zip(&held).map(|(o, &x)| *o = x).count();
+                break;
+            }
+            if !live {
+                break;
+            }
+        }
+        self.held = held;
+        Ok(n)
     }
 }
 
@@ -144,9 +193,12 @@ enum Part {
     Find,
     /// Silence up to sample `until` of the stream.
     Silence { until: u64 },
-    /// Run `id`'s sound; past its end, silence up to the next run's start, `next` of the stream, or the end.
+    /// Run `id`'s sound from its own sample `at` on: its kept mix where it holds it, else made by `stream`; past its
+    /// end, silence up to the next run's start, `next` of the stream, or the end.
     Run {
         id: RunId,
+        at: u64,
+        kept: Option<KeptSeries>,
         stream: Box<RunStream>,
         next: Option<u64>,
     },
@@ -201,9 +253,100 @@ impl TapeStream<'_> {
         );
         let id = here.id;
         let opened = self.tape.open(id)?;
+        let kept = opened
+            .run
+            .kept(&KEPT_MIX.join("."))
+            .filter(|k| k.rate_hz == rate.get());
         let mut stream = Box::new(opened.sound.clone().at_rate(rate).into_stream(first));
         stream.read_on(&opened.run)?;
-        Ok(Part::Run { id, stream, next })
+        Ok(Part::Run {
+            id,
+            at: first,
+            kept,
+            stream,
+            next,
+        })
+    }
+
+    /// Reads up to `left` samples of the run the stream is in into `out` from sample `done`, every channel: how many,
+    /// 0 where the part changed, None where the run holds no more yet.
+    fn read_run(
+        &mut self,
+        out: &mut [f32],
+        done: usize,
+        left: usize,
+    ) -> Result<Option<usize>, ReadError> {
+        let Part::Run {
+            id,
+            at,
+            kept,
+            stream,
+            next,
+        } = &mut self.part
+        else {
+            unreachable!("read_run is called in a run only");
+        };
+        let id = *id;
+        if *at >= stream.end() && !stream.is_ended() {
+            let opened = self.tape.open(id)?;
+            opened.run.read_on()?;
+            stream.read_on(&opened.run)?;
+        }
+        if *at >= stream.end() {
+            self.part = match (*next, stream.is_ended()) {
+                (Some(until), _) => Part::Silence { until },
+                (None, true) => Part::End,
+                (None, false) => return Ok(None),
+            };
+            return Ok(Some(0));
+        }
+        let ahead = usize::try_from(stream.end() - *at).unwrap_or(usize::MAX);
+        let mono = self
+            .mono
+            .get_mut(..left.min(BLOCK_SAMPLES).min(ahead))
+            .expect("at most the block");
+        let held = match *kept {
+            Some(k) => self.tape.kept(id, (k, *at), !stream.is_ended(), mono)?,
+            None => 0,
+        };
+        let waits = kept.is_some_and(|k| {
+            let end = self.tape.tail.end_of((id, k.rate_hz));
+            !stream.is_ended() && end.is_some_and(|end| *at >= end)
+        });
+        let n = if held > 0 {
+            held
+        } else if waits {
+            // the keeper makes it next: what plays is what the run keeps
+            0
+        } else {
+            // not kept, or dropped by the bound: made again, from here on
+            let opened = self.tape.open(id)?;
+            if stream.position() != *at {
+                **stream = opened
+                    .sound
+                    .clone()
+                    .at_rate(self.shape.rate)
+                    .into_stream(*at);
+                stream.read_on(&opened.run)?;
+            }
+            stream.read(&opened.run, mono)?
+        };
+        if n == 0 {
+            return Ok(None);
+        }
+        *at += n as u64;
+        let (channels, gain) = (
+            usize::from(self.shape.channels.get()),
+            self.tape.loudness.get(),
+        );
+        let from = done * channels;
+        let slots = out
+            .get_mut(from..from + n * channels)
+            .expect("n is at most the room");
+        for (frame, &x) in slots.chunks_exact_mut(channels).zip(self.mono.iter()) {
+            frame.fill(gain * x);
+        }
+        Ok(Some(n))
     }
 
     /// Writes `n` samples of silence to `out` from sample `at`, every channel.
@@ -246,32 +389,11 @@ impl SoundStream for TapeStream<'_> {
                     done += n;
                     self.next += n as u64;
                 }
-                Part::Run { id, stream, next } => {
-                    if stream.position() >= stream.end() && !stream.is_ended() {
-                        let opened = self.tape.open(*id)?;
-                        opened.run.read_on()?;
-                        stream.read_on(&opened.run)?;
-                    }
-                    if stream.position() >= stream.end() {
-                        match (*next, stream.is_ended()) {
-                            (Some(until), _) => self.part = Part::Silence { until },
-                            (None, true) => self.part = Part::End,
-                            // the run holds no more yet
-                            (None, false) => break,
-                        }
-                        continue;
-                    }
-                    let n = left.min(self.mono.len());
-                    let mono = self.mono.get_mut(..n).expect("n is at most the block");
-                    let n = stream.read(&self.tape.open(*id)?.run, mono)?;
-                    let gain = self.tape.loudness.get();
-                    let at = done * channels;
-                    let slots = out
-                        .get_mut(at..at + n * channels)
-                        .expect("n is at most the room");
-                    for (frame, &x) in slots.chunks_exact_mut(channels).zip(self.mono.iter()) {
-                        frame.fill(gain * x);
-                    }
+                Part::Run { .. } => {
+                    let Some(n) = self.read_run(out, done, left)? else {
+                        // the run holds no more yet
+                        break;
+                    };
                     done += n;
                     self.next += n as u64;
                 }
