@@ -1,0 +1,1 @@
+Quick Sprint 8x8 with heavy_proto: digest 8c46b5bf5aa6a0dd, first arrival Some(6.978) s, over at 19.921001 s, 0 collisions

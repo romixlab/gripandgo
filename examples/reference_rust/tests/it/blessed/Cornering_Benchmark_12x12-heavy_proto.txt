@@ -1,0 +1,1 @@
+Cornering Benchmark 12x12 with heavy_proto: digest 32be6dcc3f8ed616, first arrival Some(9.389001) s, over at 24.861002 s, 0 collisions
