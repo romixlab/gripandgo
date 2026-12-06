@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod slide;
+
 /// Standard gravity.
 pub const GRAVITY: Acceleration = Acceleration::bounded(9.80665);
 
@@ -186,8 +188,14 @@ pub struct PhysicsState {
     pub lateral_g: Gravities<MaybeNan>,
     /// Chassis sideslip angle atan2(vy, |vx|).
     pub slip_angle: Degrees<MaybeNan>,
-    /// True when tires have exceeded static grip and are sliding on kinetic friction.
+    /// True when the tyres have broken their grip: each wheel's contact patch then sticks or slides on its own.
     pub is_slipping: bool,
+    /// How fast the left wheel's tread turns: the floor's speed under it while it grips.
+    pub rim_left: Speed<MaybeNan>,
+    /// How fast the right wheel's tread turns.
+    pub rim_right: Speed<MaybeNan>,
+    /// Whether each wheel's contact patch slides, left and right, while the tyres have broken their grip.
+    patch_sliding: [bool; 2],
     /// True if chassis hull contacted a wall or post on this step.
     pub wall_contact: bool,
     pub collision_count: u32,
@@ -212,9 +220,46 @@ impl PhysicsState {
             lateral_g: Fixed::of(0.0),
             slip_angle: Fixed::of(0.0),
             is_slipping: false,
+            rim_left: Fixed::of(0.0),
+            rim_right: Fixed::of(0.0),
+            patch_sliding: [false; 2],
             wall_contact: false,
             collision_count: 0,
             prev_in_contact: false,
+        }
+    }
+
+    /// Where a fingerprint of a run starts, for [`Self::fold_bits`].
+    pub const FINGERPRINT_START: u64 = 0xcbf2_9ce4_8422_2325;
+
+    /// Folds the bits of the state's motion, readings and flags, as the tape records them, into `hash`: 64-bit
+    /// FNV-1a from [`Self::FINGERPRINT_START`]. Two runs that fold alike at every step are the same, bit for bit.
+    pub fn fold_bits(&self, hash: &mut u64) {
+        let numbers = [
+            self.x.raw(),
+            self.y.raw(),
+            self.yaw.get(),
+            self.vx.get(),
+            self.vy.get(),
+            self.omega.get(),
+            self.ax.get(),
+            self.ay.get(),
+            self.encoder_left.get(),
+            self.encoder_right.get(),
+            self.traction_utilization.get(),
+            self.lateral_g.get(),
+            self.slip_angle.get(),
+        ];
+        let words = numbers.iter().map(|n| n.to_bits()).chain([
+            u32::from(self.is_slipping),
+            u32::from(self.wall_contact),
+            self.collision_count,
+        ]);
+        for word in words {
+            for byte in word.to_le_bytes() {
+                *hash ^= u64::from(byte);
+                *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
         }
     }
 
@@ -256,6 +301,32 @@ impl Body {
         state.omega = Fixed::of(self.omega);
     }
 }
+
+/// One step of `body` whose tyres have broken their grip, each wheel's patch on its own: [`slide::step`]. Answers
+/// the force the floor gave the body, along it and across it, and the rims' speeds at the step's end.
+fn slide_body(
+    state: &mut PhysicsState,
+    body: &mut Body,
+    tyres: &slide::Tyres,
+    servo: &slide::Servo,
+) -> ((f32, f32), [f32; 2]) {
+    let start = slide::Motion {
+        vx: body.vx,
+        vy: body.vy,
+        omega: body.omega,
+        rims: [state.rim_left.get(), state.rim_right.get()],
+    };
+    let slid = slide::step(tyres, &start, &mut state.patch_sliding, servo);
+    body.vx = slid.motion.vx;
+    body.vy = slid.motion.vy;
+    body.omega = slid.motion.omega;
+    (slid.force, slid.motion.rims)
+}
+
+/// How fast the speed servo closes on its target, in seconds.
+const VELOCITY_SERVO_TAU_S: f32 = 0.018;
+/// How fast the yaw rate servo closes on its target, in seconds.
+const YAW_SERVO_TAU_S: f32 = 0.025;
 
 /// Braking limit of [`Drive::Stop`].
 const STOP_ACCEL: Acceleration = Acceleration::bounded(8.0);
@@ -338,17 +409,14 @@ pub fn step_vehicle_physics(
     let normal_force_n = (mass * GRAVITY.get() + profile.applied_downforce().get()).max(0.05);
     let (mu_s, mu_k) = profile.effective_grip();
     let f_static_max = mu_s.get() * normal_force_n;
-    let f_kinetic_max = mu_k.get() * normal_force_n;
 
     // 3. What the speed and yaw rate servos ask of the two wheels, within the command's acceleration and the motors
-    let tau_v = 0.018f32; // Closed-loop velocity servo time constant (18 ms)
-    let tau_omega = 0.025f32;
     let half_track = 0.5 * track;
     // The command's acceleration caps each wheel's rim acceleration, `ax ± alpha * track / 2`.
     let rim_cap = (-cmd_accel_cap, cmd_accel_cap);
     let (desired_dvx_dt, rim_turn) = share_wheels(
-        (vx_cmd - body.vx) / tau_v,
-        (omega_cmd - body.omega) / tau_omega * half_track,
+        (vx_cmd - body.vx) / VELOCITY_SERVO_TAU_S,
+        (omega_cmd - body.omega) / YAW_SERVO_TAU_S * half_track,
         rim_cap,
         rim_cap,
     );
@@ -379,41 +447,54 @@ pub fn step_vehicle_physics(
     let f_total_req = (fx_req * fx_req + fy_req * fy_req + 0.20 * f_yaw_equiv * f_yaw_equiv).sqrt();
     state.traction_utilization = Fixed::of(f_total_req / f_static_max.max(1e-5));
 
-    // Static <-> Kinetic slip hysteresis
+    // Static <-> kinetic hysteresis: the tyres break their grip where the robot asks more than its static grip, and
+    // grip again once it asks well within it and both patches stick.
     if !state.is_slipping {
         if f_total_req > f_static_max || body.vy.abs() > 0.14 {
             state.is_slipping = true;
         }
-    } else if f_total_req <= 0.90 * f_static_max && body.vy.abs() < 0.035 {
+    } else if f_total_req <= 0.90 * f_static_max
+        && body.vy.abs() < 0.035
+        && state.patch_sliding == [false; 2]
+    {
         state.is_slipping = false;
     }
 
-    let f_limit = if state.is_slipping {
-        f_kinetic_max
+    let (fx_actual, fy_actual, slid_rims) = if state.is_slipping {
+        let tyres = slide::Tyres {
+            mass,
+            yaw_inertia: izz,
+            half_track,
+            wheel_load: 0.5 * normal_force_n,
+            mu_static: mu_s.get(),
+            mu_kinetic: mu_k.get(),
+            wheel_force_max,
+            dt,
+        };
+        let servo = slide::Servo {
+            speed: vx_cmd,
+            yaw_rate: omega_cmd,
+            rim_accel_max: cmd_accel_cap,
+            rim_speed_max: speed_max.get(),
+        };
+        let (force, rims) = slide_body(state, &mut body, &tyres, &servo);
+        (force.0, force.1, Some(rims))
     } else {
-        f_static_max
+        // Within its static grip the robot gets the force it asks for. The centre of mass ahead of the axle turns
+        // the body a little with the lateral force.
+        let com_x = cad.com_offset_m[0];
+        let tz_actual = tz_req + com_x * fy_req * 0.25;
+
+        // Integrate body-frame velocities (semi-implicit Euler at 1 kHz)
+        let dvx_dt = (fx_req / mass) + body.vy * body.omega;
+        let dvy_dt = (fy_req / mass) - body.vx * body.omega;
+        let domega_dt = tz_actual / izz;
+
+        body.vx += dvx_dt * dt;
+        body.vy += dvy_dt * dt;
+        body.omega += domega_dt * dt;
+        (fx_req, fy_req, None)
     };
-
-    let scale = if f_total_req > f_limit && f_total_req > 1e-6 {
-        f_limit / f_total_req
-    } else {
-        1.0
-    };
-
-    let fx_actual = fx_req * scale;
-    let fy_actual = fy_req * scale;
-    // When tires break traction, yaw authority also saturates slightly with CoM offset effects
-    let com_x = cad.com_offset_m[0];
-    let tz_actual = tz_req * scale + com_x * fy_actual * 0.25;
-
-    // 6. Integrate body-frame velocities & world pose (semi-implicit Euler at 1 kHz)
-    let dvx_dt = (fx_actual / mass) + body.vy * body.omega;
-    let dvy_dt = (fy_actual / mass) - body.vx * body.omega;
-    let domega_dt = tz_actual / izz;
-
-    body.vx += dvx_dt * dt;
-    body.vy += dvy_dt * dt;
-    body.omega += domega_dt * dt;
 
     // Subtle viscous scrub when nearly stopped to prevent float jitter
     if vx_cmd.abs() < 1e-3 && omega_cmd.abs() < 1e-3 && body.vx.hypot(body.vy) < 0.008 {
@@ -442,9 +523,13 @@ pub fn step_vehicle_physics(
     body.y += world_vy * dt;
     body.yaw = normalize_angle(Fixed::of(body.yaw + body.omega * dt)).get();
 
-    // Update wheel encoders (includes realistic wheelspin component if longitudinally slipping)
-    let v_left = body.vx - 0.5 * track * body.omega;
-    let v_right = body.vx + 0.5 * track * body.omega;
+    // The encoders count the rims' turning: the floor's speed under each wheel while the tyres grip.
+    let [v_left, v_right] = slid_rims.unwrap_or([
+        body.vx - 0.5 * track * body.omega,
+        body.vx + 0.5 * track * body.omega,
+    ]);
+    state.rim_left = Fixed::of(v_left);
+    state.rim_right = Fixed::of(v_right);
     state.encoder_left = Fixed::of(state.encoder_left.get() + v_left * dt);
     state.encoder_right = Fixed::of(state.encoder_right.get() + v_right * dt);
 
@@ -720,3 +805,6 @@ fn convex_poly_vs_aabb_mtv(poly: &[[f32; 2]], rect: &ObstacleRect) -> Option<([f
         None
     }
 }
+
+#[cfg(test)]
+mod tests;

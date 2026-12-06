@@ -19,9 +19,9 @@ use rust_reference_solver::{Clearance, Geometry, SAMPLE_M, Sample, YAW_RATE_MAX,
 use std::f32::consts::PI;
 use std::ops::Range;
 
-/// How far the body may turn from the line through the middle of a drifted corner, in radians, largest first: 40
-/// down to 15 degrees.
-const DRIFT_CHOICES_RAD: [f32; 6] = [0.61, 0.52, 0.44, 0.35, 0.26, 0.17];
+/// How far the body may turn from the line through the middle of a drifted corner, in radians, largest first: 20
+/// down to 10 degrees. Larger drifts slide the robot off its line before it catches it.
+const DRIFT_CHOICES_RAD: [f32; 3] = [0.35, 0.26, 0.17];
 /// An arc's radius, as shares of the widest that fits between the corner's ends, widest first.
 const RADIUS_SHARES: [f32; 4] = [1.0, 0.85, 0.7, 0.55];
 /// The drift rises over this share of an arc's length...

@@ -12,7 +12,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     the end of a step is taken in that step, so an advance that ends on a tick holds its sensor sample.
   - An advance by a time keeps the part of a step left over for the next one, so frames of 1/60 s run the time asked.
     Stepping by whole steps (`advance_steps`, the step keys) takes exactly the steps asked.
-  - Where: `crates/mm-core/src/physics.rs`, `sim.rs`.
+  - Where: `crates/mm-core/src/physics/mod.rs`, `sim.rs`.
   - Tested: `the_solver_ticks_every_twentieth_physics_step_for_a_whole_run`,
     `after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample`, `frames_of_a_sixtieth_of_a_second_run_the_time_asked`.
 - ✅ **SIM-2 cad-chassis**
@@ -110,7 +110,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 - ✅ **SIM-7 typed-physics**
   - The physics engine and sensor model carry exact_units f32 quantities (`Fixed<_, One, f32>`) instead of suffixed
     f32 fields: same numbers, units checked by the compiler, spl `exact-units-quantity` findings gone from
-    `physics.rs` and `sensor.rs`.
+    `physics/mod.rs` and `sensor.rs`.
   - Lengths name their quantity as the contract's do; positions are points from the maze's corner. Integrated and
     computed values are `MaybeNan`; the contract's edge refuses a NaN.
   - Lateral acceleration in g is in standard gravities (`Gravities`, exact_units' `StandardGravity`, g_n), not a
@@ -119,7 +119,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     trigonometry on its values.
   - The robot profile's TOML is unchanged. The session's settings and summary stay plain numbers; runs are kept
     on the tape (SIM-5).
-  - Where: `crates/mm-core/src/quantity.rs`, `physics.rs`, `sensor.rs`, `contract.rs`.
+  - Where: `crates/mm-core/src/quantity.rs`, `physics/mod.rs`, `sensor.rs`, `contract.rs`.
   - Tested: the workspace tests, `a_physics_rate_that_is_no_number_is_refused`; runs of the C, C++ and built-in
     solvers gave byte-identical CSV, replay and summary.
 - ✅ **SIM-8 yaw-acceleration-limit**
@@ -135,7 +135,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `motor_force_max` (1 mN steps, at least 0.25 N) and `yaw_inertia` (1 g·mm² steps). C ABI version 3 has them
     as `motor_force_max_mn` and `yaw_inertia_g_mm2`; `micromouse_units.h` converts with `mm_from_nano`. A host on
     contract w1.0 sends neither, and a solver reads 0.
-  - Where: `crates/mm-core/src/physics.rs` (`step_vehicle_physics`, `RobotProfile::motor_force`, `yaw_inertia`),
+  - Where: `crates/mm-core/src/physics/mod.rs` (`step_vehicle_physics`, `RobotProfile::motor_force`, `yaw_inertia`),
     `contract.rs` (`config`).
   - Tested: `the_yaw_acceleration_limit_follows_motor_force_track_and_inertia`,
     `a_spin_reaches_its_yaw_rate_sooner_than_the_old_58_rad_per_s2_cap_allowed`,
@@ -150,7 +150,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     its line and gains speed later.
   - The reference solver's runs with the classic mouse change by 7 ms at most: APEC 10.28 s to the goal, a 7.10 s
     fast run, over at 39.7 s; the maze of seed 2026 18.18 s, 11.04 s, 63.5 s. Neither hits a wall.
-  - Where: `crates/mm-core/src/physics.rs` (`share_wheels`, `wheel_force_bounds`, `step_vehicle_physics`).
+  - Where: `crates/mm-core/src/physics/mod.rs` (`share_wheels`, `wheel_force_bounds`, `step_vehicle_physics`).
   - Tested: `a_turn_while_speeding_up_takes_its_share_of_the_motors_first`,
     `the_commands_accel_caps_each_wheels_rim_and_the_turn_comes_first`,
     `the_yaw_acceleration_limit_follows_motor_force_track_and_inertia`.
@@ -161,7 +161,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - A rolling robot thus gets `f_roll` more than its speed servo asks and loses no speed to its tyres. With the
     bundled profiles' coefficient of 0.015, `f_roll` is 14 mN for the classic mouse.
   - Fix: the body's force is the tyres' force less `f_roll`; the motors still pay for it within their bounds.
-  - Where: `crates/mm-core/src/physics.rs` (`step_vehicle_physics`: `f_roll` and `fx_dem` in step 3, `dvx_dt` in
+  - Where: `crates/mm-core/src/physics/mod.rs` (`step_vehicle_physics`: `f_roll` and `fx_dem` in step 3, `dvx_dt` in
     step 6).
 - ✅ **SIM-11 maze-posts**
   - A post stands at every corner where cells meet, unless the maze leaves it out. `Maze::absent_posts` lists the
@@ -209,11 +209,34 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The tape's `record::Robot` (mm-core w2.1) carries them as `record::Acoustics`. A run recorded before has none
     and sounds as the defaults. `RecordedRun::robot` gives a run's profile back; `RecordedRun::goals` gives every
     goal arrival.
-  - Where: `crates/mm-core/src/record.rs` (`Acoustics`, `Robot`), `physics.rs` (`RobotProfile`),
+  - Where: `crates/mm-core/src/record.rs` (`Acoustics`, `Robot`), `physics/mod.rs` (`RobotProfile`),
     `crates/mm-tape/src/read.rs`.
   - Tested: `a_profile_without_acoustics_sounds_as_the_defaults_and_its_table_sets_them`,
     `a_robot_record_gives_its_profile_back_and_an_old_one_the_default_acoustics`,
     `every_typed_track_round_trips_through_a_tape`, `stored_types_change_only_with_the_wire_bump_they_need`.
+- ✅ **SIM-15 tyre-slip**
+  - Once the tyres break their grip, each wheel's contact patch slips by the body's speed at the wheel less its rim's
+    speed. A sticking patch pulls with up to its static grip; a sliding one pulls against its slip with its kinetic
+    grip, half the normal load each. Below `SLIP_CORE` (0.02 m/s) the pull grows in proportion to the slip, so it
+    does not chatter at zero slip.
+  - Each step is implicit in the friction: three passes solve the body, the rims and the coefficients at the slip
+    the step ends with. A motor holds its rim to the servo's acceleration while its force allows; past it, the rim
+    spins as the push and the pull leave it. `PhysicsState::rim_left` and `rim_right` give the rims' speeds, which
+    the encoders count.
+  - In a slide the yaw servo sets the rims apart by what the patches' stiffness needs, at most 1 m per rad/s.
+  - A power-over slide holds with the rims at the speed over the cosine of the slip angle. Held at 0.5, 0.8 and
+    1.2 m/s (largest of 10 to 80 degrees in steps of 5): classic mouse 55, 55, 55; featherweight racer none (its
+    grip never breaks at 0.5 m/s), 60, 55; heavy prototype 55, 50, 50. The model before held 25, 25, 20; none, 30,
+    25; 20, 15, 15.
+  - Gripping runs are bit for bit as before: `PhysicsState::fold_bits` folds a run's every step into a
+    fingerprint, and the tests hold each gripping run's.
+  - Where: `crates/mm-core/src/physics/`, the slide in `slide.rs`.
+  - Tested: `a_gripping_drive_is_bit_for_bit_what_it_always_was` (each bundled robot), `blessed_runs` (the
+    reference solver's gripping runs on the bundled mazes with each bundled robot),
+    `wheels_spun_against_the_floor_pull_along_their_slip_with_kinetic_grip`,
+    `full_power_on_a_slippery_floor_spins_the_wheels`, `a_sideways_slide_loses_energy_and_stops_at_its_kinetic_grip`,
+    `a_robot_holds_a_power_over_slide_with_its_rims_at_speed_over_cosine`,
+    `each_bundled_robot_holds_slides_of_50_degrees_or_more`.
 
 ## Solvers (`SDK`)
 
@@ -268,19 +291,20 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     solver's search and planning through its library, with a fast run that drifts through the corners. The
     reference solver has no kansei option any more; its runs are bit for bit as before (`blessed_runs`).
   - Before the run, each corner is redrawn as a straight, an arc and a straight between the same ends, driven at
-    the speed the kinetic grip holds on the arc. The body is to turn up to 35 degrees into the turn along the arc
+    the speed the kinetic grip holds on the arc. The body is to turn up to 20 degrees into the turn along the arc
     and back over its last part. The footprint so turned, 8 mm larger, must clear every wall and post; else the
     corner keeps the reference clothoid and grips.
   - The robot flicks where a drifted corner starts, holds the body's angle from the line while the tyres slide,
     keeps its line with its speed, and turns the body back along the line. It gives the corner's drift up when it
-    slides 25 mm off the line or the slip passes 34 degrees, and grips to the corner's end.
+    slides 25 mm off the line or the slip passes 34 degrees, and grips to the corner's end. A slide that outlasts
+    its corner is caught before the next corner drifts.
   - The solver reads only the contract: the robot's size, tyre friction and motors, odometry and `slipping`.
-  - With the classic mouse: drifts of 15 to 42 degrees, no hits on the four bundled mazes and seeds 1 to 3.
-    The heavy prototype drifts without hits on APEC, Quick Sprint and the All-Japan Slalom, and touches a wall once
-    on the Cornering Benchmark. The featherweight racer touches walls on all four (1 to 12 steps).
-  - The physics limits the angle: in a slide every force, the yaw torque included, is scaled to the kinetic
-    grip against a lateral demand of `m * vy / 14 ms`, so the body keeps about a quarter of its yaw authority
-    at 20 degrees. A drift's angle is built mostly in the flick.
+  - With the classic mouse: drifts of 21 to 33 degrees, no hits on the four bundled mazes and seeds 1 to 3;
+    seed 2026 slides to 84 degrees once and touches a wall (3 steps). The heavy prototype drifts without hits on
+    APEC and Quick Sprint, and touches a wall once on the All-Japan Slalom and on the Cornering Benchmark. The
+    featherweight racer touches walls on all four (1 to 5 steps).
+  - In a slide the motors turn the body nearly as fast as in grip (SIM-15), so the body turns toward its planned
+    angle at only 6 rad/s per radian off; a faster turn overshoots and spins the robot.
   - `mmsim run --algo kansei_rust` and "Rust Kansei Solver (drift)" in `mmsim-gui` run it built in (SDK-6);
     `mmsim run --algo examples/kansei_rust` builds and starts its program.
   - Where: `examples/kansei_rust/src/corner.rs` (the arcs), `src/stage.rs` (the stages), `src/lib.rs` (the

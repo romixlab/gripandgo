@@ -24,15 +24,18 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - The contract carries the robot's downforce, a suction fan's pull (SDK-9).
 - mmsim-gui's Solver settings form sets the solver's settings between runs (GUI-18).
 - `mmsim run --set NAME=VALUE` sets a solver setting; `mmsim algo settings` lists them (CLI-6).
+- `PhysicsState` reports each wheel's rim speed; the encoders count wheel spin (SIM-15).
 
 ### Changed
 
+- Sliding tyres pull along each wheel's contact-patch slip with kinetic grip; power-over slides hold 50 to 60 degrees (SIM-15).
 - Takes eventfull 83283425: play joins the sound heard, and the sound device's period is a setting (GUI-1).
 - mmsim-gui's run keys are Run menu actions; messages show in the bottom bar, not a banner (GUI-20).
 - Kansei drift is its own solver, `kansei_rust`; the reference solver loses its kansei option (SDK-7).
 - Kansei redraws drifted corners as arcs and slides through them at up to 40 degrees (SDK-7).
 - The contract's friction coefficients are the ones the physics applies at the robot's load (SDK-9).
 - C and C++ solvers build against ABI 4: `MmRobot` gains `downforce_mn`, and `mm_settings` is a new export (SDK-1).
+- Kansei drifts up to 20 degrees, turns its body gently in a slide and grips between corners (SDK-7).
 - Live sound starts 25 ms behind the live edge, not 100 ms; it restarts past 100 ms, not 400 (GUI-14).
 - Runs of one tape lie one after another on its time axis; `mmsim sweep --run-gap-s` sets the gap (SIM-5).
 - mmsim-gui puts each restart after the run before, `--run-gap-s` apart; the maze view shows the run under the cursor (GUI-3).
