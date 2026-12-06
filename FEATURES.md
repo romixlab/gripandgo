@@ -438,7 +438,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - `mmsim-gui` plays the robot's sound (SND-1) on the default sound device while a run plays: the tape's sound
     (SND-2), played by eventfull's sound-only player on `CpalOut`.
   - Live, the sound starts the live lag behind the tape's live edge and never passes it; past the restart lag behind,
-    it starts the live lag behind again. In replay the device's clock moves the place shown, the cursor with it.
+    it starts the live lag behind again. A run younger than the live lag is quiet until it is that old. In replay
+    the device's clock moves the place shown, the cursor with it.
   - Paused the sound is silent and stands at the cursor, so a scrub moves it and play goes on from there.
   - The playback bar's Sound toggle mutes it and its slider sets the volume. Without a device, below 1x or after a
     device fault both are off, and their hover says why. Muted or quiet, the run plays on without sound.
@@ -448,6 +449,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     replay.
   - Where: `crates/mm-gui/src/sound.rs` (`SoundSettings`).
   - Tested: `live_sound_plays_the_run_and_never_ahead_of_its_live_edge`,
+    `live_sound_waits_at_the_run_start_until_it_can_keep_the_live_lag_behind_the_edge`,
     `a_replay_plays_the_tape_on_the_sound_clock_and_a_pause_is_silent`,
     `a_scrub_moves_the_sound_to_the_cursor_without_a_sound`,
     `muted_slower_than_1x_or_on_a_failed_device_the_sound_is_quiet_and_says_why`,

@@ -210,6 +210,7 @@ impl Sound {
             })
             .collect();
         let extent = extent_of(store, recording, &runs, clock);
+        let newest = runs.last().map_or(extent.span.start(), |r| r.start);
         *self.runs.lock().expect("no panic holds the run list") = runs;
         *self.extent.lock().expect("no panic holds the extent") = extent;
         self.open(store, clock);
@@ -229,15 +230,12 @@ impl Sound {
             return;
         };
         if show.live {
-            let edge = extent.span.end();
-            let behind = edge.0.saturating_sub(player.position().0);
-            if player.speed().is_none() || behind > ticks_of_ms(self.settings.live_lag_ms_max) {
-                player.seek(Tick(
-                    edge.0
-                        .saturating_sub(ticks_of_ms(self.settings.live_lag_ms)),
-                ));
-            }
             self.followed = None;
+            let lag = ticks_of_ms(self.settings.live_lag_ms);
+            let lag_max = ticks_of_ms(self.settings.live_lag_ms_max);
+            if !keep_live(player, newest, extent.span.end(), lag, lag_max) {
+                return;
+            }
         } else {
             if player.speed().is_none() || self.followed != Some(show.at) {
                 player.seek(show.at);
@@ -280,6 +278,28 @@ impl Sound {
             Err(e) => self.device = Err(format!("The sound player did not start: {e}")),
         }
     }
+}
+
+/// Keeps `player` behind the live edge `edge` of the run from `start`: it starts `lag` ticks behind the edge, and
+/// again once it falls more than `lag_max` behind. While the run is younger than `lag`, the player waits at its start,
+/// paused: false.
+fn keep_live(player: &mut Player, start: Tick, edge: Tick, lag: i64, lag_max: i64) -> bool {
+    let behind = edge.0.saturating_sub(player.position().0);
+    if player.speed().is_some() && behind <= lag_max {
+        return true;
+    }
+    let from = Tick(edge.0.saturating_sub(lag));
+    if from < start {
+        if player.speed().is_some() {
+            player.pause();
+        }
+        if player.position() != start {
+            player.seek(start);
+        }
+        return false;
+    }
+    player.seek(from);
+    true
 }
 
 /// The player's speed at the playback speed `speed`: whole times real time from 1x on, none slower.

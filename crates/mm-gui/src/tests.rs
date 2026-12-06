@@ -1532,7 +1532,7 @@ fn live_sound_plays_the_run_and_never_ahead_of_its_live_edge() {
     render_primitives(&ctx, &mut app);
     app.playing = true;
     let mut taken = 0;
-    for _ in 0..90 {
+    for frame in 0..90 {
         taken += sound_frame(&ctx, &mut app, &fake, &clock);
         let edge = covered(&app).expect("the run is written up to an edge");
         let at = app.sound.position().expect("a player");
@@ -1540,10 +1540,12 @@ fn live_sound_plays_the_run_and_never_ahead_of_its_live_edge() {
             at <= edge,
             "the sound at {at:?} is past the live edge {edge:?}"
         );
-        assert!(
-            app.sound.is_playing(),
-            "the sound plays while the run plays"
-        );
+        if frame > 10 {
+            assert!(
+                app.sound.is_playing(),
+                "the sound plays once the run is the live lag old"
+            );
+        }
     }
     assert!(app.playhead().live, "the run played live");
     assert!(
@@ -1574,6 +1576,43 @@ fn the_live_lag_settings_stay_within_2_s_and_the_restart_lag_at_or_above_the_lag
     );
     app.sound.set_live_lag(5_000, 9_000);
     assert_eq!(lags(&app), (2_000, 2_000), "at most 2 s");
+}
+
+#[test]
+fn live_sound_waits_at_the_run_start_until_it_can_keep_the_live_lag_behind_the_edge() {
+    let (mut app, fake, clock) = sounding_app();
+    let ctx = egui::Context::default();
+    render_primitives(&ctx, &mut app);
+    let start = app.recording.runs().last().expect("a run").start;
+    app.sound.set_live_lag(300, 500);
+    app.playing = true;
+    let mut heard_from = None;
+    for frame in 0..90 {
+        let taken = sound_frame(&ctx, &mut app, &fake, &clock);
+        let edge = covered(&app).expect("the run is written up to an edge");
+        let at = app.sound.position().expect("a player");
+        if edge.0 - start.0 < 300_000_000 {
+            assert_eq!(
+                taken, 0,
+                "frame {frame}: quiet while the run is younger than the lag"
+            );
+            assert_eq!(
+                at, start,
+                "frame {frame}: the sound waits at the run's start"
+            );
+            continue;
+        }
+        heard_from.get_or_insert(frame);
+        let lag_ms = (edge.0 - at.0) / 1_000_000;
+        assert!(
+            (280..=500).contains(&lag_ms),
+            "frame {frame}: the sound {lag_ms} ms behind the edge, the lag set 300 ms"
+        );
+    }
+    assert!(
+        heard_from.is_some_and(|f| f < 30),
+        "the sound plays once the run is 300 ms old"
+    );
 }
 
 #[test]
