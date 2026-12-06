@@ -349,6 +349,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     own. The project is in a temporary folder removed at exit, or at the new path `mmsim-gui --record PATH` names.
     Each run lies after the run before it, `--run-gap-s` apart (1 s unless given). The timeline numbers a marker
     at each run's start and draws every run; its ruler counts from the first run's start.
+  - The gap between two runs folds into a narrow band on the ruler that gives its length (eventfull TL-50), from
+    0.5 s on; a click on the band opens it. The timeline's gear switches folded and true time and sets the
+    shortest gap that folds. The live run never folds at its live edge.
   - The maze view shows the run whose stretch holds the cursor: its maze, robot and trail, as the tape holds them.
     Live shows the newest run. Run time, first goal and the scrubber count from the run's own start. A step past an
     earlier run's end goes to the next run's start; a replay plays on over the gap into the next runs.
@@ -363,7 +366,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     which every track is written, so every lane holds a value at the cursor. A series lane whose last sample is
     older (sensors and commands, at the solver's tick) ends at that sample, and gives no age while its next sample
     is not yet due. Every frame draws each lane up to the store's newest sample: the timeline lays out in the
-    frame (eventfull TL-181), and a new segment fades in over 30 ms of wall time. Step moves to the next sensor
+    frame (eventfull TL-181), and a new segment draws whole at once (TL-179). Step moves to the next sensor
     tick (20 ms at 50 Hz), where the sensor lanes show that tick's sample; Shift+Step and the scrubber move one physics
     step (1 ms). Step's tooltip says both and names the keys. As in a video editor, L steps forward and J
     back a sensor tick, Shift+L and Shift+J one physics step, and K plays and pauses; no shortcut acts while a text
@@ -380,6 +383,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     the `timeline::link` and `timeline::looks` tests, `the_app_renders_with_its_timeline_drawn_through_wgpu`
     (headless, on llvmpipe, paused at an arbitrary tick), `a_cursor_at_any_tick_shows_the_robot_of_that_tick`,
     `the_live_cursor_is_the_covered_edge_the_maze_view_shows`, `while_live_every_lane_holds_a_value_at_the_cursor`,
+    `the_gap_between_two_runs_folds`,
     `a_step_moves_one_physics_step_along_the_tape_then_the_run_takes_one`,
     `a_step_moves_to_the_next_sensor_tick_along_the_tape_then_the_run_takes_it`,
     `l_and_j_step_a_sensor_tick_shift_a_physics_step_and_k_plays`, `a_key_typed_into_a_text_field_does_not_step`,

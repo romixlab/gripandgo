@@ -32,6 +32,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Takes eventfull f462da39: a live lane's new segment draws whole, not faded in; diagonal scrolls pan both ways (GUI-3).
 - Takes eventfull abee74c9: lanes draw as icons and data (GUI-19).
 - Tapes recorded before ww_tape 0.21.0 no longer open: eventfull refuses their older wire line (SIM-5).
+- Takes eventfull 4c04a736: the gap between runs folds into a band; the timeline's gear shows true time (GUI-3).
 - Physics flags and wall bits keep bit summaries; zoomed-out digital lanes read no samples (SIM-5).
 - The CAD model's tooltip shows by the bundle's fields: volume in cm³, yaw inertia in mm² (GUI-12).
 - The end beep rings for 0.25 s after a run's last step, not before it (SND-1).
