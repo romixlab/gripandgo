@@ -556,7 +556,15 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     one in memory.
   - Where: `crates/mm-cli/src/main.rs`, `crates/mm-sound/src/wav.rs`.
   - Tested: `audio_writes_the_runs_sound_to_a_wav_file`, through the binary.
-
+- ✅ **CLI-6 solver-settings**
+  - `mmsim algo settings SOLVER` lists a solver's settings, with type, range, default and doc (`--json` too).
+    `mmsim run --set NAME=VALUE` sets one for the run, a quantity with or without its unit (`0.7 m/s`); a wrong name
+    or value is refused before the run, naming the settings there are. The summary lists the values the run used.
+    `mmsim sweep --set NAME=VALUE` sets one for every run of the sweep.
+  - Where: `crates/mm-cli/src/main.rs` (`apply_settings`, `settings_text`).
+  - Tested: `a_setting_set_on_the_command_line_is_the_one_the_run_records`, through the binary.
+- 📋 **CLI-7 sweep-settings**
+  - `mmsim sweep --vary NAME=A,B,...` runs each value of a solver setting (SDK-8), as the weight and traction sweeps do.
 ## Sound (`SND`)
 
 - ✅ **SND-1 run-sound-synthesis**

@@ -15,7 +15,7 @@ use mm_core::physics::RobotProfile;
 use mm_core::quantity::{Ratio, of_number};
 use mm_core::render2d::{RenderOptions, RobotMark, RunPicture, render_run_png, render_run_svg};
 use mm_core::sim::{RunSummary, SimSettings, SimulationSession, TrailColorMode};
-use mm_core::solver::SolverLink;
+use mm_core::solver::{SettingKind, SolverLink, SolverSettings};
 use mm_launch::{Built, Host, build, launch, start};
 use mm_solver_host::Invocation;
 use mm_tape::{RUN_GAP_DEFAULT, RecordedRun, RunId, TapeProject, Tick};
@@ -127,6 +127,11 @@ struct RunArgs {
     #[arg(short, long, default_value = "demo")]
     algo: String,
 
+    /// Set a setting of the solver for the run, `NAME=VALUE` (`per_cell_braking=false`, `explore_speed=0.7 m/s`);
+    /// repeat for more. `mmsim algo settings ALGO` lists them
+    #[arg(long = "set", value_name = "NAME=VALUE", value_parser = setting_arg)]
+    set: Vec<(String, String)>,
+
     /// Robot `.toml` profile path or preset name
     #[arg(short, long)]
     robot: Option<String>,
@@ -210,6 +215,11 @@ struct SweepArgs {
     #[arg(short, long, default_value = "demo")]
     algo: String,
 
+    /// Set a setting of the solver for every run of the sweep, `NAME=VALUE` (`per_cell_braking=false`, `explore_speed=0.7 m/s`);
+    /// repeat for more. `mmsim algo settings ALGO` lists them
+    #[arg(long = "set", value_name = "NAME=VALUE", value_parser = setting_arg)]
+    set: Vec<(String, String)>,
+
     #[arg(long)]
     cad: Option<PathBuf>,
 
@@ -245,6 +255,26 @@ struct SweepArgs {
     /// Seconds from the end of one recorded run to the start of the next on the project's time axis
     #[arg(long, default_value_t = RUN_GAP_DEFAULT.as_secs_f64(), value_parser = run_gap)]
     run_gap_s: f64,
+}
+
+/// `text`, a setting as `NAME=VALUE`: the name and the value's text.
+fn setting_arg(text: &str) -> Result<(String, String), String> {
+    let (name, value) = text
+        .split_once('=')
+        .ok_or_else(|| format!("`{text}`: expected NAME=VALUE"))?;
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(format!("`{text}`: the setting's name is missing"));
+    }
+    Ok((name.to_owned(), value.trim().to_owned()))
+}
+
+/// Sets each of `set` on `solver`, in order.
+fn apply_settings(solver: &mut SolverLink, set: &[(String, String)]) -> Result<(), String> {
+    for (name, value) in set {
+        solver.set(name, value).map_err(|e| error_chain(&e))?;
+    }
+    Ok(())
 }
 
 /// `text`, a run gap in seconds: a time of 0 s or more.
@@ -340,6 +370,14 @@ enum AlgoCommands {
     List,
     /// Build a `.c`, `.cpp` or Rust solver, start it and check that it answers
     Build { path: PathBuf },
+    /// List a solver's settings: name, value, range and what each does, as `run --set` takes them
+    Settings {
+        /// A built-in solver, a solver path or an `examples/` name, as `run --algo` takes
+        algo: String,
+        /// Print them as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Scaffold a new starter C, C++, or Rust Micromouse algorithm project
     Init {
         #[arg(long, value_enum)]
@@ -393,6 +431,7 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
         gen_maze,
         seed,
         algo,
+        set,
         robot,
         cad,
         mass_g,
@@ -426,7 +465,8 @@ fn run_simulation(root: &Path, sdk_root: &Path, args: RunArgs) -> Result<(), Str
     }
     apply_robot_overrides(&mut profile, mass_g, mu_static, mu_kinetic, downforce_n);
 
-    let solver = resolve_solver(root, sdk_root, &algo)?;
+    let mut solver = resolve_solver(root, sdk_root, &algo)?;
+    apply_settings(&mut solver, &set)?;
     let settings = SimSettings {
         physics_hz: 1000.0,
         sensor_hz,
@@ -512,6 +552,7 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
         export_csv,
         record,
         run_gap_s,
+        set,
     } = args;
     let maze_obj = resolve_maze(root, maze.as_deref())?;
     let cad_model = if let Some(cp) = cad {
@@ -542,7 +583,9 @@ fn run_sweep(root: &Path, sdk_root: &Path, args: SweepArgs) -> Result<(), String
         .map(|path| create_tape(path).map(|t| t.with_run_gap(gap)))
         .transpose()?;
     // one solver process for the whole sweep: each run starts it over with `init`
-    let mut solver = Some(resolve_solver(root, sdk_root, &algo)?);
+    let mut solver = resolve_solver(root, sdk_root, &algo)?;
+    apply_settings(&mut solver, &set)?;
+    let mut solver = Some(solver);
     for &mg in &masses {
         for &ms in &mus {
             let profile = sweep_profile(mg, ms, kinetic_ratio)?;
@@ -795,6 +838,10 @@ fn run_algo_command(root: &Path, sdk_root: &Path, action: AlgoCommands) -> Resul
         }
         AlgoCommands::Init { lang, target_dir } => {
             scaffold_algorithm(root, lang, &target_dir)?;
+        }
+        AlgoCommands::Settings { algo, json } => {
+            let solver = resolve_solver(root, sdk_root, &algo)?;
+            print!("{}", settings_text(&solver, json)?);
         }
     }
     Ok(())
@@ -1075,6 +1122,68 @@ fn resolve_robot(root: &Path, spec: Option<&str>) -> Result<(RobotProfile, CadMo
     }
 }
 
+/// What `mmsim algo settings` prints for `solver`: a line per setting with its default, kind and doc, or JSON.
+fn settings_text(solver: &SolverLink, json: bool) -> Result<String, String> {
+    let settings = solver.settings().map_or(&[][..], SolverSettings::all);
+    if json {
+        let list: Vec<_> = settings
+            .iter()
+            .map(|s| {
+                let (kind, extra) = match &s.kind {
+                    SettingKind::Switch => ("switch", serde_json::Value::Null),
+                    SettingKind::Choice(names) => {
+                        ("choice", serde_json::json!({ "choices": names }))
+                    }
+                    SettingKind::Number { unit, min, max } => (
+                        "number",
+                        serde_json::json!({ "unit": unit, "min": min, "max": max }),
+                    ),
+                    SettingKind::Count => ("count", serde_json::Value::Null),
+                    SettingKind::Other => ("other", serde_json::Value::Null),
+                };
+                let mut entry = serde_json::json!({
+                    "name": s.name, "kind": kind, "default": s.default, "doc": s.doc,
+                });
+                if let (Some(entry), serde_json::Value::Object(extra)) =
+                    (entry.as_object_mut(), extra)
+                {
+                    entry.extend(extra);
+                }
+                entry
+            })
+            .collect();
+        let text = serde_json::to_string_pretty(&serde_json::json!({
+            "solver": solver.name(),
+            "settings": list,
+        }))
+        .map_err(|e| format!("Failed to write the settings as JSON: {e}"))?;
+        return Ok(format!("{text}\n"));
+    }
+    let mut out = format!("Settings of {}:\n", solver.name());
+    if settings.is_empty() {
+        out.push_str("  (none)\n");
+    }
+    for s in settings {
+        let kind = match &s.kind {
+            SettingKind::Switch => "true or false".to_owned(),
+            SettingKind::Choice(names) => format!("one of {}", names.join(", ")),
+            SettingKind::Number { unit, min, max } => match (min, max) {
+                (Some(min), Some(max)) => format!("{min} to {max} {unit}"),
+                (Some(min), None) => format!("at least {min} {unit}"),
+                (None, Some(max)) => format!("at most {max} {unit}"),
+                (None, None) => format!("a number in {unit}"),
+            },
+            SettingKind::Count => "a whole number".to_owned(),
+            SettingKind::Other => "a value".to_owned(),
+        };
+        writeln!(out, "\n  {} = {}  ({kind})", s.name, s.default).expect("writing to a String");
+        for line in s.doc.lines() {
+            writeln!(out, "      {line}").expect("writing to a String");
+        }
+    }
+    Ok(out)
+}
+
 /// What `mmsim algo list` prints: the built-in solvers, then the templates built from source.
 fn algo_list() -> String {
     let mut out = String::from("Built in (run in this process, ready at once):\n");
@@ -1240,6 +1349,9 @@ fn print_summary(s: &RunSummary, cad: &CadModel) {
         "  Algorithm      : {} (@ {:.0} Hz, {} ticks)",
         s.algorithm_name, s.sensor_hz, s.sensor_ticks
     );
+    for setting in &s.solver_settings {
+        println!("    {} = {}", setting.name, setting.value);
+    }
     println!(
         "  Goal Reached   : {}",
         if s.goal_reached {

@@ -21,6 +21,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Solvers declare typed settings over the contract's `settings` slot; each run records the values it used (SDK-8).
 - C and C++ solvers declare settings with `MM_SETTINGS`, a struct and a table of its fields (SDK-8).
 - The reference solver's `per_cell_braking` setting, on by default; off, it keeps its speed up a straight (SDK-8).
+- `mmsim run --set NAME=VALUE` sets a solver setting; `mmsim algo settings` lists them (CLI-6).
 
 ### Changed
 

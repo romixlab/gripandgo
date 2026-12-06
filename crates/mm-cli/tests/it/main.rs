@@ -140,3 +140,60 @@ fn audio_writes_the_runs_sound_to_a_wav_file() {
         "about 0.5 s at 48 kHz and the 0.25 s end beep after it: {samples} samples"
     );
 }
+
+#[test]
+fn a_setting_set_on_the_command_line_is_the_one_the_run_records() {
+    let out = mmsim(&["algo", "settings", "reference_rust", "--json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let listed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let field = |name: &str| listed.pointer(&format!("/settings/0/{name}")).cloned();
+    let text = |s: &str| Some(serde_json::Value::from(s));
+    assert_eq!(field("name"), text("per_cell_braking"), "{listed}");
+    assert_eq!(field("kind"), text("switch"), "{listed}");
+    assert_eq!(field("default"), text("true"), "{listed}");
+    assert!(
+        field("doc")
+            .and_then(|d| d.as_str().map(str::to_owned))
+            .is_some_and(|d| d.starts_with("Brake for every cell")),
+        "{listed}"
+    );
+
+    let run = |set: &str| {
+        mmsim(&[
+            "run",
+            "--algo",
+            "reference_rust",
+            "--maze",
+            "g1-8x8-3",
+            "--max-time",
+            "0.3",
+            "--json",
+            "--set",
+            set,
+        ])
+    };
+    let out = run("per_cell_braking=false");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let summary: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        summary.get("solver_settings"),
+        Some(&serde_json::json!([{ "name": "per_cell_braking", "value": "false" }])),
+        "the run records the value set"
+    );
+
+    let out = run("per_cell_brakes=false");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "a wrong name fails the run");
+    assert!(
+        stderr.contains("no setting `per_cell_brakes`; it has per_cell_braking"),
+        "{stderr}"
+    );
+}
