@@ -458,6 +458,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     device fault both are off, and their hover says why. Muted or quiet, the run plays on without sound.
   - Its Lag menu sets the live lag (25 ms at start) and the restart lag (100 ms at start), each at most 2 s; the
     restart lag is never below the live lag.
+  - The Lag menu sets the sound device's period too (256 frames at start, 16 to 8192), which opens the device again,
+    and says what the device runs at, what was asked when it differs, and the periods the device takes.
   - Open: a run's end beep live. Play stops as the run ends, before the sound reaches its end; the beep is heard in
     replay.
   - Where: `crates/mm-gui/src/sound.rs` (`SoundSettings`).
@@ -466,7 +468,9 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `a_replay_plays_the_tape_on_the_sound_clock_and_a_pause_is_silent`,
     `a_scrub_moves_the_sound_to_the_cursor_without_a_sound`,
     `muted_slower_than_1x_or_on_a_failed_device_the_sound_is_quiet_and_says_why`,
-    `the_live_lag_settings_stay_within_2_s_and_the_restart_lag_at_or_above_the_lag`, on a fake device and clock.
+    `the_live_lag_settings_stay_within_2_s_and_the_restart_lag_at_or_above_the_lag`,
+    `the_period_setting_stays_within_its_bounds`, `the_lag_menu_says_the_period_the_device_runs_at`, on a fake device
+    and clock.
 - ✅ **GUI-17 sound-lanes**
   - The timeline draws each run's kept sound (SND-4), live and in replay: a lane for the mix and one for each part,
     hidden like any lane. Live they reach the edge like every other lane.

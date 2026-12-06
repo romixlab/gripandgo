@@ -1,3 +1,4 @@
+mod period;
 mod play;
 
 use crate::app::MicromouseGuiApp;
