@@ -14,6 +14,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mm-sound` reads a tape's sound along its time axis for an eventfull player, a live run included (SND-2).
 - mmsim-gui plays the robot's sound live and in replay, with mute, volume and live lag settings (GUI-14).
 - `mm-sound` keeps a run's sound as it is recorded: the mix and each part as tracks of the run, in memory only (SND-4).
+- mmsim-gui draws the kept sound as lanes, live and in replay; its Kept menu sets parts and the memory bound (GUI-17).
 
 ### Changed
 

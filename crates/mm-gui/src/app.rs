@@ -99,14 +99,32 @@ impl MicromouseGuiApp {
         args: &[String],
         recording: Recording,
     ) -> Self {
-        let mut app = Self::new_in(find_simulation_root(), args, recording);
+        // the device opened before the first run: its sound is kept at the rate the device plays
+        let mut app = Self::with_sound(
+            find_simulation_root(),
+            args,
+            recording,
+            Sound::on_default_device(),
+        );
         app.timeline = TimelinePanel::new(cc.wgpu_render_state.clone());
-        app.sound = Sound::on_default_device();
         app
     }
 
     /// The app with the mazes, robots and solvers found under `root_dir`, recording its runs to `recording`.
+    #[cfg(test)]
     pub(crate) fn new_in(root_dir: PathBuf, args: &[String], recording: Recording) -> Self {
+        Self::with_sound(root_dir, args, recording, Sound::unopened())
+    }
+
+    /// The app with the mazes, robots and solvers found under `root_dir`, recording its runs to `recording`, the
+    /// robot's sound played by `sound`.
+    fn with_sound(
+        root_dir: PathBuf,
+        args: &[String],
+        mut recording: Recording,
+        sound: Sound,
+    ) -> Self {
+        sound.apply_keeping(&mut recording);
         let sdk_dir = root_dir.join("sdk");
 
         let maze_presets = discover_mazes(&root_dir);
@@ -216,7 +234,7 @@ impl MicromouseGuiApp {
             timeline: TimelinePanel::new(None),
             shown: ShownRun::default(),
             recording,
-            sound: Sound::unopened(),
+            sound,
         };
         app.rebuild_simulation(playing);
         app
@@ -285,6 +303,7 @@ impl MicromouseGuiApp {
         if let Some(e) = err {
             self.banner_message = Some((e, true));
         }
+        self.sound.apply_keeping(&mut self.recording);
         let begun = self.recording.begin(&self.session);
         self.report_tape(ended.and(begun));
         self.place = Place::Live;

@@ -842,6 +842,10 @@ fn while_live_every_lane_holds_a_value_at_the_cursor() {
             };
             let cursor = lane.cursor.as_ref().expect("the cursor in view");
             assert_eq!(cursor.tick, head.at, "{}: the frame's cursor", facts.label);
+            // the kept sound settles 0.25 s behind the edge, for the end beep (SND-4)
+            if kept_labels().contains(&facts.label) {
+                continue;
+            }
             let texts: Vec<&str> = lane.list(cursor.texts).collect();
             assert!(
                 cursor.at != CursorSample::NoData && texts.iter().all(|t| !t.contains("no data")),
@@ -859,6 +863,12 @@ fn while_live_every_lane_holds_a_value_at_the_cursor() {
         .map(|s| s.label)
         .collect();
     assert_eq!(read, series, "every series lane read at the cursor");
+}
+
+/// The labels of the tracks of a run's kept sound.
+fn kept_labels() -> std::collections::BTreeSet<String> {
+    let paths = std::iter::once(mm_sound::KEPT_MIX).chain(mm_sound::KEPT_PARTS);
+    paths.map(|p| p.join(".")).collect()
 }
 
 /// One frame of `harness`, then every series lane against the store: the newest sample drawn is the store's newest
@@ -937,6 +947,7 @@ fn every_live_frame_draws_each_lane_s_newest_sample() {
         .into_iter()
         .map(|s| s.label)
         .collect();
+    let series: std::collections::BTreeSet<_> = series.into_iter().chain(kept_labels()).collect();
     assert_eq!(checked, series, "every series lane checked");
 }
 
@@ -1010,7 +1021,10 @@ fn while_live_no_series_lane_draws_past_the_live_line() {
                 .held
                 .and_then(|h| h.age)
                 .map(|a| lane.text(a).to_owned());
-            assert_eq!(age, None, "{label}: an age within the track's period");
+            // the kept sound settles 0.25 s behind the edge: its age says so (SND-4)
+            if !kept_labels().contains(label) {
+                assert_eq!(age, None, "{label}: an age within the track's period");
+            }
             checked += 1;
         }
     }
@@ -1824,4 +1838,155 @@ fn muted_slower_than_1x_or_on_a_failed_device_the_sound_is_quiet_and_says_why() 
         Some("The sound device failed: the device went away")
     );
     assert!(app.playing, "the replay goes on without its sound");
+}
+
+/// The id of the lane of `label` in `app`'s timeline; none before it is laid out.
+fn lane_id(app: &mut MicromouseGuiApp, label: &str) -> Option<mm_tape::TrackId> {
+    let timeline = app.timeline.widget_mut()?;
+    let facts = timeline.tracks().facts().find(|f| f.label == label)?;
+    Some(facts.id)
+}
+
+/// The first index and every sample the store gives the lane `id` of `app`'s newest run, from its start on: what the
+/// lane draws.
+fn lane_samples(app: &MicromouseGuiApp, id: mm_tape::TrackId) -> (u64, Vec<f32>) {
+    let store = app.recording.store().expect("a tape");
+    let timeline = store.timeline().expect("the timeline");
+    let track = timeline.track(id).expect("the track");
+    let series = track.series().expect("a series");
+    let span = eventfull_time::TickSpan::new(Tick(0), Tick(i64::MAX / 2)).expect("forward");
+    let (mut first, mut out) = (None, Vec::new());
+    for part in series.samples::<f32>(span).expect("the samples") {
+        for run in part.read.runs {
+            let next = *first.get_or_insert(run.first_index) + out.len() as u64;
+            assert_eq!(run.first_index, next, "the samples in order, none twice");
+            out.extend(run.values);
+        }
+    }
+    (first.unwrap_or(0), out)
+}
+
+/// The newest run's sound kept in the timeline: its lanes come with the run's first frames and grow every frame
+/// it moves (SND-4, GUI-17).
+#[test]
+fn the_sound_lanes_come_live_and_grow() {
+    let mut app = demo_app();
+    app.playing = true;
+    let mut harness = tall_harness(app);
+    let (mut held, mut grew) = (0, 0);
+    for _ in 0..LIVE_FRAMES {
+        harness.step();
+        let app = harness.state_mut();
+        let ids: Vec<_> = kept_labels()
+            .iter()
+            .filter_map(|l| lane_id(app, l))
+            .collect();
+        if ids.is_empty() {
+            continue;
+        }
+        assert_eq!(ids.len(), kept_labels().len(), "the mix and each part");
+        let mix = ids.first().copied().expect("the mix first");
+        let (first, samples) = lane_samples(app, mix);
+        assert_eq!(first, 0, "from the run's start");
+        assert!(samples.len() >= held, "the lane never shrinks");
+        grew += usize::from(samples.len() > held);
+        held = samples.len();
+    }
+    assert!(grew >= LIVE_FRAMES as usize / 4, "grew on {grew} frames");
+    assert!(held > 0, "{held} samples kept");
+}
+
+/// The samples the sound lane draws are those the player plays at the same ticks: from the run's start and from a
+/// tick within it, live (SND-4).
+#[test]
+fn the_sound_lane_holds_the_samples_heard() {
+    let mut app = demo_app();
+    app.playing = true;
+    let mut harness = tall_harness(app);
+    harness.run_steps(LIVE_FRAMES as usize);
+    let app = harness.state_mut();
+    let id = lane_id(app, "sound.mix").expect("the sound lane");
+    let (first, lane) = lane_samples(app, id);
+    assert_eq!(first, 0);
+    let store = Arc::clone(app.recording.store().expect("a tape"));
+    let run = *app.recording.runs().last().expect("a run");
+    let runs = vec![mm_sound::RunOnTape {
+        id: run.id,
+        start: run.start,
+    }];
+    let mut tape = mm_sound::TapeSound::new(
+        store,
+        Arc::new(move || runs.clone()),
+        mm_sound::Loudness::new(1.0),
+    );
+    let mono = eventfull_sound::SoundShape {
+        rate: std::num::NonZeroU32::new(SOUND_HZ).expect("above 0"),
+        channels: std::num::NonZeroU16::MIN,
+    };
+    let half = i64::try_from(lane.len() / 2).expect("a short run");
+    for from in [0, half] {
+        let at = Tick(run.start.0 + from * 1_000_000_000 / i64::from(SOUND_HZ));
+        let span = eventfull_time::TickSpan::new(at, Tick(i64::MAX / 2)).expect("forward");
+        let mut heard = vec![0.0; lane.len() - from as usize];
+        let n = eventfull_sound::SoundStream::read(
+            &mut eventfull_sound::SoundRead::sound(&mut tape, span, mono)
+                .expect("the tape's sound"),
+            &mut heard,
+        )
+        .expect("reads");
+        assert_eq!(
+            n,
+            heard.len(),
+            "from sample {from}: the player has what the lane has"
+        );
+        let drawn = lane.get(from as usize..).expect("within the lane");
+        let same = heard
+            .iter()
+            .zip(drawn)
+            .all(|(a, b)| a.to_bits() == b.to_bits());
+        assert!(same, "from sample {from}: the lane is what is heard");
+    }
+}
+
+/// Past the memory bound the oldest kept sound is let go: what is held stays within the bound and the tracks being
+/// written, the lane starts later, and the Kept menu says how much went (SND-4, GUI-17).
+#[test]
+fn the_kept_sound_stays_within_its_bound() {
+    let mut app = demo_app();
+    let mib = 4;
+    app.sound.set_keeping(crate::sound::Keeping {
+        keep: true,
+        parts: true,
+        mib_max: mib,
+    });
+    app.sound.apply_keeping(&mut app.recording);
+    app.playback_speed = 16.0;
+    app.playing = true;
+    let mut harness = tall_harness(app);
+    let bound = u64::from(mib) << 20;
+    // a track's piece being written stays: an eighth of the bound and its head
+    let writing = kept_labels().len() as u64 * bound / 4;
+    let mut held = None;
+    for _ in 0..LIVE_FRAMES {
+        harness.step();
+        let h = harness
+            .state()
+            .recording
+            .kept_held()
+            .expect("a tape")
+            .expect("held");
+        assert!(h.bytes <= bound + writing, "{h:?} past {mib} MiB");
+        held = Some(h);
+    }
+    let held = held.expect("frames ran");
+    assert!(
+        held.dropped_bytes > 0,
+        "a run of seconds is past {mib} MiB: {held:?}"
+    );
+    let app = harness.state_mut();
+    let id = lane_id(app, "sound.mix").expect("the lane outlives its oldest samples");
+    let (first, lane) = lane_samples(app, id);
+    assert!(first > 0 && !lane.is_empty(), "the lane starts at {first}");
+    let text = crate::sound::held_text(Some(Ok(held)));
+    assert!(text.contains("of the oldest let go"), "{text}");
 }

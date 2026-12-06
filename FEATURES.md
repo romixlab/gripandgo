@@ -456,6 +456,17 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `a_scrub_moves_the_sound_to_the_cursor_without_a_sound`,
     `muted_slower_than_1x_or_on_a_failed_device_the_sound_is_quiet_and_says_why`,
     `the_live_lag_settings_stay_within_2_s_and_the_restart_lag_at_or_above_the_lag`, on a fake device and clock.
+- ✅ **GUI-17 sound-lanes**
+  - The timeline draws each run's kept sound (SND-4), live and in replay: a lane for the mix and one for each part,
+    hidden like any lane. Live they end 0.25 s behind the edge, their age saying so.
+  - The playback bar's Kept menu: Keep the sound and With its parts (from the next run on; parts off while the sound
+    is not kept, its hover says why), and At most, the bound in MiB (512 at start, 1 to 16384), which applies at
+    once. It shows what is held and how much of the oldest was let go; past the bound the oldest lanes start later
+    and their replay is made again from the tape.
+  - The sound is kept at the device's rate, 48 kHz without one.
+  - Where: `crates/mm-gui/src/sound.rs` (`kept_menu`), `recording.rs` (`KeepSound`), `timeline/looks.rs`.
+  - Tested: `the_sound_lanes_come_live_and_grow`, `the_sound_lane_holds_the_samples_heard`,
+    `the_kept_sound_stays_within_its_bound`.
 
 ## CLI (`CLI`)
 
