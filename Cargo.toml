@@ -13,6 +13,7 @@ members = [
   "crates/mm-gui",
   "examples/rust_template",
   "examples/reference_rust",
+  "examples/kansei_rust",
 ]
 
 [workspace.package]
@@ -45,6 +46,8 @@ mm-launch = { path = "crates/mm-launch" }
 mm-builtin = { path = "crates/mm-builtin" }
 # the reference solver's library, built into the simulator by mm-builtin
 rust-reference-solver = { path = "examples/reference_rust" }
+# the kansei solver's library, built into the simulator by mm-builtin
+rust-kansei-solver = { path = "examples/kansei_rust" }
 # wire_weaver by git, pinned by Cargo.lock (`cargo update -p ww_api` moves it)
 ww_api = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false }

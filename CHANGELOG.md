@@ -21,6 +21,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Changed
 
 - mmsim-gui's run keys are Run menu actions; messages show in the bottom bar, not a banner (GUI-20).
+- Kansei drift is its own solver, `kansei_rust`; the reference solver loses its kansei option (SDK-7).
+- Kansei redraws drifted corners as arcs and slides through them at up to 40 degrees (SDK-7).
 - Live sound starts 25 ms behind the live edge, not 100 ms; it restarts past 100 ms, not 400 (GUI-14).
 - Runs of one tape lie one after another on its time axis; `mmsim sweep --run-gap-s` sets the gap (SIM-5).
 - mmsim-gui puts each restart after the run before, `--run-gap-s` apart; the maze view shows the run under the cursor (GUI-3).

@@ -10,29 +10,28 @@ const GRAVITY_MPS2: f32 = 9.806_65;
 
 /// The measures of the maze and the robot that driving and sensing need, in metres.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Geometry {
+pub struct Geometry {
     /// From one post's centre to the next.
-    pub(crate) cell_m: f32,
+    pub cell_m: f32,
     /// A wall's thickness.
-    pub(crate) wall_m: f32,
+    pub wall_m: f32,
     /// From the robot's centre to its nose, where the front rangefinder sits.
-    pub(crate) nose_m: f32,
+    pub nose_m: f32,
     /// From the robot's centre to its side, where the side rangefinders sit.
-    pub(crate) side_m: f32,
+    pub side_m: f32,
     /// Between the wheels' contact patches.
-    pub(crate) track_m: f32,
+    pub track_m: f32,
     /// The most acceleration the tyres' static grip gives, in m/s²: the friction coefficient times gravity.
-    pub(crate) grip_mps2: f32,
+    pub grip_mps2: f32,
     /// The most acceleration the tyres give while they slide, in m/s²: the kinetic friction coefficient times gravity.
-    pub(crate) slide_mps2: f32,
+    pub slide_mps2: f32,
     /// The most yaw acceleration the motors give, in rad/s²; `None` where the contract does not say.
-    pub(crate) motor_yaw_accel: Option<f32>,
+    pub motor_yaw_accel: Option<f32>,
 }
 
 impl Geometry {
     /// The classic mouse in a classic maze, for tests.
-    #[cfg(test)]
-    pub(crate) const CLASSIC: Self = Self {
+    pub const CLASSIC: Self = Self {
         cell_m: 0.18,
         wall_m: 0.012,
         nose_m: 0.047,
@@ -124,7 +123,7 @@ impl Pose {
 }
 
 /// `angle` turned by whole turns to within ±π.
-pub(crate) fn wrap(angle: f32) -> f32 {
+pub fn wrap(angle: f32) -> f32 {
     (angle + PI).rem_euclid(TAU) - PI
 }
 

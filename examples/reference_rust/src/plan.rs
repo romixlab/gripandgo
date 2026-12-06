@@ -23,7 +23,6 @@
 
 use crate::drive::{BRAKING_SHARE, Driving, PIVOT_RATE_MAX, SAMPLE_M, Sample, TurnLimits};
 use crate::geometry::{Geometry, wrap};
-use crate::kansei::{self, Kansei};
 use crate::maze::{Dir, Wall, WallMap};
 use crate::units::{mps, mps2};
 use micromouse_sdk::mm_api::Cell;
@@ -143,7 +142,7 @@ impl Node {
 
 /// What a piece of the fast run's line does, for a person reading the plan.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Kind {
+pub enum Kind {
     /// Straight on, along a row or a column, or diagonally, over this many half cells along the lattice.
     Straight { diagonal: bool, steps: i32 },
     /// A turn by this many degrees, left positive, whose tangents are this long from where they meet, in metres; for
@@ -155,11 +154,13 @@ pub(crate) enum Kind {
 
 /// The fast run as the planner made it: its pieces and the line through them.
 #[derive(Debug, Clone)]
-pub(crate) struct Plan {
-    pub(crate) moves: Vec<Kind>,
-    pub(crate) line: Vec<Sample>,
+pub struct Plan {
+    /// The pieces, from the start to the goal.
+    pub moves: Vec<Kind>,
+    /// The line through them, from the start's centre to the goal's.
+    pub line: Vec<Sample>,
     /// The time the planner expects the run to take, in seconds.
-    pub(crate) estimate_s: f32,
+    pub estimate_s: f32,
 }
 
 /// The speeds and limits the planner works with, in m/s, m/s² and metres.
@@ -168,8 +169,6 @@ pub(crate) struct Limits {
     pub(crate) cruise_mps: f32,
     pub(crate) accel_mps2: f32,
     pub(crate) turn: TurnLimits,
-    /// How the corners drift, where they do; `None` grips through every corner.
-    pub(crate) kansei: Option<Kansei>,
 }
 
 impl Limits {
@@ -179,27 +178,7 @@ impl Limits {
             cruise_mps: mps(driving.cruise),
             accel_mps2: mps2(driving.accel),
             turn: TurnLimits::of(driving.accel, geometry),
-            kansei: None,
         }
-    }
-
-    /// These limits with the corners drifting as `kansei` says, where the walls leave room.
-    pub(crate) fn drifting(self, kansei: Option<Kansei>) -> Self {
-        Self { kansei, ..self }
-    }
-
-    /// The limits of a drifted corner, the sideways acceleration a slide's, and how it drifts; `None` where no
-    /// corner drifts.
-    fn sliding(self) -> Option<(Self, Kansei)> {
-        let kansei = self.kansei?;
-        let limits = Self {
-            turn: TurnLimits {
-                lateral_mps2: self.turn.lateral_mps2.min(kansei.lateral_mps2),
-                ..self.turn
-            },
-            ..self
-        };
-        Some((limits, kansei))
     }
 }
 
@@ -244,12 +223,7 @@ impl Shape {
         let turn = &limits.turn;
         // the curvature rises to 1 / R over a clothoid of share * theta * R: the yaw rate changes at
         // v² / (share * theta * R²)
-        let yaw_accel_mps = if limits.kansei.is_some() {
-            // the slide turns the body, not the tyres' grip: the arc starts at once
-            f32::INFINITY
-        } else {
-            radius_m * (turn.yaw_accel * self.clothoid_share * self.theta).sqrt()
-        };
+        let yaw_accel_mps = radius_m * (turn.yaw_accel * self.clothoid_share * self.theta).sqrt();
         limits
             .cruise_mps
             .min((turn.lateral_mps2 * radius_m).sqrt())
@@ -277,8 +251,6 @@ struct SizedTurn {
     shape: Shape,
     radius_m: f32,
     speed_mps: f32,
-    /// The robot drifts through the turn.
-    drifts: bool,
 }
 
 impl SizedTurn {
@@ -295,7 +267,6 @@ impl SizedTurn {
                     shape,
                     radius_m,
                     speed_mps: shape.speed_mps(radius_m, limits),
-                    drifts: limits.kansei.is_some(),
                 }
             })
             .max_by(|a, b| a.speed_mps.total_cmp(&b.speed_mps))
@@ -321,18 +292,12 @@ impl SizedTurn {
             let s = (i as f32 + 0.5) * ds;
             let at = s / self.radius_m;
             let curvature = curvature_at(at, theta, clothoid_share) / self.radius_m;
-            let drift_rad = if self.drifts {
-                sign * Kansei::drift_rad(theta, at)
-            } else {
-                0.0
-            };
             line.push(Sample {
                 x_m: x,
                 y_m: y,
                 heading_rad: wrap(sign.mul_add(turned, heading)),
                 curvature: sign * curvature,
                 speed_mps_max: self.speed_mps,
-                drift_rad,
             });
             let mid = sign.mul_add(curvature.mul_add(0.5 * ds, turned), heading);
             x = mid.cos().mul_add(ds, x);
@@ -361,8 +326,6 @@ struct Template {
     speed_mps: f32,
     /// Its speed as an index into [`Planner::speeds`].
     speed: usize,
-    /// A drifted turn's gripping variant, for where the walls leave no room for the drift.
-    grip: Option<Box<Self>>,
 }
 
 /// The robot's footprint and the maze's walls, for the sweep.
@@ -387,20 +350,30 @@ impl Sweep {
 
     /// The walls and the posts the footprint touches along `samples`, as points of the lattice.
     fn touched(&self, samples: &[Sample]) -> (Vec<Node>, Vec<Node>) {
+        self.touched_at(samples.iter().map(|s| (s.x_m, s.y_m, s.heading_rad)))
+    }
+
+    /// The walls and the posts the footprint touches at `poses`, each a place in metres and the body's heading, as
+    /// points of the lattice.
+    fn touched_at(
+        &self,
+        poses: impl IntoIterator<Item = (f32, f32, f32)>,
+    ) -> (Vec<Node>, Vec<Node>) {
         let (mut walls, mut posts): (Vec<Node>, Vec<Node>) = (Vec::new(), Vec::new());
         let reach_m = self.along_m.hypot(self.across_m);
-        for sample in samples {
+        for sample in poses {
             let lo = |v: f32| ((v - reach_m) / self.half_m).floor() as i32 - 1;
             let hi = |v: f32| ((v + reach_m) / self.half_m).ceil() as i32 + 1;
-            for y in lo(sample.y_m)..=hi(sample.y_m) {
-                for x in lo(sample.x_m)..=hi(sample.x_m) {
+            let (sx, sy, _) = sample;
+            for y in lo(sy)..=hi(sy) {
+                for x in lo(sx)..=hi(sx) {
                     let node = Node { x, y };
                     let is_post = x.rem_euclid(2) == 0 && y.rem_euclid(2) == 0;
                     if !is_post && !node.is_wall() {
                         continue;
                     }
                     let seen = if is_post { &mut posts } else { &mut walls };
-                    if !seen.contains(&node) && self.touches(sample, node, is_post) {
+                    if !seen.contains(&node) && self.touches(&sample, node, is_post) {
                         seen.push(node);
                     }
                 }
@@ -409,8 +382,8 @@ impl Sweep {
         (walls, posts)
     }
 
-    /// Whether the footprint at `sample` overlaps the post or the wall at `node`.
-    fn touches(&self, sample: &Sample, node: Node, is_post: bool) -> bool {
+    /// Whether the footprint at `pose`, a place and a heading, overlaps the post or the wall at `node`.
+    fn touches(&self, &(x_m, y_m, yaw_rad): &(f32, f32, f32), node: Node, is_post: bool) -> bool {
         let (cx, cy) = node.metres(self.half_m);
         // the wall runs between the posts at either end, which are checked on their own
         let long = if is_post {
@@ -423,8 +396,8 @@ impl Sweep {
         } else {
             (self.wall_half_m, long)
         };
-        let (dx, dy) = (cx - sample.x_m, cy - sample.y_m);
-        let (sin, cos) = (sample.heading_rad + sample.drift_rad).sin_cos();
+        let (dx, dy) = (cx - x_m, cy - y_m);
+        let (sin, cos) = yaw_rad.sin_cos();
         // separating axes: the box's two and the footprint's two
         let footprint_on = |ax: f32, ay: f32| {
             self.along_m * (cos * ax + sin * ay).abs()
@@ -453,11 +426,7 @@ struct Planner<'a> {
     limits: Limits,
     /// Every turn's shape: each angle with each clothoid share.
     shapes: Vec<Shape>,
-    /// Every drifted turn's shape: nearly an arc, which the slide follows.
-    drift_shapes: Vec<Shape>,
     sweep: Sweep,
-    /// The footprint a drifted turn sweeps: the margin wider for the slide.
-    slide_sweep: Sweep,
     /// By heading, then by whether the point's x and its y are odd.
     templates: Vec<Templates>,
     /// The speeds the moves end at: a standstill, then each turn's.
@@ -487,12 +456,7 @@ impl<'a> Planner<'a> {
                 .into_iter()
                 .flat_map(|theta| CLOTHOID_SHARES.map(|share| Shape::new(theta, share)))
                 .collect(),
-            drift_shapes: angles
-                .into_iter()
-                .map(|theta| Shape::new(theta, kansei::CLOTHOID_SHARE))
-                .collect(),
             sweep: Sweep::of(geometry, SWEEP_MARGIN_M),
-            slide_sweep: Sweep::of(geometry, kansei::SWEEP_MARGIN_M),
             templates: Vec::new(),
             speeds: vec![0.0],
             width: i32::from(width),
@@ -516,9 +480,6 @@ impl<'a> Planner<'a> {
             .flat_map(|t| t.turns.iter_mut())
         {
             index(turn);
-            if let Some(grip) = turn.grip.as_deref_mut() {
-                index(grip);
-            }
         }
         planner
     }
@@ -527,23 +488,9 @@ impl<'a> Planner<'a> {
         self.sweep.half_m
     }
 
-    /// The footprint `turn` sweeps.
-    const fn sweep_of(&self, turn: &SizedTurn) -> &Sweep {
-        if turn.drifts {
-            &self.slide_sweep
-        } else {
-            &self.sweep
-        }
-    }
-
-    /// The shapes of a turn by `theta`, gripping or drifted as `limits` say.
-    fn shapes_of(&self, theta: f32, limits: &Limits) -> impl Iterator<Item = &Shape> {
-        let shapes = if limits.kansei.is_some() {
-            &self.drift_shapes
-        } else {
-            &self.shapes
-        };
-        shapes
+    /// The shapes of a turn by `theta`.
+    fn shapes_of(&self, theta: f32) -> impl Iterator<Item = &Shape> {
+        self.shapes
             .iter()
             .filter(move |shape| (shape.theta - theta).abs() < 1e-3)
     }
@@ -597,14 +544,12 @@ impl<'a> Planner<'a> {
         let theta = f32::from(eighths.unsigned_abs()) * FRAC_PI_4;
         let half_m = self.half_m();
         let tangent_m = tangent * half_m;
-        self.gripping_or_drifted(|limits| {
-            let turn = SizedTurn::fastest(
-                self.shapes_of(theta, limits),
-                |shape| tangent_m / shape.tangent(),
-                limits,
-            )?;
-            Some(self.turn_along(&turn, (start, corner, end), heading, (eighths, tangent)))
-        })
+        let turn = SizedTurn::fastest(
+            self.shapes_of(theta),
+            |shape| tangent_m / shape.tangent(),
+            &self.limits,
+        )?;
+        Some(self.turn_along(&turn, (start, corner, end), heading, (eighths, tangent)))
     }
 
     /// The turn `turn` by `eighths` from `start` in `heading`, round `corner` and on to `end`, its tangents `tangent`
@@ -643,11 +588,10 @@ impl<'a> Planner<'a> {
         );
         let in_one_cell =
             !heading.is_diagonal() && eighths.abs() == 2 && (tangent - 1.0).abs() < 1e-3;
-        // a drifted turn sweeps the body turned into it, wider than the cell's walls alone
-        let (walls, posts) = if in_one_cell && !turn.drifts {
+        let (walls, posts) = if in_one_cell {
             (crossed(start, corner, end), Vec::new())
         } else {
-            self.sweep_of(turn).touched(&samples)
+            self.sweep.touched(&samples)
         };
         let length_m = path_length(&samples);
         self.template(
@@ -670,46 +614,25 @@ impl<'a> Planner<'a> {
         let out = heading.turned(4);
         let half_m = self.half_m();
         let offset_m = offset as f32 * half_m;
-        self.gripping_or_drifted(|limits| {
-            let turn = SizedTurn::fastest(
-                self.shapes_of(PI, limits),
-                |shape| offset_m / shape.end.1,
-                limits,
-            )?;
-            let mut samples = Vec::new();
-            turn.sample(&mut samples, start.metres(half_m), heading.rad(), left);
-            let (walls, posts) = self.sweep_of(&turn).touched(&samples);
-            let length_m = path_length(&samples);
-            Some(self.template(
-                Kind::Turn {
-                    degrees: if left { 180 } else { -180 },
-                    tangent_m: offset_m,
-                },
-                (start, end, out),
-                samples,
-                (&walls, &posts),
-                (length_m / turn.speed_mps, turn.speed_mps),
-            ))
-        })
-    }
-
-    /// The turn `build` makes with the planner's limits: gripping, or drifted where the planner drifts, with the
-    /// gripping turn kept for where the walls leave no room for the drift.
-    fn gripping_or_drifted(&self, build: impl Fn(&Limits) -> Option<Template>) -> Option<Template> {
-        let gripping = build(&Limits {
-            kansei: None,
-            ..self.limits
-        })?;
-        let Some((sliding, kansei)) = self.limits.sliding() else {
-            return Some(gripping);
-        };
-        match build(&sliding) {
-            Some(mut drifted) if drifted.speed_mps >= kansei.speed_min_mps => {
-                drifted.grip = Some(Box::new(gripping));
-                Some(drifted)
-            }
-            _ => Some(gripping),
-        }
+        let turn = SizedTurn::fastest(
+            self.shapes_of(PI),
+            |shape| offset_m / shape.end.1,
+            &self.limits,
+        )?;
+        let mut samples = Vec::new();
+        turn.sample(&mut samples, start.metres(half_m), heading.rad(), left);
+        let (walls, posts) = self.sweep.touched(&samples);
+        let length_m = path_length(&samples);
+        Some(self.template(
+            Kind::Turn {
+                degrees: if left { 180 } else { -180 },
+                tangent_m: offset_m,
+            },
+            (start, end, out),
+            samples,
+            (&walls, &posts),
+            (length_m / turn.speed_mps, turn.speed_mps),
+        ))
     }
 
     /// One step from `start` in the diagonal `heading`.
@@ -769,7 +692,6 @@ impl<'a> Planner<'a> {
             time_s,
             speed_mps,
             speed: 0,
-            grip: None,
         }
     }
 
@@ -779,37 +701,13 @@ impl<'a> Planner<'a> {
             .get(usize::from(heading.0) * 4 + odd(node.x) * 2 + odd(node.y))
     }
 
-    /// What the map knows of the wall at `node`, a wall's midpoint; closed outside the maze.
-    fn wall(&self, node: Node) -> Wall {
-        let cell = |x: i32, y: i32| {
-            Some(Cell {
-                col: u8::try_from(x).ok()?,
-                row: u8::try_from(y).ok()?,
-            })
-        };
-        let side = if node.y.rem_euclid(2) == 0 {
-            // a wall along a row: the south side of the cell north of it
-            cell((node.x - 1) / 2, node.y / 2).map(|c| (c, Dir::South))
-        } else {
-            cell(node.x / 2, (node.y - 1) / 2).map(|c| (c, Dir::West))
-        };
-        match side {
-            Some((c, dir)) if self.map.contains(c) => self.map.wall(c, dir),
-            // the north and east edges of the maze
-            _ => Wall::Closed,
-        }
-    }
-
     /// Whether the move `template` from `at` passes: every wall it touches seen open, every post it touches absent.
     fn clear(&self, at: Node, template: &Template) -> bool {
-        template
-            .walls
-            .iter()
-            .all(|&w| self.wall(at.plus(w, 1)) == Wall::Open)
-            && template.posts.iter().all(|&p| {
-                let post = at.plus(p, 1);
-                !self.map.post_stands(post.x / 2, post.y / 2)
-            })
+        passes(
+            self.map,
+            template.walls.iter().map(|&w| at.plus(w, 1)),
+            template.posts.iter().map(|&p| at.plus(p, 1)),
+        )
     }
 
     fn in_maze(&self, node: Node) -> bool {
@@ -849,6 +747,61 @@ impl<'a> Planner<'a> {
     }
 }
 
+/// Where the robot's footprint clears the walls a solver has seen: each wall it touches seen to be open, each post it
+/// touches one the maze lacks.
+#[derive(Debug, Clone, Copy)]
+pub struct Clearance<'a> {
+    map: &'a WallMap,
+    geometry: &'a Geometry,
+}
+
+impl<'a> Clearance<'a> {
+    /// The clearance in `map` for the robot of `geometry`.
+    pub(crate) const fn new(map: &'a WallMap, geometry: &'a Geometry) -> Self {
+        Self { map, geometry }
+    }
+
+    /// Whether the robot's footprint, `margin_m` larger on every side, clears the walls at each of `poses`: a place
+    /// east and north of the maze's south-west corner, in metres, and the body's heading in radians.
+    pub fn clears(&self, poses: impl IntoIterator<Item = (f32, f32, f32)>, margin_m: f32) -> bool {
+        let (walls, posts) = Sweep::of(self.geometry, margin_m).touched_at(poses);
+        passes(self.map, walls, posts)
+    }
+}
+
+/// Whether `map` has seen every one of `walls` to be open and lacks every one of `posts`.
+fn passes(
+    map: &WallMap,
+    walls: impl IntoIterator<Item = Node>,
+    posts: impl IntoIterator<Item = Node>,
+) -> bool {
+    walls.into_iter().all(|w| wall_at(map, w) == Wall::Open)
+        && posts
+            .into_iter()
+            .all(|p| !map.post_stands(p.x / 2, p.y / 2))
+}
+
+/// What `map` knows of the wall at `node`, a wall's midpoint; closed outside the maze.
+fn wall_at(map: &WallMap, node: Node) -> Wall {
+    let cell = |x: i32, y: i32| {
+        Some(Cell {
+            col: u8::try_from(x).ok()?,
+            row: u8::try_from(y).ok()?,
+        })
+    };
+    let side = if node.y.rem_euclid(2) == 0 {
+        // a wall along a row: the south side of the cell north of it
+        cell((node.x - 1) / 2, node.y / 2).map(|c| (c, Dir::South))
+    } else {
+        cell(node.x / 2, (node.y - 1) / 2).map(|c| (c, Dir::West))
+    };
+    match side {
+        Some((c, dir)) if map.contains(c) => map.wall(c, dir),
+        // the north and east edges of the maze
+        _ => Wall::Closed,
+    }
+}
+
 /// A unit vector in `heading`.
 fn unit(heading: Heading) -> (f32, f32) {
     let (sin, cos) = heading.rad().sin_cos();
@@ -874,7 +827,6 @@ fn straight_samples(
             heading_rad,
             curvature: 0.0,
             speed_mps_max,
-            drift_rad: 0.0,
         }
     }));
 }
@@ -924,8 +876,6 @@ struct Came {
     from: State,
     run: i32,
     turn: Option<usize>,
-    /// The turn is a drifted one's gripping variant: the drift touched a wall.
-    gripped: bool,
     /// The index of the state it came from; `None` at the start.
     prev: Option<usize>,
 }
@@ -969,37 +919,30 @@ impl Planner<'_> {
                 continue;
             }
             let run_m = run as f32 * heading.step_len() * self.half_m();
-            let came = |turn, gripped| Came {
+            let came = |turn| Came {
                 from: state,
                 run,
                 turn,
-                gripped,
                 prev: None,
             };
             if Self::into_goal(at, heading, goals) {
                 let stop_s = self.run_s(run_m + self.half_m(), from_mps, 0.0);
-                moves.push((None, came(None, false), stop_s));
+                moves.push((None, came(None), stop_s));
             }
             let Some(templates) = self.templates_at(at, heading) else {
                 continue;
             };
             for (i, turn) in templates.turns.iter().enumerate() {
-                let (turn, gripped) = if self.clear(at, turn) {
-                    (turn, false)
-                } else if let Some(grip) = turn.grip.as_deref()
-                    && self.clear(at, grip)
-                {
-                    (grip, true)
-                } else {
+                if !self.clear(at, turn) {
                     continue;
-                };
+                }
                 let next = State {
                     node: at.plus(turn.end, 1),
                     heading: turn.end_heading,
                     speed: turn.speed,
                 };
                 let time_s = self.run_s(run_m, from_mps, turn.speed_mps) + turn.time_s;
-                moves.push((Some(next), came(Some(i), gripped), time_s));
+                moves.push((Some(next), came(Some(i)), time_s));
             }
         }
         moves
@@ -1014,7 +957,7 @@ impl Planner<'_> {
                 .is_some_and(|step| self.clear(at, step))
         } else {
             let next = at.plus(heading.step(), 1);
-            !next.is_wall() || self.wall(next) == Wall::Open
+            !next.is_wall() || wall_at(self.map, next) == Wall::Open
         }
     }
 
@@ -1041,11 +984,7 @@ impl Planner<'_> {
         let cruise = self.limits.cruise_mps;
         let (mut moves, mut line) = (Vec::new(), Vec::new());
         for Came {
-            from,
-            run,
-            turn,
-            gripped,
-            ..
+            from, run, turn, ..
         } in path
         {
             let heading = from.heading;
@@ -1060,7 +999,6 @@ impl Planner<'_> {
             }
             if let Some(i) = turn {
                 let turn = self.templates_at(at, heading)?.turns.get(i)?;
-                let turn = if gripped { turn.grip.as_deref()? } else { turn };
                 let (x, y) = at.metres(half_m);
                 line.extend(turn.samples.iter().map(|s| Sample {
                     x_m: s.x_m + x,
@@ -1078,7 +1016,6 @@ impl Planner<'_> {
                     heading_rad: heading.rad(),
                     curvature: 0.0,
                     speed_mps_max: 0.0,
-                    drift_rad: 0.0,
                 });
                 moves.push(Kind::Stop);
             }
@@ -1198,6 +1135,7 @@ mod tests {
     use super::*;
     use crate::drive::FAST;
     use micromouse_sdk::mm_api::post_index;
+    use std::f32::consts::FRAC_PI_2;
 
     const fn cell(col: u8, row: u8) -> Cell {
         Cell { col, row }
@@ -1222,13 +1160,8 @@ mod tests {
     }
 
     fn plan(map: &WallMap, start: Cell, goal: Cell) -> Plan {
-        plan_drifting(map, (start, goal), None)
-    }
-
-    /// The fast run's plan from `start` to `goal`, its corners drifting as `kansei` says.
-    fn plan_drifting(map: &WallMap, (start, goal): (Cell, Cell), kansei: Option<Kansei>) -> Plan {
         let geometry = Geometry::CLASSIC;
-        let limits = Limits::of(&FAST.within_grip(&geometry), &geometry).drifting(kansei);
+        let limits = Limits::of(&FAST.within_grip(&geometry), &geometry);
         let facing = Dir::North.heading_rad();
         fast_run(map, &geometry, limits, (start, facing), &[goal]).expect("a path is known")
     }
@@ -1358,34 +1291,20 @@ mod tests {
     ];
 
     #[test]
-    fn only_a_drifting_plan_turns_the_body_from_its_line() {
+    fn the_planned_line_clears_the_walls_and_a_body_turned_wider_than_the_corridor_does_not() {
         let map = corridor(6, 6, &L);
-        let gripping = plan(&map, cell(0, 0), cell(4, 4));
-        assert!(
-            gripping.line.iter().all(|s| s.drift_rad == 0.0),
-            "a gripping plan has no drift"
-        );
-        let kansei = Kansei::of(&Geometry::CLASSIC).expect("the classic mouse's motors are known");
-        let drifted = plan_drifting(&map, (cell(0, 0), cell(4, 4)), Some(kansei));
-        let most = drifted
+        let plan = plan(&map, cell(0, 0), cell(4, 4));
+        let clearance = Clearance::new(&map, &Geometry::CLASSIC);
+        let along = plan.line.iter().map(|s| (s.x_m, s.y_m, s.heading_rad));
+        assert!(clearance.clears(along, 0.0), "the line as planned");
+        // the corridor is 168 mm wide between its walls; the body across it, 40 mm larger, is 174 mm long
+        let across = plan
             .line
             .iter()
-            .map(|s| s.drift_rad)
-            .fold(0.0f32, f32::min);
+            .map(|s| (s.x_m, s.y_m, s.heading_rad + FRAC_PI_2));
         assert!(
-            (-0.36..-0.3).contains(&most),
-            "the right turn drifts right by 20 degrees: {most}"
-        );
-        assert!(
-            drifted.line.iter().all(|s| s.drift_rad <= 0.0),
-            "and never to the left"
-        );
-        let (first, last) = (drifted.line.first(), drifted.line.last());
-        assert!(
-            first
-                .zip(last)
-                .is_some_and(|(a, b)| a.drift_rad == 0.0 && b.drift_rad == 0.0),
-            "the straights grip"
+            !clearance.clears(across, 0.04),
+            "the body across the corridor, 40 mm larger, touches its walls"
         );
     }
 

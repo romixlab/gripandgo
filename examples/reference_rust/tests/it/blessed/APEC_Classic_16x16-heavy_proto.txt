@@ -1,0 +1,1 @@
+APEC Classic 16x16 with heavy_proto: digest f10576246a5441ce, first arrival Some(10.858001) s, over at 39.361 s, 0 collisions

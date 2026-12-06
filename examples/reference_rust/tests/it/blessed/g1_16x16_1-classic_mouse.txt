@@ -1,0 +1,1 @@
+g1-16x16-1 with classic_mouse: digest 218b0e8bbb69e2de, first arrival Some(5.1940002) s, over at 16.661001 s, 0 collisions

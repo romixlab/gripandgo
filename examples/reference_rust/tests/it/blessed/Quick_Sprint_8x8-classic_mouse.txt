@@ -1,0 +1,1 @@
+Quick Sprint 8x8 with classic_mouse: digest 203197be80507b93, first arrival Some(6.413) s, over at 18.021 s, 0 collisions

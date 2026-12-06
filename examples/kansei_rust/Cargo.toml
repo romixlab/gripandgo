@@ -1,0 +1,26 @@
+[package]
+name = "rust-kansei-solver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+description = "Micromouse solver in Rust whose fast run drifts through the corners, on the reference solver's library"
+
+[[bin]]
+name = "rust-kansei-solver"
+path = "src/main.rs"
+
+[dependencies]
+micromouse-sdk.workspace = true
+rust-reference-solver.workspace = true
+
+[dev-dependencies]
+mm-core.workspace = true
+# starts the solver's program, to check its runs end to end
+mm-launch.workspace = true
+
+[lints]
+workspace = true

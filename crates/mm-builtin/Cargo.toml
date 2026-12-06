@@ -11,6 +11,7 @@ description = "The micromouse solvers built into mmsim and mmsim-gui, served in 
 
 [dependencies]
 mm-core.workspace = true
+rust-kansei-solver.workspace = true
 rust-reference-solver.workspace = true
 
 [lints]

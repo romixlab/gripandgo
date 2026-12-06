@@ -1,0 +1,228 @@
+//! What the robot does at a tick of the fast run: grip, flick, or hold a drift.
+//!
+//! While the tyres slide, they push with their kinetic grip in the direction the robot asks of them. The robot keeps
+//! its line with its speed: it speeds up where it would come inside the line, which tilts the push forward and widens
+//! its turn, and slows a little where it would come outside. It gives the drifts up and catches the line when a slide
+//! carries it too far off or turns into a spin, and grips through the rest of the corner.
+
+use rust_reference_solver::Motion;
+
+/// The flick turns the body this fast, in rad/s, until the tyres slide.
+pub(crate) const FLICK_RATE: f32 = 25.0;
+/// The flick starts where the drift ahead begins this share of the way to where the robot's turn takes effect.
+pub(crate) const FLICK_AHEAD_SHARE: f32 = 0.5;
+/// The robot flicks only at this share of the arc's speed or more: slower, the slide turns it inside the arc.
+pub(crate) const FLICK_SPEED_SHARE: f32 = 0.9;
+/// The robot flicks only this close to its line or closer, in metres: the corner's arc clears the walls by little
+/// more.
+const FLICK_OFF_MAX_M: f32 = 0.008;
+/// The robot gives the drifts up when the flick turns the body this far past the line, in radians, before the tyres
+/// slide...
+const LEAD_MAX_RAD: f32 = 0.4;
+/// ...or when a slide carries the robot this far off the line, in metres.
+const OFF_LINE_MAX_M: f32 = 0.025;
+/// ...or when the body turns this far from where the robot moves, in radians: past it, the slide turns into a spin.
+const SLIP_MAX_RAD: f32 = 0.6;
+/// While it holds a drift, the robot asks for this much more speed than it has, in m/s, to make up for the slide's
+/// drag...
+const HOLD_SPEED_UP_MPS: f32 = 0.1;
+/// ...and this much more, in m/s per metre, the farther inside its line it will be...
+const LINE_GAIN: f32 = 40.0;
+/// ...this long ahead, in seconds...
+const LOOK_AHEAD_S: f32 = 0.08;
+/// ...but never more than this much below the speed it has, in m/s: braking hard in a slide spins the robot...
+const SPEED_DOWN_MAX_MPS: f32 = 0.05;
+/// ...or this much above.
+const SPEED_UP_MAX_MPS: f32 = 0.8;
+
+/// Whether the robot drifts through the corner it is in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Drifting {
+    /// The robot drifts through the corners planned for it.
+    #[default]
+    On,
+    /// The robot gave the corner's drift up, and catches the line and grips through the rest of the corner.
+    GaveUp,
+}
+
+/// The fast run at one tick, as the driver sees it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Corner {
+    /// The drift planned at the robot's place on the line, left positive, in radians.
+    pub(crate) here_rad: f32,
+    /// The drift planned where the body gets to when it turns now, the drift the robot holds.
+    pub(crate) target_rad: f32,
+    /// The drift planned a little ahead, where the flick starts.
+    pub(crate) ahead_rad: f32,
+    /// How far the body turns left of the line's heading, in radians.
+    pub(crate) body_left_rad: f32,
+    /// How far the robot's course turns left of the line's heading, in radians.
+    pub(crate) course_left_rad: f32,
+    /// How far the robot is left of the line, in metres.
+    pub(crate) off_left_m: f32,
+    /// The line's speed where the flick starts, in m/s: the speed at which a slide holds the robot on the arc.
+    pub(crate) arc_mps: f32,
+}
+
+/// What the robot does at a tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Stage {
+    /// Follow the line, the tyres gripping.
+    Grip,
+    /// Turn the body at `rate`, rad/s left, until the tyres slide.
+    Flick { rate: f32 },
+    /// Hold the body turned `drift_rad` left of the line, at `speed_mps`.
+    Hold { drift_rad: f32, speed_mps: f32 },
+    /// Turn the body back along the line, slowing toward the line's speed, until the tyres grip.
+    Catch,
+}
+
+/// What the robot does at a tick at `corner`, moving as `motion` says at `speed_mps`; `drifting` holds whether
+/// the robot drifts through the corner it is in.
+pub(crate) fn stage(
+    corner: &Corner,
+    (motion, speed_mps): (&Motion, f32),
+    drifting: &mut Drifting,
+) -> Stage {
+    let Corner {
+        here_rad,
+        target_rad,
+        ahead_rad,
+        body_left_rad,
+        course_left_rad,
+        off_left_m,
+        arc_mps,
+    } = *corner;
+    let planned_rad = if here_rad == 0.0 { ahead_rad } else { here_rad };
+    let sliding = motion.slipping;
+    if planned_rad == 0.0 || *drifting != Drifting::On {
+        if planned_rad == 0.0 && !sliding {
+            *drifting = Drifting::On;
+        }
+        return if sliding { Stage::Catch } else { Stage::Grip };
+    }
+    let sign = planned_rad.signum();
+    let flicked_too_far = !sliding && sign * body_left_rad > LEAD_MAX_RAD;
+    let slid_off = sliding && off_left_m.abs() > OFF_LINE_MAX_M;
+    let spinning = sliding && (body_left_rad - course_left_rad).abs() > SLIP_MAX_RAD;
+    if flicked_too_far || slid_off || spinning {
+        *drifting = Drifting::GaveUp;
+        return Stage::Catch;
+    }
+    if !sliding {
+        let rising = ahead_rad.abs() > here_rad.abs();
+        let fast_enough = speed_mps.abs() >= FLICK_SPEED_SHARE * arc_mps;
+        let on_line = off_left_m.abs() <= FLICK_OFF_MAX_M;
+        return if rising && fast_enough && on_line {
+            Stage::Flick {
+                rate: sign * FLICK_RATE,
+            }
+        } else {
+            Stage::Grip
+        };
+    }
+    let speed_mps = speed_mps.abs();
+    let inside_m = sign * (speed_mps * LOOK_AHEAD_S).mul_add(course_left_rad, off_left_m);
+    Stage::Hold {
+        drift_rad: if target_rad == 0.0 {
+            planned_rad
+        } else {
+            target_rad
+        },
+        speed_mps: LINE_GAIN
+            .mul_add(inside_m, speed_mps + HOLD_SPEED_UP_MPS)
+            .clamp(speed_mps - SPEED_DOWN_MAX_MPS, speed_mps + SPEED_UP_MAX_MPS),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use micromouse_sdk::mm_api::Speed;
+
+    #[test]
+    fn the_robot_flicks_holds_and_after_a_slide_off_the_line_grips_to_the_corners_end() {
+        let motion = |slipping| Motion {
+            forward: Speed::bounded(800_000),
+            lateral_mps: 0.2,
+            slipping,
+        };
+        let entry = Corner {
+            here_rad: 0.0,
+            target_rad: 0.0,
+            ahead_rad: -0.3,
+            body_left_rad: 0.0,
+            course_left_rad: 0.0,
+            off_left_m: 0.0,
+            arc_mps: 0.8,
+        };
+        let mut drifting = Drifting::On;
+        assert_eq!(
+            stage(&entry, (&motion(false), 0.8), &mut drifting),
+            Stage::Flick { rate: -FLICK_RATE },
+            "a right turn flicks right"
+        );
+        let held = Corner {
+            here_rad: -0.35,
+            target_rad: -0.35,
+            ahead_rad: -0.35,
+            ..entry
+        };
+        let on_line = Stage::Hold {
+            drift_rad: -0.35,
+            speed_mps: 0.8 + HOLD_SPEED_UP_MPS,
+        };
+        assert_eq!(
+            stage(&held, (&motion(true), 0.8), &mut drifting),
+            on_line,
+            "on the line, the robot holds the planned drift and speeds up a little"
+        );
+        let inside = Corner {
+            off_left_m: -0.01,
+            ..held
+        };
+        let Stage::Hold { speed_mps, .. } = stage(&inside, (&motion(true), 0.8), &mut drifting)
+        else {
+            panic!("the robot holds the drift")
+        };
+        assert!(
+            speed_mps > 0.8 + HOLD_SPEED_UP_MPS,
+            "inside a right turn, the robot speeds up more: {speed_mps}"
+        );
+        let off = Corner {
+            off_left_m: -0.03,
+            ..held
+        };
+        let catch = Stage::Catch;
+        assert_eq!(
+            stage(&off, (&motion(true), 0.8), &mut drifting),
+            catch,
+            "a slide off the line gives up"
+        );
+        assert_eq!(
+            stage(&held, (&motion(true), 0.8), &mut drifting),
+            catch,
+            "and straightens through the rest of the corner"
+        );
+        let after = Corner {
+            here_rad: 0.0,
+            target_rad: 0.0,
+            ahead_rad: 0.0,
+            ..held
+        };
+        assert_eq!(
+            stage(&after, (&motion(false), 0.8), &mut drifting),
+            Stage::Grip
+        );
+        assert_eq!(
+            drifting,
+            Drifting::On,
+            "past the corner, the robot drifts again"
+        );
+        assert_eq!(
+            stage(&entry, (&motion(false), 0.8), &mut drifting),
+            Stage::Flick { rate: -FLICK_RATE },
+            "through the next corner"
+        );
+    }
+}
