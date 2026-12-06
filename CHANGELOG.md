@@ -22,6 +22,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Takes eventfull 0.66.0: a new segment of a lane no longer fades in (GUI-3).
 - Takes eventfull 0e353efe: a state band ends with its run (SIM-5).
 - Takes eventfull e931df49 and ww_tape 0.21.0: lane hues, byte sizes, prefixed units, quantities to their resolution (GUI-3).
+- Takes eventfull 054d43b9: series lanes keep their picture while a live run scrolls (GUI-3).
 - Tapes recorded before ww_tape 0.21.0 no longer open: eventfull refuses their older wire line (SIM-5).
 - Physics flags and wall bits keep bit summaries; zoomed-out digital lanes read no samples (SIM-5).
 - The CAD model's tooltip shows by the bundle's fields: volume in cm³, yaw inertia in mm² (GUI-12).
