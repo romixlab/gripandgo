@@ -1,3 +1,6 @@
+mod period;
+mod play;
+
 use crate::app::MicromouseGuiApp;
 use crate::presets::select_solver;
 use crate::recording::{Recording, RunStart};

@@ -11,7 +11,7 @@ use crate::recording::{KeepSound, Recording};
 use crate::theme::C;
 use crate::timeline::link::Place;
 use eframe::egui::{self, RichText};
-use eventfull_audio_out::CpalOut;
+use eventfull_audio_out::{CpalOut, OutputPeriod, OutputSettings, PERIOD_FRAMES_DEFAULT};
 use eventfull_player::{AudioOut, Extent, NoVideo, Player, PlayerInput, PlayerSettings};
 use eventfull_store::{MemoryHeld, Store, StoreError};
 use eventfull_time::{ClockKey, Tick, TickSpan};
@@ -19,6 +19,12 @@ use eventfull_view::{PlayClock, Speed, SystemPlayClock};
 use mm_sound::{Loudness, RunOnTape, SAMPLE_RATE_HZ, TapeRuns, TapeSound};
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
+
+/// The shortest output period the person may set, in frames.
+pub(crate) const PERIOD_FRAMES_MIN: u32 = 16;
+
+/// The longest output period the person may set, in frames: 171 ms at 48 kHz.
+pub(crate) const PERIOD_FRAMES_MAX: u32 = 8192;
 
 /// The volume the app starts at, a share of the sound as made.
 const VOLUME_DEFAULT: f32 = 0.8;
@@ -97,6 +103,9 @@ pub(crate) struct SoundSettings {
     pub(crate) keep_parts: bool,
     /// The MiB all runs' kept sound may hold: past them the oldest is let go.
     pub(crate) kept_mib_max: u32,
+    /// The frames the system's sound device takes each period, asked of it and clamped to its range: the shorter, the
+    /// sooner sound follows play.
+    pub(crate) period_frames: u32,
 }
 
 impl Default for SoundSettings {
@@ -109,6 +118,7 @@ impl Default for SoundSettings {
             keep: true,
             keep_parts: true,
             kept_mib_max: KEPT_MIB_DEFAULT,
+            period_frames: PERIOD_FRAMES_DEFAULT,
         }
     }
 }
@@ -117,6 +127,8 @@ impl Default for SoundSettings {
 pub(crate) struct Sound {
     /// The sound device, or why there is none.
     device: Result<Arc<dyn AudioOut>, String>,
+    /// The system's sound device when `device` is it: the period setting opens it again.
+    system: Option<Arc<CpalOut>>,
     wall: Arc<dyn PlayClock>,
     /// The player, made once the tape has a store.
     player: Option<Player>,
@@ -135,6 +147,7 @@ impl Sound {
     pub(crate) fn new(device: Result<Arc<dyn AudioOut>, String>, wall: Arc<dyn PlayClock>) -> Self {
         Self {
             device,
+            system: None,
             wall,
             player: None,
             extent: Arc::new(Mutex::new(Extent {
@@ -150,10 +163,51 @@ impl Sound {
 
     /// The sound on the system's default device, or quiet saying why it did not open.
     pub(crate) fn on_default_device() -> Self {
-        let device = CpalOut::open_default()
-            .map(|out| Arc::new(out) as Arc<dyn AudioOut>)
-            .map_err(|e| format!("No sound device: {e}"));
-        Self::new(device, Arc::new(SystemPlayClock::new()))
+        let mut sound = Self::new(
+            Err(NO_DEVICE_OPENED.to_owned()),
+            Arc::new(SystemPlayClock::new()),
+        );
+        sound.open_system();
+        sound
+    }
+
+    /// Opens the system's default device at the period set, or stays quiet saying why it did not open.
+    fn open_system(&mut self) {
+        let settings = OutputSettings {
+            period_frames: self.settings.period_frames,
+        };
+        match CpalOut::open_default(settings) {
+            Ok(out) => {
+                let out = Arc::new(out);
+                self.device = Ok(Arc::clone(&out) as Arc<dyn AudioOut>);
+                self.system = Some(out);
+            }
+            Err(e) => self.device = Err(format!("No sound device: {e}")),
+        }
+    }
+
+    /// Sets the output period to `frames`, from [`PERIOD_FRAMES_MIN`] to [`PERIOD_FRAMES_MAX`]. On the system's
+    /// device the device opens again at it, and the player starts again where the app shows.
+    pub(crate) fn set_period(&mut self, frames: u32) {
+        let frames = frames.clamp(PERIOD_FRAMES_MIN, PERIOD_FRAMES_MAX);
+        if frames == self.settings.period_frames {
+            return;
+        }
+        self.settings.period_frames = frames;
+        if self.system.is_none() {
+            return;
+        }
+        self.player = None;
+        self.system = None;
+        self.device = Err(NO_DEVICE_OPENED.to_owned());
+        self.open_system();
+    }
+
+    /// The system device's output period and its rate: none on another device or without one.
+    pub(crate) fn period(&self) -> Option<(OutputPeriod, NonZeroU32)> {
+        self.system
+            .as_ref()
+            .map(|out| (out.period(), out.shape().rate))
     }
 
     /// The sound without a device, quiet until one is given.
@@ -168,6 +222,7 @@ impl Sound {
     /// Stops the player, which holds the tape's store, and stays quiet from now on: the tape closes after it.
     pub(crate) fn close(&mut self) {
         self.player = None;
+        self.system = None;
         self.device = Err(NO_DEVICE_OPENED.to_owned());
     }
 
@@ -344,15 +399,20 @@ impl Sound {
     }
 }
 
-/// Keeps `player` behind the live edge `edge` of the run from `start`: it starts `lag` ticks behind the edge, and
-/// again once it falls more than `lag_max` behind. While the run is younger than `lag`, the player waits at its start,
-/// paused: false.
+/// Keeps `player` behind the live edge `edge` of the run from `start`: the sound it gives the device starts `lag` ticks
+/// behind the edge, and again once it falls more than `lag_max` behind. The player starts the sound its device's
+/// latency ahead of the playhead, so the playhead trails the edge by that latency more. While the run is younger than
+/// `lag`, the player waits at its start, paused: false.
 fn keep_live(player: &mut Player, start: Tick, edge: Tick, lag: i64, lag_max: i64) -> bool {
-    let behind = edge.0.saturating_sub(player.position().0);
+    let latency = i64::try_from(player.latency().as_nanos()).unwrap_or(i64::MAX);
+    let behind = edge
+        .0
+        .saturating_sub(player.position().0)
+        .saturating_sub(latency);
     if player.speed().is_some() && behind <= lag_max {
         return true;
     }
-    let from = Tick(edge.0.saturating_sub(lag));
+    let from = Tick(edge.0.saturating_sub(lag).saturating_sub(latency));
     if from < start {
         if player.speed().is_some() {
             player.pause();
@@ -416,8 +476,8 @@ impl MicromouseGuiApp {
         self.sound.sync(&self.recording, show);
     }
 
-    /// The sound's toggle, volume and live lag in the Sound view; while the sound cannot play the toggle and volume
-    /// are off, saying why.
+    /// The sound's toggle, volume, live lag and device period in the Sound view; while the sound cannot play the
+    /// toggle and volume are off, saying why.
     pub(crate) fn sound_controls(&mut self, ui: &mut egui::Ui) {
         let quiet = self.sound.why_quiet(self.playback_speed);
         let on = quiet.is_none();
@@ -451,11 +511,14 @@ impl MicromouseGuiApp {
         self.kept_menu(ui, settings);
     }
 
-    /// The menu of the live lag settings, `settings` the sound's now.
+    /// The menu of the live lag settings and the sound device's period, `settings` the sound's now, saying what the
+    /// device runs at.
     fn live_lag_menu(&mut self, ui: &mut egui::Ui, settings: SoundSettings) {
         let (mut lag_ms, mut lag_ms_max) = (settings.live_lag_ms, settings.live_lag_ms_max);
+        let mut frames = settings.period_frames;
+        let runs = period_text(self.sound.period());
         let menu = ui.menu_button(RichText::new("Lag").size(12.0).color(C.ink3), |ui| {
-            egui::Grid::new("live_lag")
+            let changed = egui::Grid::new("live_lag")
                 .num_columns(2)
                 .show(ui, |ui| {
                     ui.label("Starts behind the live edge");
@@ -472,14 +535,34 @@ impl MicromouseGuiApp {
                             .suffix(" ms"),
                     );
                     ui.end_row();
-                    lag.changed() || max.changed()
+                    ui.label("Device period").on_hover_text(PERIOD_HELP);
+                    let period = ui
+                        .add(
+                            egui::DragValue::new(&mut frames)
+                                .range(PERIOD_FRAMES_MIN..=PERIOD_FRAMES_MAX)
+                                .suffix(" frames"),
+                        )
+                        .on_hover_text(PERIOD_HELP);
+                    ui.end_row();
+                    // the device opens again at a new period: once a drag ends, not on each of its steps
+                    let period_set =
+                        (period.changed() && !period.dragged()) || period.drag_stopped();
+                    (lag.changed() || max.changed(), period_set)
                 })
-                .inner
+                .inner;
+            ui.label(RichText::new(&runs).color(C.ink2));
+            changed
         });
-        menu.response
-            .on_hover_text("How far live sound keeps behind the run");
-        if menu.inner == Some(true) {
-            self.sound.set_live_lag(lag_ms, lag_ms_max);
+        menu.response.on_hover_text(
+            "How far sound keeps behind the run: the live lag and the device's period",
+        );
+        if let Some((lag_set, period_set)) = menu.inner {
+            if lag_set {
+                self.sound.set_live_lag(lag_ms, lag_ms_max);
+            }
+            if period_set {
+                self.sound.set_period(frames);
+            }
         }
     }
 }
@@ -532,6 +615,38 @@ impl MicromouseGuiApp {
             self.sound.apply_keeping(&mut self.recording);
         }
     }
+}
+
+/// The hover of the period setting.
+const PERIOD_HELP: &str =
+    "Frames the sound device takes each period: the shorter, the sooner sound follows play";
+
+/// What the system's sound device runs at, of its `period` and rate: the frames and ms of a period, what was asked
+/// when the device gave another, and the periods it takes.
+pub(crate) fn period_text(period: Option<(OutputPeriod, NonZeroU32)>) -> String {
+    let Some((period, rate)) = period else {
+        return "Not the system's sound device".to_owned();
+    };
+    let runs = period.callback.or(period.stream);
+    let run = runs.map_or_else(
+        || "Not started yet".to_owned(),
+        |frames| {
+            format!(
+                "Runs at {frames} frames, {:.1} ms at {:.1} kHz",
+                f64::from(frames) * 1e3 / f64::from(rate.get()),
+                f64::from(rate.get()) / 1e3
+            )
+        },
+    );
+    let asked = runs
+        .filter(|&frames| frames != period.asked)
+        .map(|_| format!("; {} asked", period.asked))
+        .unwrap_or_default();
+    let range = period.range.map_or_else(
+        || "; the device names no range: its own period".to_owned(),
+        |r| format!("; the device takes {} to {}", r.min, r.max),
+    );
+    format!("{run}{asked}{range}")
 }
 
 /// What the kept sound holds, and what its bound let go of.

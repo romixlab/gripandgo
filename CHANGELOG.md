@@ -17,9 +17,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - mmsim-gui draws the kept sound as lanes; its Kept menu sets the parts and the memory bound (GUI-17).
 - Heading, pose and drive mode lanes start as icons over their data; the lane menu sets them back (GUI-19).
 - mmsim-gui's views are tiles to arrange, tab and close; the layout is kept across starts (GUI-20).
+- The Lag menu sets the sound device's period, 256 frames at start, and says what the device runs at (GUI-14).
 
 ### Changed
 
+- Takes eventfull 83283425: play joins the sound heard, and the sound device's period is a setting (GUI-1).
 - mmsim-gui's run keys are Run menu actions; messages show in the bottom bar, not a banner (GUI-20).
 - Kansei drift is its own solver, `kansei_rust`; the reference solver loses its kansei option (SDK-7).
 - Kansei redraws drifted corners as arcs and slides through them at up to 40 degrees (SDK-7).
@@ -48,6 +50,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- Play after a pause moves the cursor from the next frame by its time, not standing, then jumping (GUI-1).
 - Live lanes draw their newest sample in its own frame, playing or stepping; takes eventfull 9055c2a1 (GUI-3).
 - A tape that does not open says the eventfull store failed, not that it refused a write (SIM-5).
 - State lanes draw nothing between two runs: each run is shown over its own span (SIM-5).
