@@ -6,13 +6,17 @@
 //! sample to the next.
 
 use core::f64::consts::TAU;
+use core::num::NonZeroU32;
 
 use mm_core::physics::RobotProfile;
 
 use crate::controls::Controls;
 
-/// Samples a second of the sound.
+/// Samples a second of a run's sound unless it is asked for at another rate: a WAV file's rate.
 pub const SAMPLE_RATE_HZ: u32 = 48_000;
+/// [`SAMPLE_RATE_HZ`], as the rate a sound is made at.
+pub(crate) const DEFAULT_RATE: NonZeroU32 =
+    NonZeroU32::new(SAMPLE_RATE_HZ).expect("the default rate is above 0");
 
 /// No harmonic at or above this share of the sample rate sounds: it would fold back below.
 const NYQUIST_SHARE: f64 = 0.45;
@@ -30,6 +34,8 @@ const PWM_GAIN: f32 = 0.012;
 const FAN_GAIN: f32 = 0.035;
 /// The fan's air noise, before its level.
 const FAN_AIR_GAIN: f32 = 0.025;
+/// The cut-off of the one-pole low-pass that shapes the fan's air.
+const FAN_AIR_HZ: f64 = 1_500.0;
 /// Seconds the fan takes to spin up from the run's start.
 const FAN_SPIN_UP_S: f64 = 0.5;
 /// The tyre scrub's loudness at full slide, before its level.
@@ -120,12 +126,16 @@ pub(crate) struct Synth {
     knock: [Resonator; 3],
     reverb: Reverb,
     smoothing: f32,
+    /// The fan air's low-pass coefficient.
+    air: f32,
+    /// Samples a second.
+    fs: f64,
 }
 
 impl Synth {
-    /// A synth of `voices` at rest.
-    pub(crate) fn new(voices: Voices) -> Self {
-        let fs = f64::from(SAMPLE_RATE_HZ);
+    /// A synth of `voices` at rest, `rate_hz` samples a second.
+    pub(crate) fn new(voices: Voices, rate_hz: NonZeroU32) -> Self {
+        let fs = f64::from(rate_hz.get());
         Self {
             voices,
             mesh_phase: [0.0; 2],
@@ -136,15 +146,17 @@ impl Synth {
             fan_air: 0.0,
             scrub: Bandpass::default(),
             scrub_level: 0.0,
-            knock: KNOCK_MODES.map(|(hz, decay_s, _)| Resonator::new(hz, decay_s)),
-            reverb: Reverb::new(),
-            smoothing: (1.0 - libm::exp(-TAU * f64::from(LEVEL_SMOOTHING_HZ) / fs)) as f32,
+            knock: KNOCK_MODES.map(|(hz, decay_s, _)| Resonator::new(hz, decay_s, fs)),
+            reverb: Reverb::new(fs),
+            smoothing: one_pole(f64::from(LEVEL_SMOOTHING_HZ), fs),
+            air: one_pole(FAN_AIR_HZ, fs),
+            fs,
         }
     }
 
     /// The next sample.
     pub(crate) fn sample(&mut self, m: &Moment) -> f32 {
-        let t = m.index as f64 / f64::from(SAMPLE_RATE_HZ);
+        let t = m.index as f64 / self.fs;
         let dry = self.motors(m, t)
             + self.pwm(m)
             + self.fan(m, t)
@@ -174,9 +186,9 @@ impl Synth {
             let target = self.voices.motor * MOTOR_GAIN * fade * (MOTOR_IDLE + wheel.current);
             *level += (target - *level) * self.smoothing;
             let hz = f64::from(wheel.mesh_hz) * (1.0 + JITTER_SHARE * drift(stream, t));
-            let at = advance(phase, hz);
+            let at = advance(phase, hz, self.fs);
             if *level != 0.0 {
-                out += *level * harmonics(at, hz, &MESH_HARMONICS);
+                out += *level * harmonics(at, hz, &MESH_HARMONICS, self.fs);
             }
         }
         out
@@ -189,11 +201,11 @@ impl Synth {
         let mut level = self.pwm_level;
         self.smooth(&mut level, target);
         self.pwm_level = level;
-        let phase = advance(&mut self.pwm_phase, self.voices.pwm_hz);
+        let phase = advance(&mut self.pwm_phase, self.voices.pwm_hz, self.fs);
         if level == 0.0 {
             return 0.0;
         }
-        level * harmonics(phase, self.voices.pwm_hz, &[1.0])
+        level * harmonics(phase, self.voices.pwm_hz, &[1.0], self.fs)
     }
 
     /// The fan's blade-pass whine, its hum and its air, spinning up from the run's start.
@@ -203,11 +215,11 @@ impl Synth {
         };
         let spin = (t / FAN_SPIN_UP_S).min(1.0);
         let jitter = 1.0 + JITTER_SHARE * drift(2, t);
-        let blade = advance(&mut self.fan_phase[0], blade_hz * spin * jitter);
-        let turn = advance(&mut self.fan_phase[1], turn_hz * spin * jitter);
-        let tone = harmonics(blade, blade_hz, &[1.0, 0.3]) + 0.4 * harmonics(turn, turn_hz, &[1.0]);
-        // air: white noise through a one-pole low-pass at about 1.5 kHz
-        self.fan_air += (noise(m.index, 1) - self.fan_air) * 0.18;
+        let blade = advance(&mut self.fan_phase[0], blade_hz * spin * jitter, self.fs);
+        let turn = advance(&mut self.fan_phase[1], turn_hz * spin * jitter, self.fs);
+        let tone = harmonics(blade, blade_hz, &[1.0, 0.3], self.fs)
+            + 0.4 * harmonics(turn, turn_hz, &[1.0], self.fs);
+        self.fan_air += (noise(m.index, 1) - self.fan_air) * self.air;
         level * spin as f32 * (FAN_GAIN * tone + FAN_AIR_GAIN * self.fan_air)
     }
 
@@ -217,9 +229,11 @@ impl Synth {
         let mut level = self.scrub_level;
         self.smooth(&mut level, self.voices.scrub * SCRUB_GAIN * drive);
         self.scrub_level = level;
-        let band = self
-            .scrub
-            .process(noise(m.index, 2), 2_500.0 + 2_500.0 * drive.min(1.0));
+        let band = self.scrub.process(
+            noise(m.index, 2),
+            2_500.0 + 2_500.0 * drive.min(1.0),
+            self.fs,
+        );
         level * band
     }
 
@@ -239,22 +253,27 @@ impl Synth {
             return 0.0;
         }
         let phase = t * self.voices.buzzer_hz;
-        let tone = harmonics(phase, self.voices.buzzer_hz, &[1.0, 0.0, 0.3]);
+        let tone = harmonics(phase, self.voices.buzzer_hz, &[1.0, 0.0, 0.3], self.fs);
         self.voices.buzzer * BUZZER_GAIN * m.beep * tone
     }
 }
 
-/// `phase` moved on by one sample at `hz`, wrapped to a turn; the phase before the move.
-fn advance(phase: &mut f64, hz: f64) -> f64 {
+/// `phase` moved on by one sample of `fs` a second at `hz`, wrapped to a turn; the phase before the move.
+fn advance(phase: &mut f64, hz: f64, fs: f64) -> f64 {
     let now = *phase;
-    *phase = (now + hz / f64::from(SAMPLE_RATE_HZ)).fract();
+    *phase = (now + hz / fs).fract();
     now
 }
 
+/// The coefficient of a one-pole low-pass at `hz`, `fs` samples a second.
+fn one_pole(hz: f64, fs: f64) -> f32 {
+    (1.0 - libm::exp(-TAU * hz / fs)) as f32
+}
+
 /// The sum of the harmonics of a tone at `hz` at `phase` turns, each by its gain in `gains`, from the fundamental up;
-/// those that would fold back left out.
-fn harmonics(phase: f64, hz: f64, gains: &[f32]) -> f32 {
-    let top = NYQUIST_SHARE * f64::from(SAMPLE_RATE_HZ);
+/// those that would fold back at `fs` samples a second left out.
+fn harmonics(phase: f64, hz: f64, gains: &[f32], fs: f64) -> f32 {
+    let top = NYQUIST_SHARE * fs;
     let mut out = 0.0;
     for (k, &gain) in (1u32..).zip(gains) {
         if hz * f64::from(k) >= top {
@@ -315,8 +334,8 @@ impl Bandpass {
     /// Damping: about a Q of 1.2.
     const DAMPING: f32 = 0.8;
 
-    fn process(&mut self, x: f32, centre_hz: f32) -> f32 {
-        let f = 2.0 * libm::sinf(core::f32::consts::PI * centre_hz / SAMPLE_RATE_HZ as f32);
+    fn process(&mut self, x: f32, centre_hz: f32, fs: f64) -> f32 {
+        let f = 2.0 * libm::sinf(core::f32::consts::PI * centre_hz / fs as f32);
         let high = x - self.low - Self::DAMPING * self.band;
         self.band += f * high;
         self.low += f * self.band;
@@ -335,8 +354,7 @@ struct Resonator {
 }
 
 impl Resonator {
-    fn new(hz: f32, decay_s: f32) -> Self {
-        let fs = f64::from(SAMPLE_RATE_HZ);
+    fn new(hz: f32, decay_s: f32, fs: f64) -> Self {
         let w = TAU * f64::from(hz) / fs;
         let r = libm::exp(-1.0 / (f64::from(decay_s) * fs));
         Self {
@@ -374,11 +392,11 @@ impl Reverb {
     const ALLPASS_S: [f32; 2] = [0.005, 0.0017];
     const ALLPASS_GAIN: f32 = 0.5;
 
-    fn new() -> Self {
+    fn new(fs: f64) -> Self {
         Self {
-            combs: Self::COMB_S.map(Delay::of_seconds),
+            combs: Self::COMB_S.map(|s| Delay::of_seconds(s, fs)),
             comb_damp: [0.0; 4],
-            allpasses: Self::ALLPASS_S.map(Delay::of_seconds),
+            allpasses: Self::ALLPASS_S.map(|s| Delay::of_seconds(s, fs)),
         }
     }
 
@@ -409,8 +427,8 @@ struct Delay {
 }
 
 impl Delay {
-    fn of_seconds(s: f32) -> Self {
-        let len = ((s * SAMPLE_RATE_HZ as f32) as usize).max(1);
+    fn of_seconds(s: f32, fs: f64) -> Self {
+        let len = ((s * fs as f32) as usize).max(1);
         Self {
             line: vec![0.0; len],
             at: 0,

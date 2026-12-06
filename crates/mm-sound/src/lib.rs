@@ -9,15 +9,18 @@
 //! | Wall knock | A damped resonator of three modes, struck where a wall contact begins, harder at a faster impact |
 //! | Buzzer | A beep at the run's start, two at each goal arrival, a long one ending the run |
 //!
-//! The 1 kHz controls are interpolated to [`SAMPLE_RATE_HZ`], mixed, and put through a small room's reverb. The
+//! The 1 kHz controls are interpolated to the sound's rate, [`SAMPLE_RATE_HZ`] unless asked for another, mixed, and put through a small room's reverb. The
 //! robot profile's `[acoustics]` table sets the gears, frequencies and a level per source (`record::Acoustics`).
 //!
-//! [`RunSound`] reads a run's setup; [`RunSound::stream`] gives its samples from any step on. [`write_wav`] writes a
-//! whole run to a WAV file. A run's steps count from its own start, so a run laid after others sounds the same.
+//! [`RunSound`] reads a run's setup; [`RunSound::stream`] gives its samples from any step on, at any rate, and reads on
+//! as a run still written grows. [`write_wav`] writes a whole run to a WAV file. [`TapeSound`] is the sound of a
+//! tape's runs along its time axis for an eventfull player, silence between runs. A run's steps count from its own
+//! start, so a run laid after others sounds the same.
 
 mod controls;
 mod run;
 mod synth;
+mod tape;
 mod wav;
 
 #[cfg(test)]
@@ -25,6 +28,7 @@ mod tests;
 
 pub use run::{RunSound, RunStream};
 pub use synth::SAMPLE_RATE_HZ;
+pub use tape::{Loudness, RunOnTape, TapeRuns, TapeSound, TapeStream};
 pub use wav::{WavWritten, write_wav};
 
 use mm_tape::ReadError;

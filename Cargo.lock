@@ -1143,6 +1143,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "eventfull_sound"
+version = "0.66.0"
+source = "git+https://github.com/vhrdtech/eventfull#7e184ebd6502474b302ece773efda37458ea7533"
+dependencies = [
+ "eventfull_time",
+]
+
+[[package]]
 name = "eventfull_store"
 version = "0.66.0"
 source = "git+https://github.com/vhrdtech/eventfull#7e184ebd6502474b302ece773efda37458ea7533"
@@ -2029,6 +2037,8 @@ dependencies = [
 name = "mm-sound"
 version = "0.2.0"
 dependencies = [
+ "eventfull_sound",
+ "eventfull_store",
  "hound",
  "libm",
  "mm-core",

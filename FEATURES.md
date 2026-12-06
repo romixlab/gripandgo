@@ -475,7 +475,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 
 - ✅ **SND-1 run-sound-synthesis**
   - `mm-sound` synthesizes the robot's sound from a recorded run, without samples. Each source follows what the
-    physics recorded at each step, interpolated to 48 kHz:
+    physics recorded at each step, interpolated to the sound's rate, 48 kHz unless asked for another:
 
     | Source | Driven by |
     |---|---|
@@ -490,11 +490,26 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     the mix. A run sounds the same bits every time. A robot standing still without a fan is silent.
   - The sound covers the run's own steps, from its first to its last, wherever the run lies on the project's
     clock. `RunSound::stream(step)` starts at any step; `write_wav` writes a whole run as 16-bit mono WAV.
+  - `RunSound::at_rate` makes the sound at another rate; `RunStream::read_on` takes in the steps a run still
+    written has added, its sources' state kept.
   - Where: `crates/mm-sound/`.
   - Tested: `the_whine_follows_the_wheel_speed` (Goertzel peak at the mesh frequency),
+    `at_another_rate_the_whine_sounds_at_the_same_pitch`,
     `a_robot_standing_still_is_silent`, `a_wall_contact_knocks_at_its_step_harder_at_a_faster_impact`,
     `the_tyres_scrub_only_while_they_slide`, `the_buzzer_beeps_at_the_start_and_twice_at_a_goal`,
     `a_recorded_run_sounds_from_its_first_step_to_its_last`, `a_run_writes_to_a_wav_file_that_reads_back`.
+- ✅ **SND-2 tape-sound**
+  - `TapeSound` is the sound of a tape's runs along its time axis as an eventfull `SoundRead`: each run from its
+    start, silence before the first run and between two, the end after the last. It makes the sound at the shape
+    a player asks for, its one channel copied to each, scaled by a `Loudness` the host turns while it plays.
+  - The host lists the runs and their starts (`TapeRuns`). A run still written sounds up to its newest step and
+    reads on as it grows, the same sound as read at once, except for the end beep, known only once the run ended.
+  - Where: `crates/mm-sound/src/tape.rs`.
+  - It keeps at most 8 runs open, the one opened longest ago closed first.
+  - Tested: `each_run_sounds_at_its_start_with_silence_between_and_none_after`,
+    `more_runs_than_stay_open_each_sound_where_they_lie_read_again`,
+    `loudness_scales_the_sound_and_a_tick_inside_a_run_starts_there`,
+    `a_run_still_written_reads_on_as_it_grows_as_if_read_at_once`.
 
 ## Documentation (`DOC`)
 

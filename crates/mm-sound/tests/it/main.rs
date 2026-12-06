@@ -1,5 +1,7 @@
 //! A recorded run's sound, read from its tape.
 
+mod tape;
+
 use mm_core::cad::CadModel;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
@@ -10,18 +12,28 @@ use mm_tape::{RecordedRun, TapeProject};
 
 /// The built-in demo's run of `seconds` in a generated maze, recorded into `project`.
 fn recorded(project: &TapeProject, seconds: f32) -> RecordedRun {
+    recorded_in(project, seconds, 7)
+}
+
+/// The built-in demo's session of `seconds` in the maze generated from `seed`.
+fn demo_session(seconds: f32, seed: u64) -> SimulationSession {
     let settings = SimSettings {
         max_time_s: seconds,
         ..SimSettings::default()
     };
-    let mut session = SimulationSession::new(
-        Maze::generate_solvable(8, 8, 7),
+    SimulationSession::new(
+        Maze::generate_solvable(8, 8, seed),
         RobotProfile::default(),
         CadModel::default_classic_chassis(),
         settings,
         SolverLink::builtin_demo().expect("the demo is built in"),
     )
-    .expect("a session of the demo");
+    .expect("a session of the demo")
+}
+
+/// [`recorded`] in the maze generated from `seed`.
+fn recorded_in(project: &TapeProject, seconds: f32, seed: u64) -> RecordedRun {
+    let mut session = demo_session(seconds, seed);
     let mut recorder = project.begin(&session).expect("recording begins");
     session
         .run_observed(false, &mut recorder)

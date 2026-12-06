@@ -93,9 +93,9 @@ fn render(setup: &Setup, robots: &[RobotAt]) -> Vec<f32> {
     render_from(setup, robots, &[], 0)
 }
 
-/// The power of `x` at `hz`: Goertzel's single bin.
-fn power_at(x: &[f32], hz: f64) -> f64 {
-    let w = TAU * hz / FS as f64;
+/// The power of `x`, `fs` samples a second, at `hz`: Goertzel's single bin.
+fn power_at(x: &[f32], hz: f64, fs: f64) -> f64 {
+    let w = TAU * hz / fs;
     let coeff = 2.0 * w.cos();
     let (mut s1, mut s2) = (0.0, 0.0);
     for &v in x {
@@ -108,11 +108,16 @@ fn power_at(x: &[f32], hz: f64) -> f64 {
 
 /// The frequency from `lo` to `hi` where `x` is strongest: a coarse scan, then a fine one around its peak.
 fn peak_hz(x: &[f32], lo: f64, hi: f64) -> f64 {
+    peak_hz_at(x, lo, hi, FS as f64)
+}
+
+/// [`peak_hz`] of `x` at `fs` samples a second.
+fn peak_hz_at(x: &[f32], lo: f64, hi: f64, fs: f64) -> f64 {
     let best = |from: f64, to: f64, step: f64| {
         let mut best = (from, 0.0);
         let mut hz = from;
         while hz <= to {
-            let p = power_at(x, hz);
+            let p = power_at(x, hz, fs);
             if p > best.1 {
                 best = (hz, p);
             }
@@ -153,6 +158,38 @@ fn the_whine_follows_the_wheel_speed() {
             "{speed} m/s: the whine peaks at {peak} Hz, the mesh is at {want} Hz"
         );
     }
+}
+
+#[test]
+fn at_another_rate_the_whine_sounds_at_the_same_pitch() {
+    let s = setup(only(|a| {
+        a.motor_level = mm_core::quantity::Ratio::bounded(1.0);
+    }));
+    let robots = driving(1_000, |_| 2.0);
+    let rate = core::num::NonZeroU32::new(44_100).expect("above 0");
+    let sound = RunSound::new(&s, 0..1_000, &[], true).at_rate(rate);
+    assert_eq!(sound.samples(), (999 * 44_100_u64).div_ceil(1_000) + 1);
+    let mut out = vec![0.0; sound.samples() as usize];
+    let read = |steps: core::ops::Range<u64>| {
+        Ok(robots
+            .get(steps.start as usize..steps.end as usize)
+            .expect("steps of the run")
+            .to_vec())
+    };
+    let n = sound.into_stream(0).read_from(&read, &mut out).unwrap();
+    assert_eq!(n, out.len());
+    let fs = 44_100.0;
+    let peak = peak_hz_at(
+        out.get(13_230..35_280).expect("0.3 s to 0.8 s"),
+        100.0,
+        4_000.0,
+        fs,
+    );
+    let want = mesh_hz(2.0);
+    assert!(
+        (peak - want).abs() < want * 0.005,
+        "the whine peaks at {peak} Hz at 44.1 kHz, the mesh is at {want} Hz"
+    );
 }
 
 #[test]

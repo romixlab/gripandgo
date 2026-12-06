@@ -1,5 +1,6 @@
 //! A recorded run's sound: its setup read once, then a stream of samples from any step on.
 
+use std::num::NonZeroU32;
 use std::ops::Range;
 
 use mm_core::cad::CadModel;
@@ -7,7 +8,7 @@ use mm_core::physics::RobotProfile;
 use mm_tape::{ReadError, RecordedRun, RobotAt};
 
 use crate::controls::{Controls, Drivetrain};
-use crate::synth::{Moment, SAMPLE_RATE_HZ, Synth, Voices};
+use crate::synth::{DEFAULT_RATE, Moment, Synth, Voices};
 
 /// Physics steps read from the tape at a time.
 const CHUNK_STEPS: u64 = 1_024;
@@ -56,7 +57,7 @@ impl Beep {
     }
 }
 
-/// A recorded run's sound: what the robot sounds like, its beeps, and how long the run is.
+/// A recorded run's sound: what the robot sounds like, its beeps, how long the run is and the rate it is made at.
 #[derive(Debug, Clone)]
 pub struct RunSound {
     drivetrain: Drivetrain,
@@ -65,53 +66,41 @@ pub struct RunSound {
     /// The physics steps of the run.
     steps: Range<u64>,
     physics_hz: u64,
+    /// Samples a second.
+    rate_hz: NonZeroU32,
+    /// The run is over: it holds every step it will.
+    ended: bool,
 }
 
 impl RunSound {
-    /// The sound of `run` as it is now: a run still written sounds up to the steps it holds.
+    /// The sound of `run` as it is now, at [`SAMPLE_RATE_HZ`](crate::SAMPLE_RATE_HZ): a run still written sounds up to the steps it holds.
     pub fn open(run: &RecordedRun) -> Result<Self, ReadError> {
-        let clock = run.clock();
-        // a run's steps count from its own start, whenever on the project's clock that is
-        let steps = 0..run.steps()?;
-        let goals: Vec<u64> = run.goals()?.into_iter().map(|t| clock.step_at(t)).collect();
         let setup = Setup {
             robot: run.robot()?,
             cad: run.cad()?,
-            physics_hz: clock.physics_hz(),
+            physics_hz: run.clock().physics_hz(),
         };
-        Ok(Self::new(&setup, steps, &goals, run.summary()?.is_some()))
+        let (steps, goals, ended) = held(run)?;
+        Ok(Self::new(&setup, steps, &goals, ended))
     }
 
     /// The sound of `steps` of a run of `setup`, its goal arrivals at steps `goals`; `ended` where the run is over.
     pub(crate) fn new(setup: &Setup, steps: Range<u64>, goals: &[u64], ended: bool) -> Self {
-        let physics_hz = setup.physics_hz;
-        let seconds = |step: u64| step.saturating_sub(steps.start) as f64 / physics_hz as f64;
-        let mut beeps = vec![START_BEEP];
-        for &goal in goals {
-            let at = seconds(goal.clamp(steps.start, steps.end));
-            beeps.push(Beep {
-                start_s: at,
-                length_s: GOAL_BEEP_S,
-            });
-            beeps.push(Beep {
-                start_s: at + GOAL_BEEP_S + GOAL_GAP_S,
-                length_s: GOAL_BEEP_S,
-            });
-        }
-        if ended && !steps.is_empty() {
-            let end = seconds(steps.end - 1);
-            beeps.push(Beep {
-                start_s: (end - END_BEEP_S).max(0.0),
-                length_s: END_BEEP_S,
-            });
-        }
         Self {
-            drivetrain: Drivetrain::new(&setup.robot, &setup.cad, physics_hz),
+            drivetrain: Drivetrain::new(&setup.robot, &setup.cad, setup.physics_hz),
             voices: Voices::of(&setup.robot),
-            beeps,
+            beeps: beeps(&steps, goals, ended, setup.physics_hz),
             steps,
-            physics_hz,
+            physics_hz: setup.physics_hz,
+            rate_hz: DEFAULT_RATE,
+            ended,
         }
+    }
+
+    /// The same sound made at `rate_hz` samples a second.
+    #[must_use]
+    pub fn at_rate(self, rate_hz: NonZeroU32) -> Self {
+        Self { rate_hz, ..self }
     }
 
     /// The physics steps the sound covers.
@@ -121,7 +110,7 @@ impl RunSound {
 
     /// Samples a second.
     pub fn sample_rate_hz(&self) -> u32 {
-        SAMPLE_RATE_HZ
+        self.rate_hz.get()
     }
 
     /// The samples of the whole run: from its first step to its last.
@@ -135,17 +124,23 @@ impl RunSound {
     /// The index of the first sample at or after step `step`, from the run's start.
     pub fn sample_at(&self, step: u64) -> u64 {
         let from_start = u128::from(step.saturating_sub(self.steps.start));
-        let n = (from_start * u128::from(SAMPLE_RATE_HZ)).div_ceil(u128::from(self.physics_hz));
+        let n = (from_start * u128::from(self.rate_hz.get())).div_ceil(u128::from(self.physics_hz));
         u64::try_from(n).unwrap_or(u64::MAX)
     }
 
     /// The sound from step `step` on, to the run's last step.
-    pub fn stream(&self, step: u64) -> RunStream<'_> {
+    pub fn stream(&self, step: u64) -> RunStream {
+        let first = self.sample_at(step.max(self.steps.start));
+        self.clone().into_stream(first)
+    }
+
+    /// The sound from its sample `first` on, counted from the run's start, to the run's last step.
+    pub fn into_stream(self, first: u64) -> RunStream {
         RunStream {
-            sound: self,
-            synth: Synth::new(self.voices),
-            next: self.sample_at(step.max(self.steps.start)),
+            synth: Synth::new(self.voices, self.rate_hz),
+            next: first,
             end: self.samples(),
+            sound: self,
             chunk: Chunk::default(),
             step_heard: None,
         }
@@ -159,11 +154,43 @@ impl RunSound {
     /// Where sample `index` falls: the step before it and how far it is toward the next.
     fn position(&self, index: u64) -> (u64, f32) {
         let scaled = u128::from(index) * u128::from(self.physics_hz);
-        let rate = u128::from(SAMPLE_RATE_HZ);
+        let rate = u128::from(self.rate_hz.get());
         let step = u64::try_from(scaled / rate).unwrap_or(u64::MAX);
-        let frac = (scaled % rate) as f32 / SAMPLE_RATE_HZ as f32;
+        let frac = (scaled % rate) as f32 / self.rate_hz.get() as f32;
         (self.steps.start.saturating_add(step), frac)
     }
+}
+
+/// What `run` holds now: its steps, counted from its own start, the steps of its goal arrivals, and whether it ended.
+fn held(run: &RecordedRun) -> Result<(Range<u64>, Vec<u64>, bool), ReadError> {
+    let clock = run.clock();
+    let goals = run.goals()?.into_iter().map(|t| clock.step_at(t)).collect();
+    Ok((0..run.steps()?, goals, run.summary()?.is_some()))
+}
+
+/// The beeps of a run of `steps` at `physics_hz`, its goal arrivals at steps `goals`; `ended` where the run is over.
+fn beeps(steps: &Range<u64>, goals: &[u64], ended: bool, physics_hz: u64) -> Vec<Beep> {
+    let seconds = |step: u64| step.saturating_sub(steps.start) as f64 / physics_hz as f64;
+    let mut beeps = vec![START_BEEP];
+    for &goal in goals {
+        let at = seconds(goal.clamp(steps.start, steps.end));
+        beeps.push(Beep {
+            start_s: at,
+            length_s: GOAL_BEEP_S,
+        });
+        beeps.push(Beep {
+            start_s: at + GOAL_BEEP_S + GOAL_GAP_S,
+            length_s: GOAL_BEEP_S,
+        });
+    }
+    if ended && !steps.is_empty() {
+        let end = seconds(steps.end - 1);
+        beeps.push(Beep {
+            start_s: (end - END_BEEP_S).max(0.0),
+            length_s: END_BEEP_S,
+        });
+    }
+    beeps
 }
 
 /// The controls of a stretch of steps, read from the tape.
@@ -180,10 +207,10 @@ impl Chunk {
     }
 }
 
-/// A run's sound from one of its steps on, read sample by sample.
+/// A run's sound from one of its steps on, read sample by sample; a run still written reads on as it grows.
 #[derive(Debug)]
-pub struct RunStream<'s> {
-    sound: &'s RunSound,
+pub struct RunStream {
+    sound: RunSound,
     synth: Synth,
     /// The index of the next sample, from the run's start.
     next: u64,
@@ -194,10 +221,31 @@ pub struct RunStream<'s> {
     step_heard: Option<u64>,
 }
 
-impl RunStream<'_> {
+impl RunStream {
     /// The index of the next sample, from the run's start.
     pub fn position(&self) -> u64 {
         self.next
+    }
+
+    /// The index past the last sample the run holds now, from the run's start.
+    pub fn end(&self) -> u64 {
+        self.end
+    }
+
+    /// The run is over: its sound ends at [`RunStream::end`], and no step comes after.
+    pub fn is_ended(&self) -> bool {
+        self.sound.ended
+    }
+
+    /// Takes in what `run`, the run the sound was opened on, holds now: its steps, goal arrivals and end. The run
+    /// sounds on from where it was, its sources' state kept.
+    pub fn read_on(&mut self, run: &RecordedRun) -> Result<(), ReadError> {
+        let (steps, goals, ended) = held(run)?;
+        self.sound.beeps = beeps(&steps, &goals, ended, self.sound.physics_hz);
+        self.sound.steps = steps;
+        self.sound.ended = ended;
+        self.end = self.sound.samples();
+        Ok(())
     }
 
     /// Fills `out` with the next samples of `run`, the run the sound was opened on: the samples written, 0 at the
@@ -224,7 +272,7 @@ impl RunStream<'_> {
                 index: self.next,
                 beep: self
                     .sound
-                    .beep(self.next as f64 / f64::from(SAMPLE_RATE_HZ)),
+                    .beep(self.next as f64 / f64::from(self.sound.rate_hz.get())),
             };
             *slot = self.synth.sample(&moment);
             self.next += 1;

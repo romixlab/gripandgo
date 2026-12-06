@@ -16,6 +16,10 @@ mm-tape.workspace = true
 libm.workspace = true
 # the WAV file writer, pure Rust
 hound.workspace = true
+# the SoundRead contract an eventfull player reads a tape's sound by
+eventfull_sound.workspace = true
+# the store a tape's runs are read from
+eventfull_store.workspace = true
 
 [[test]]
 name = "it"
