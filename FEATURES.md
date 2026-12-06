@@ -214,14 +214,29 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - Tested: `a_profile_without_acoustics_sounds_as_the_defaults_and_its_table_sets_them`,
     `a_robot_record_gives_its_profile_back_and_an_old_one_the_default_acoustics`,
     `every_typed_track_round_trips_through_a_tape`, `stored_types_change_only_with_the_wire_bump_they_need`.
-- 🚧 **SIM-15 tyre-slip**
-  - Each wheel's contact patch slips by its own speed over the floor less its rim's; a sliding patch pulls against
-    that slip with its kinetic grip.
+- ✅ **SIM-15 tyre-slip**
+  - Once the tyres break their grip, each wheel's contact patch slips by the body's speed at the wheel less its rim's
+    speed. A sticking patch pulls with up to its static grip; a sliding one pulls against its slip with its kinetic
+    grip, half the normal load each. Below `SLIP_CORE` (0.02 m/s) the pull grows in proportion to the slip, so it
+    does not chatter at zero slip.
+  - Each step is implicit in the friction: three passes solve the body, the rims and the coefficients at the slip
+    the step ends with. A motor holds its rim to the servo's acceleration while its force allows; past it, the rim
+    spins as the push and the pull leave it. `PhysicsState::rim_left` and `rim_right` give the rims' speeds, which
+    the encoders count.
+  - In a slide the yaw servo sets the rims apart by what the patches' stiffness needs, at most 1 m per rad/s.
+  - A power-over slide holds with the rims at the speed over the cosine of the slip angle. Held at 0.5, 0.8 and
+    1.2 m/s (largest of 10 to 80 degrees in steps of 5): classic mouse 55, 55, 55; featherweight racer none (its
+    grip never breaks at 0.5 m/s), 60, 55; heavy prototype 55, 50, 50. The model before held 25, 25, 20; none, 30,
+    25; 20, 15, 15.
   - Gripping runs are bit for bit as before: `PhysicsState::fold_bits` folds a run's every step into a
     fingerprint, and the tests hold each gripping run's.
-  - Where: `crates/mm-core/src/physics/`.
+  - Where: `crates/mm-core/src/physics/`, the slide in `slide.rs`.
   - Tested: `a_gripping_drive_is_bit_for_bit_what_it_always_was` (each bundled robot), `blessed_runs` (the
-    reference solver's gripping runs on the bundled mazes with each bundled robot).
+    reference solver's gripping runs on the bundled mazes with each bundled robot),
+    `wheels_spun_against_the_floor_pull_along_their_slip_with_kinetic_grip`,
+    `full_power_on_a_slippery_floor_spins_the_wheels`, `a_sideways_slide_loses_energy_and_stops_at_its_kinetic_grip`,
+    `a_robot_holds_a_power_over_slide_with_its_rims_at_speed_over_cosine`,
+    `each_bundled_robot_holds_slides_of_50_degrees_or_more`.
 
 ## Solvers (`SDK`)
 

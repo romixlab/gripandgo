@@ -18,9 +18,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Heading, pose and drive mode lanes start as icons over their data; the lane menu sets them back (GUI-19).
 - mmsim-gui's views are tiles to arrange, tab and close; the layout is kept across starts (GUI-20).
 - The Lag menu sets the sound device's period, 256 frames at start, and says what the device runs at (GUI-14).
+- `PhysicsState` reports each wheel's rim speed; the encoders count wheel spin (SIM-15).
 
 ### Changed
 
+- Sliding tyres pull along each wheel's contact-patch slip with kinetic grip; power-over slides hold 50 to 60 degrees (SIM-15).
 - Takes eventfull 83283425: play joins the sound heard, and the sound device's period is a setting (GUI-1).
 - mmsim-gui's run keys are Run menu actions; messages show in the bottom bar, not a banner (GUI-20).
 - Kansei drift is its own solver, `kansei_rust`; the reference solver loses its kansei option (SDK-7).
