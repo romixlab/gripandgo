@@ -12,7 +12,7 @@ use crate::sound::Sound;
 use crate::timeline::TimelinePanel;
 use crate::timeline::link::Place;
 use crate::worker;
-use eframe::egui::{self, Key, Vec2};
+use eframe::egui::{self, Vec2};
 use mm_core::cad::{CadModel, CadUnits};
 use mm_core::find_simulation_root;
 use mm_core::maze::Maze;
@@ -78,8 +78,12 @@ pub(crate) struct MicromouseGuiApp {
     pub(crate) zoom: f32,
     pub(crate) pan_px: Vec2,
 
-    // Status / error toast
+    /// The latest status or error, and whether it is an error; the bottom bar's messages tell it.
     pub(crate) banner_message: Option<(String, bool)>,
+    /// The banner last put on the bottom bar.
+    pub(crate) banner_told: Option<(String, bool)>,
+    /// The window's shell with the views as tiles; opened with the window, or at the first frame.
+    pub(crate) shell: Option<ve_app::Shell>,
     pub(crate) picker: Option<FilePickerModal>,
     pub(crate) auto_screenshot: Option<(f32, PathBuf, bool)>,
 
@@ -107,6 +111,11 @@ impl MicromouseGuiApp {
             Sound::on_default_device(),
         );
         app.timeline = TimelinePanel::new(cc.wgpu_render_state.clone());
+        let load = cc.storage.map(ve_app::host::EframeLoad);
+        app.open_shell(
+            &cc.egui_ctx,
+            load.as_ref().map(|l| l as &dyn ve_app::ve_shell::Load),
+        );
         app
     }
 
@@ -229,6 +238,8 @@ impl MicromouseGuiApp {
             zoom: 1.0,
             pan_px: Vec2::ZERO,
             banner_message: None,
+            banner_told: None,
+            shell: None,
             picker: None,
             auto_screenshot,
             timeline: TimelinePanel::new(None),
@@ -426,63 +437,24 @@ impl MicromouseGuiApp {
             self.sync_shown();
         }
     }
-
-    pub(crate) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.picker.is_some() {
-            if ctx.input(|i| i.key_pressed(Key::Escape)) {
-                self.picker = None;
-            }
-            return;
-        }
-        // a key typed into a text field is the field's
-        if ctx.text_edit_focused() {
-            return;
-        }
-        let (play_pause, reset, slower, faster) = ctx.input(|i| {
-            (
-                i.key_pressed(Key::Space) || i.key_pressed(Key::K),
-                i.key_pressed(Key::R),
-                i.key_pressed(Key::Minus),
-                i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals),
-            )
-        });
-        if play_pause {
-            if self.session.is_finished() && self.place == Place::Live {
-                self.rebuild_simulation(true);
-            } else {
-                self.playing = !self.playing;
-            }
-        }
-        if reset {
-            self.rebuild_simulation(false);
-        }
-        if slower {
-            self.playback_speed = (self.playback_speed * 0.5).max(0.125);
-        }
-        if faster {
-            self.playback_speed = (self.playback_speed * 2.0).min(16.0);
-        }
-        // as in a video editor: L forward, J back, a sensor tick each, one physics step with Shift
-        let (forward, back, shift) = ctx.input(|i| {
-            (
-                i.key_pressed(Key::L),
-                i.key_pressed(Key::J),
-                i.modifiers.shift,
-            )
-        });
-        match (forward, back, shift) {
-            (true, _, false) => self.step_tick(),
-            (true, _, true) => self.step_once(),
-            (false, true, false) => self.step_tick_back(),
-            (false, true, true) => self.step_once_back(),
-            (false, false, _) => {}
-        }
-    }
 }
 
 impl eframe::App for MicromouseGuiApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if let Some(shell) = &mut self.shell {
+            shell.host_frame(frame);
+        }
         self.render_ui(ui);
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        if let Some(shell) = &mut self.shell {
+            shell.save(&mut ve_app::host::EframeSave(storage));
+        }
+    }
+
+    fn persist_egui_memory(&self) -> bool {
+        true
     }
 
     #[expect(

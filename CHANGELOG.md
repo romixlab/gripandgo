@@ -16,9 +16,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `mm-sound` keeps a run's sound, its mix and each part, as memory-only tracks of the run (SND-4).
 - mmsim-gui draws the kept sound as lanes; its Kept menu sets the parts and the memory bound (GUI-17).
 - Heading, pose and drive mode lanes start as icons over their data; the lane menu sets them back (GUI-19).
+- mmsim-gui's views are tiles to arrange, tab and close; the layout is kept across starts (GUI-20).
 
 ### Changed
 
+- mmsim-gui's run keys are Run menu actions; messages show in the bottom bar, not a banner (GUI-20).
 - Live sound starts 25 ms behind the live edge, not 100 ms; it restarts past 100 ms, not 400 (GUI-14).
 - Runs of one tape lie one after another on its time axis; `mmsim sweep --run-gap-s` sets the gap (SIM-5).
 - mmsim-gui puts each restart after the run before, `--run-gap-s` apart; the maze view shows the run under the cursor (GUI-3).

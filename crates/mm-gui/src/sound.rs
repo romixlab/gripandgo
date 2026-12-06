@@ -78,7 +78,7 @@ pub(crate) struct Show {
     pub(crate) speed: f32,
 }
 
-/// How the sound plays, the person's to set on the playback bar.
+/// How the sound plays, the person's to set in the Sound view.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SoundSettings {
     /// Whether the person muted the sound.
@@ -416,7 +416,7 @@ impl MicromouseGuiApp {
         self.sound.sync(&self.recording, show);
     }
 
-    /// The sound's toggle, volume and live lag on the playback bar; while the sound cannot play the toggle and volume
+    /// The sound's toggle, volume and live lag in the Sound view; while the sound cannot play the toggle and volume
     /// are off, saying why.
     pub(crate) fn sound_controls(&mut self, ui: &mut egui::Ui) {
         let quiet = self.sound.why_quiet(self.playback_speed);

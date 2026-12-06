@@ -7,10 +7,9 @@
 //! Only the trail's gradients, which encode run progress and speed, keep their own palette (`trail_gradient_rgba`).
 
 use eframe::egui::style::{Selection, WidgetVisuals};
-use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke, Visuals};
+use eframe::egui::{self, Color32, CornerRadius, FontFamily, Stroke, Visuals};
 use eventfull_timeline::theme::{
-    Colors, FAMILY_MONO, FAMILY_SANS, FAMILY_SANS_SEMIBOLD, Theme, install_fonts,
-    install_tooltip_delay,
+    Colors, FAMILY_MONO, FAMILY_SANS, Theme, install_fonts, install_tooltip_delay,
 };
 
 /// eventfull's dark theme: the timeline draws with it, the rest of the app takes its colours and sizes from it.
@@ -50,9 +49,6 @@ pub(crate) const RAY: Color32 = C.cat[3];
 pub(crate) const TIMELINE_MARK: Color32 = C.ink;
 /// The wall the editor would toggle, and the editor's hint.
 pub(crate) const EDIT: Color32 = C.warn;
-
-/// Point size of the app's title.
-const TITLE_PT: f32 = 18.0;
 
 /// Puts the app in eventfull's dark look: egui's visuals for every widget, the timeline's tooltip delay, and
 /// eventfull's fonts; true once text may be drawn in them. Call it at the top of every frame, as egui binds new fonts
@@ -104,11 +100,6 @@ fn fonts_ready(ctx: &egui::Context) -> bool {
         ctx.set_fonts(defs);
     }
     true
-}
-
-/// The app's title, in eventfull's semibold sans; only once [`apply`] answered true.
-pub(crate) fn title_font() -> FontId {
-    FontId::new(TITLE_PT, FontFamily::Name(FAMILY_SANS_SEMIBOLD.into()))
 }
 
 /// egui's visuals in eventfull's dark colours: surfaces for panels, raised fills for widgets and windows, hairline

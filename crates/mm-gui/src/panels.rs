@@ -1,4 +1,5 @@
-//! The side panel with the maze, robot, solver and telemetry cards, and the playback bar.
+//! The views' contents: the maze, robot and solver setup, the telemetry, the display options, the playback controls
+//! and the timeline; and each frame's work before the shell draws them.
 
 use crate::app::MicromouseGuiApp;
 use crate::picker::{FilePickerModal, PickerPurpose};
@@ -30,6 +31,10 @@ const SPEED_PRESETS: [(f32, &str); 6] = [
     (10.0, "10x"),
 ];
 
+/// The room the scrubber leaves for its time readout, and the least width it takes.
+const SCRUB_LABEL_PT: f32 = 130.0;
+const SCRUB_MIN_PT: f32 = 80.0;
+
 /// How often the window looks for a solver being started.
 const STARTING_POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
@@ -59,23 +64,15 @@ impl MicromouseGuiApp {
         if self.starter.starting().is_some() {
             ctx.request_repaint_after(STARTING_POLL);
         }
-        self.handle_shortcuts(ctx);
+        // the file dialog's own key; the run's keys rest while it is open
+        if self.picker.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.picker = None;
+        }
         self.advance_playback(ctx);
         self.sync_shown();
         self.sync_sound();
 
-        self.show_sidebar(ui);
-        self.show_playback_bar(ui);
-        self.show_timeline(ui);
-
-        // Main 2D Rendered Maze View
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(theme::CANVAS))
-            .show(ui, |ui| {
-                self.draw_maze_canvas(ui);
-            });
-
-        // Optional clean built-in File Picker Modal
+        self.show_shell(ui);
         self.show_file_picker_modal(ctx);
     }
 
@@ -136,47 +133,7 @@ impl MicromouseGuiApp {
         ctx.request_repaint();
     }
 
-    /// Left Control Panel — clean, well-organized, zero clutter
-    fn show_sidebar(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::left("controls_sidebar")
-            .exact_size(292.0)
-            .resizable(false)
-            .frame(
-                egui::Frame::NONE
-                    .fill(C.surface)
-                    .inner_margin(egui::Margin::same(14)),
-            )
-            .show(ui, |ui| {
-                ui.label(
-                    RichText::new("Micromouse Sim")
-                        .font(theme::title_font())
-                        .color(C.ink),
-                );
-                ui.add_space(2.0);
-                ui.label(
-                    RichText::new("Cornering Physics & Solver Studio")
-                        .size(11.5)
-                        .color(C.ink3),
-                );
-                ui.add_space(10.0);
-
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    card_frame(ui, "1. Maze", |ui| self.maze_card(ui));
-                    ui.add_space(10.0);
-                    card_frame(ui, "2. Robot (3D CAD & Grip)", |ui| self.robot_card(ui));
-                    ui.add_space(10.0);
-                    card_frame(ui, "3. Solver (C / C++ / Rust)", |ui| self.solver_card(ui));
-                    ui.add_space(10.0);
-                    card_frame(ui, "4. Live Run Telemetry", |ui| {
-                        self.telemetry_card(ui);
-                    });
-                    self.show_starting(ui);
-                    self.show_banner(ui);
-                });
-            });
-    }
-
-    fn maze_card(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn maze_card(&mut self, ui: &mut egui::Ui) {
         let current_label = self
             .maze_presets
             .get(self.selected_maze_idx)
@@ -199,7 +156,7 @@ impl MicromouseGuiApp {
         }
 
         ui.add_space(6.0);
-        ui.horizontal(|ui| self.maze_buttons(ui));
+        ui.horizontal_wrapped(|ui| self.maze_buttons(ui));
         self.maze_id_row(ui);
 
         if self.edit_walls_mode {
@@ -264,7 +221,7 @@ impl MicromouseGuiApp {
         }
     }
 
-    fn robot_card(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn robot_card(&mut self, ui: &mut egui::Ui) {
         let cur_robot_lbl = self
             .robot_presets
             .get(self.selected_robot_idx)
@@ -386,7 +343,7 @@ impl MicromouseGuiApp {
         changed
     }
 
-    fn solver_card(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn solver_card(&mut self, ui: &mut egui::Ui) {
         let style = ui.style().clone();
         let current = self.algo_presets.get(self.selected_algo_idx).map_or_else(
             || self.session.algorithm_name.as_str().into(),
@@ -423,17 +380,16 @@ impl MicromouseGuiApp {
         });
     }
 
-    fn telemetry_card(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn telemetry_card(&mut self, ui: &mut egui::Ui) {
         if let (Some(robot), Some(steps)) = (self.shown.robot(), self.shown.steps()) {
             self.telemetry(ui, robot, steps.clock);
         }
+    }
 
-        ui.add_space(8.0);
-        ui.separator();
-        ui.add_space(4.0);
-
+    /// What the maze view draws, and the run saved as a picture.
+    pub(crate) fn display_card(&mut self, ui: &mut egui::Ui) {
         ui.checkbox(&mut self.show_sensors, "Show rangefinder rays");
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Trail:");
             ui.selectable_value(
                 &mut self.trail_mode,
@@ -525,7 +481,7 @@ impl MicromouseGuiApp {
     }
 
     /// The solver being built and started, while one is.
-    fn show_starting(&self, ui: &mut egui::Ui) {
+    pub(crate) fn show_starting(&self, ui: &mut egui::Ui) {
         let Some(solver) = self.starter.starting() else {
             return;
         };
@@ -539,55 +495,26 @@ impl MicromouseGuiApp {
         });
     }
 
-    fn show_banner(&self, ui: &mut egui::Ui) {
-        let Some((ref msg, is_err)) = self.banner_message else {
-            return;
-        };
-        ui.add_space(8.0);
-        let (fill, ink) = if is_err {
-            (C.error_bg, C.error)
-        } else {
-            (C.raised, C.ink2)
-        };
-        note_frame(fill, if is_err { C.error } else { C.line }).show(ui, |ui| {
-            ui.label(RichText::new(msg).size(11.0).color(ink));
+    /// Play, reset and step, the speed and the scrubber.
+    pub(crate) fn playback(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            self.transport_buttons(ui);
+
+            ui.add_space(10.0);
+            ui.label(RichText::new("Speed:").size(12.0).color(C.ink3));
+            for &(spd, lbl) in &SPEED_PRESETS {
+                let active = (self.playback_speed - spd).abs() < 0.01;
+                if ui.selectable_label(active, lbl).clicked() {
+                    self.playback_speed = spd;
+                }
+            }
         });
-    }
-
-    /// Bottom Playback & Timeline Bar
-    fn show_playback_bar(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::bottom("playback_bar")
-            .exact_size(54.0)
-            .frame(
-                egui::Frame::NONE
-                    .fill(C.surface)
-                    .inner_margin(egui::Margin::symmetric(16, 10)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal_centered(|ui| {
-                    self.transport_buttons(ui);
-
-                    ui.add_space(10.0);
-                    ui.label(RichText::new("Speed:").size(12.0).color(C.ink3));
-                    for &(spd, lbl) in &SPEED_PRESETS {
-                        let active = (self.playback_speed - spd).abs() < 0.01;
-                        if ui.selectable_label(active, lbl).clicked() {
-                            self.playback_speed = spd;
-                        }
-                    }
-
-                    ui.add_space(10.0);
-                    self.sound_controls(ui);
-
-                    ui.add_space(12.0);
-                    self.scrubber(ui);
-                });
-            });
+        ui.horizontal(|ui| self.scrubber(ui));
     }
 
     /// The timeline over the tape, its cursor at the place shown; a cursor the person puts there pauses the run and
     /// shows the step at its tick.
-    fn show_timeline(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn show_timeline(&mut self, ui: &mut egui::Ui) {
         let playhead = self.playhead();
         self.stepped = false;
         let Some(store) = self.recording.store() else {
@@ -634,11 +561,7 @@ impl MicromouseGuiApp {
             egui::Button::new(RichText::new(play_label).color(C.ink))
         };
         if ui.add_sized([96.0, 32.0], play).clicked() {
-            if self.session.is_finished() && self.place == Place::Live {
-                self.rebuild_simulation(true);
-            } else {
-                self.playing = !self.playing;
-            }
+            self.play_pause();
         }
 
         if ui
@@ -673,7 +596,9 @@ impl MicromouseGuiApp {
             return;
         };
         let mut step = steps.step(self.place);
-        ui.spacing_mut().slider_width = (ui.available_width() - 130.0).max(80.0);
+        // the room in view, so a tile that scrolls sideways does not grow the scrubber with its content
+        let room = ui.clip_rect().right() - ui.cursor().left();
+        ui.spacing_mut().slider_width = (room - SCRUB_LABEL_PT).floor().max(SCRUB_MIN_PT);
         if ui
             .add(egui::Slider::new(&mut step, 0..=steps.newest).show_value(false))
             .changed()
@@ -702,7 +627,8 @@ fn preset_combo(
 ) -> Option<usize> {
     let mut picked = None;
     egui::ComboBox::from_id_salt(id)
-        .width(ui.available_width())
+        // whole points: pixel snapping rounds a fractional width up, past the edge of the tile
+        .width(ui.available_width().floor())
         .selected_text(current_label)
         .show_ui(ui, |ui| {
             for (idx, label) in labels.enumerate() {
@@ -818,27 +744,13 @@ fn save_screenshot(path: &Path, image: &egui::ColorImage) {
     }
 }
 
-pub(crate) fn card_frame(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::NONE
-        .fill(C.bg)
-        .corner_radius(CornerRadius::same(THEME.sizes.corner_px as u8))
-        .inner_margin(egui::Margin::same(10))
-        .stroke(Stroke::new(THEME.sizes.hairline_px, C.line))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(RichText::new(title).font(THEME.caption_font()).color(C.ink));
-            ui.add_space(5.0);
-            add_contents(ui);
-        });
-}
-
 pub(crate) fn metric_row(ui: &mut egui::Ui, key: &str, val: &str) {
     ui.label(RichText::new(key).size(11.5).color(C.ink3));
     ui.label(RichText::new(val).size(11.5).monospace().color(C.ink));
     ui.end_row();
 }
 
-/// The frame of a note under the cards: the solver being started, the banner.
+/// The frame of a note: the solver being started.
 fn note_frame(fill: Color32, stroke: Color32) -> egui::Frame {
     egui::Frame::NONE
         .fill(fill)

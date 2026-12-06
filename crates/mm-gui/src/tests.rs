@@ -423,7 +423,7 @@ fn the_app_renders_with_its_timeline_drawn_through_wgpu() {
 }
 
 /// The app with the built-in demo, paused, its runs on a temporary tape.
-fn demo_app() -> MicromouseGuiApp {
+pub(crate) fn demo_app() -> MicromouseGuiApp {
     let mut app = MicromouseGuiApp::new_in(
         PathBuf::from(env!("CARGO_MANIFEST_DIR")),
         &[
@@ -811,25 +811,26 @@ fn the_live_cursor_is_the_covered_edge_the_maze_view_shows() {
 
 /// Frames a live run plays in the headless app, a display frame apart.
 const LIVE_FRAMES: u32 = 40;
-/// A window tall enough for a timeline panel of every lane, and that panel's height.
+/// A window tall enough for a timeline of every lane, and that timeline's height.
 const TALL_H: f32 = 4000.0;
 const TIMELINE_TALL_H: f32 = 3600.0;
 
-/// `app` in a headless window with a timeline panel tall enough for every lane, as if the person dragged its edge up.
+/// `app` in a headless window with a timeline tall enough for every lane, as if the person dragged its edge up.
 fn tall_harness(app: MicromouseGuiApp) -> egui_kittest::Harness<'static, MicromouseGuiApp> {
-    let harness = egui_kittest::Harness::builder()
+    let mut harness = egui_kittest::Harness::builder()
         .with_size(Vec2::new(SCREEN_W, TALL_H))
         .with_step_dt(1.0 / 60.0)
         .build_ui_state(|ui, app: &mut MicromouseGuiApp| app.render_ui(ui), app);
-    let panel = egui::containers::panel::PanelState {
-        outer_rect: Rect::from_min_max(
-            Pos2::new(0.0, TALL_H - TIMELINE_TALL_H),
-            Pos2::new(SCREEN_W, TALL_H),
-        ),
-    };
-    harness
-        .ctx
-        .data_mut(|d| d.insert_persisted(egui::Id::new("timeline"), panel));
+    let options = crate::views::options().default_layout(|| {
+        use crate::views::{MAZE_VIEW, TIMELINE};
+        use ve_app::Layout;
+        Layout::Vertical(vec![
+            (TALL_H - TIMELINE_TALL_H, Layout::View(MAZE_VIEW)),
+            (TIMELINE_TALL_H, Layout::View(TIMELINE)),
+        ])
+    });
+    let ctx = harness.ctx.clone();
+    harness.state_mut().open_shell_with(&ctx, None, options);
     harness
 }
 
@@ -1234,18 +1235,20 @@ fn frame_with_key(
     key: Option<(egui::Key, egui::Modifiers)>,
     mut extra: impl FnMut(&mut egui::Ui),
 ) {
-    // the held modifiers first, as a window reports them, then the key
+    // the held modifiers first, as a window reports them, then the key down and up again
     let events: Vec<egui::Event> = key
         .map(|(key, modifiers)| {
+            let event = |pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            };
             [
                 egui::Event::ModifiersChanged(modifiers),
-                egui::Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers,
-                },
+                event(true),
+                event(false),
             ]
         })
         .into_iter()

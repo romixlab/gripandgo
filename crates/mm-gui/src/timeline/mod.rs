@@ -28,9 +28,6 @@ use std::sync::Arc;
 const WINDOW_S: f64 = 10.0;
 /// Where the live cursor stands while the run plays live: a fraction of the window from its start.
 const FOLLOW_PLACE: f64 = 0.9;
-/// The timeline panel's height at first, and the least it takes.
-const PANEL_PT: f32 = 300.0;
-const PANEL_MIN_PT: f32 = 120.0;
 
 /// Where the app's playhead is.
 #[derive(Debug, Clone, Copy)]
@@ -141,8 +138,8 @@ impl TimelinePanel {
         self.view.selection().range()
     }
 
-    /// Shows the timeline of `store` in a resizable panel at the bottom, its cursor at `playhead`, pose icons in the
-    /// maze outline `bounds` ([`maze_bounds`]); the tick the person put the cursor at, if they did.
+    /// Shows the timeline of `store` in all of `ui`, its cursor at `playhead`, pose icons in the maze outline `bounds`
+    /// ([`maze_bounds`]); the tick the person put the cursor at, if they did.
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -150,22 +147,6 @@ impl TimelinePanel {
         playhead: Playhead,
         bounds: [f64; 4],
     ) -> Option<Tick> {
-        egui::Panel::bottom("timeline")
-            .resizable(true)
-            .default_size(PANEL_PT)
-            .min_size(PANEL_MIN_PT)
-            .show(ui, |ui| self.contents(ui, store, playhead, bounds))
-            .inner
-    }
-
-    fn contents(
-        &mut self,
-        ui: &mut egui::Ui,
-        store: &Arc<Store>,
-        playhead: Playhead,
-        bounds: [f64; 4],
-    ) -> Option<Tick> {
-        // the panel keeps the size its contents take, from the first frame on: the timeline takes all of it
         let rect = ui.available_rect_before_wrap();
         ui.advance_cursor_after_rect(rect);
         if !install_fonts(ui.ctx()) {
