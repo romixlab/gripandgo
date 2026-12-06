@@ -1,0 +1,20 @@
+[package]
+name = "rust_reference_settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+description = "The settings API of the reference micromouse solver: what the simulator shows and sets between runs"
+
+# Wire version of the settings API: `#[since]` names its revisions
+[package.metadata.wire_weaver]
+wire = "w1.0"
+
+[dependencies]
+ww_api.workspace = true
+
+[lints]
+workspace = true

@@ -40,7 +40,7 @@ simulation/
 ├── Cargo.toml                  # Rust workspace manifest
 ├── sdk/
 │   ├── c/
-│   │   ├── micromouse_api.h    # C11/C++ solver contract, ABI version 3
+│   │   ├── micromouse_api.h    # C11/C++ solver contract, ABI version 4
 │   │   ├── micromouse_units.h  # float <-> fixed-point conversions (generated)
 │   │   └── micromouse_cpp.hpp  # C++20 object-oriented wrapper
 │   └── rust/                   # `micromouse-sdk` crate for Rust solvers

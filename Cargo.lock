@@ -2200,6 +2200,7 @@ dependencies = [
  "micromouse-sdk",
  "mm_api",
  "png 0.17.16",
+ "rust_reference_settings",
  "serde",
  "serde_json",
  "tokio",
@@ -2207,6 +2208,8 @@ dependencies = [
  "wire_weaver",
  "wire_weaver_client",
  "ww_api",
+ "ww_device",
+ "ww_quantity",
 ]
 
 [[package]]
@@ -2261,6 +2264,12 @@ dependencies = [
  "micromouse-sdk",
  "mm_api",
  "shrink_wrap_c",
+ "ww_api",
+ "ww_device",
+ "ww_numeric",
+ "ww_quantity",
+ "ww_self",
+ "ww_si",
 ]
 
 [[package]]
@@ -3261,6 +3270,9 @@ dependencies = [
  "micromouse-sdk",
  "mm-core",
  "mm-launch",
+ "rust_reference_settings",
+ "wire_weaver",
+ "ww_client_server",
 ]
 
 [[package]]
@@ -3268,6 +3280,13 @@ name = "rust-sdk-template"
 version = "0.2.0"
 dependencies = [
  "micromouse-sdk",
+]
+
+[[package]]
+name = "rust_reference_settings"
+version = "0.2.0"
+dependencies = [
+ "ww_api",
 ]
 
 [[package]]
@@ -5178,6 +5197,7 @@ dependencies = [
  "shrink_wrap",
  "wire_weaver",
  "ww_client_server",
+ "ww_error",
  "ww_framer",
  "ww_global",
  "ww_link",

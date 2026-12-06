@@ -219,7 +219,7 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
 
 - ✅ **SDK-1 c-abi-plugins**
   - C, C++ and Rust solvers compiled on the fly from source.
-  - C and C++ solvers are shared libraries on `micromouse_api.h` (ABI version 3, fixed-point integers) in the solver host.
+  - C and C++ solvers are shared libraries on `micromouse_api.h` (ABI version 4, fixed-point integers) in the solver host.
   - A Rust solver is a binary on `micromouse-sdk`.
   - Where: `sdk/`, `crates/mm-launch/`, `crates/mm-solver-host/`.
 - ✅ **SDK-2 algorithm-name-lifetime**
@@ -307,6 +307,31 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `the_builtin_solvers_are_listed_and_start_at_once`,
     `the_solver_list_offers_the_builtins_and_builds_only_the_templates`; a `--screenshot-after-sec` run of the
     reference solver.
+- ✅ **SDK-8 solver-settings**
+  - A solver declares settings: configuration a real robot could have too, such as whether it brakes in every cell,
+    never simulator state. Each has a name, a type (a switch, a whole number, a choice or a `ww_si` quantity with
+    its range), a default and a doc. The simulator reads them when it connects, sets them between runs, before
+    `init`, and each run records the values it ran with (`run.settings`). A write during a run is refused `Busy`.
+  - The contract's `settings` slot, a wire_weaver mount (contract w1.2), serves them; `end` ends a run. A Rust solver
+    declares them as a wire_weaver API in a crate of its own and returns its server from
+    `MicromouseSolver::settings`. A C or C++ solver describes a struct of its own with `MM_SETTING_` entries
+    (ABI 4); the solver host serves it with wire_weaver's model-built module.
+  - The reference solver's first setting, `per_cell_braking`, on by default: it brakes toward each cell's end, as
+    before. Off, it keeps its speed up a straight.
+  - Where: `crates/mm_api/` (the slot), `sdk/rust/src/settings.rs`, `sdk/c/micromouse_api.h` (`MM_SETTINGS`),
+    `crates/mm-solver-host/src/settings/`, `crates/mm-core/src/solver/settings.rs`,
+    `examples/reference_settings/`, `examples/reference_rust/src/settings.rs`, `crates/mm-tape/` (`run.settings`).
+  - Tested: `a_solver_declares_its_settings_with_defaults_and_docs`, `a_setting_is_set_between_runs_and_read_back`,
+    `a_write_during_a_run_is_refused_busy`, `a_wrong_name_or_value_is_refused_before_the_solver_sees_it`,
+    `a_solver_without_settings_has_none` (a solver of an older contract); `c_and_cpp_templates_run_through_the_solver_host`
+    (the C and C++ templates' settings through the real host); `the_model_has_a_property_per_field_named_without_its_unit`,
+    `writes_go_to_the_struct_within_the_bounds`, `a_broken_table_is_refused_naming_the_setting`;
+    `without_per_cell_braking_the_speed_holds_up_the_straight`, `with_per_cell_braking_the_speed_dips_at_each_cell`,
+    `it_solves_the_mazes_without_per_cell_braking`; `a_run_reads_back_the_solver_settings_it_used`.
+- 📋 **SDK-10 live-settings**
+  - Change a setting during a run, from the form or a script. Needs: the solver reads a setting at each step, not
+    only in `init`; the C solver host writes the struct between `mm_step` calls; `run.settings` records each change
+    at its time; the form stays enabled while a run plays; the slot stops refusing writes `Busy`.
 
 ## Desktop app (`GUI`)
 

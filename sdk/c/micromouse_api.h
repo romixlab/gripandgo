@@ -1,5 +1,5 @@
 /*
- * The micromouse solver contract for C and C++ solvers, ABI version 3.
+ * The micromouse solver contract for C and C++ solvers, ABI version 4.
  *
  * A solver is a shared library exporting the functions at the end of this header. The simulator runs it in a
  * solver host process of its own and calls `mm_init` once per run, then `mm_step` once per sensor tick.
@@ -16,6 +16,7 @@
 #ifndef MICROMOUSE_API_H
 #define MICROMOUSE_API_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -23,7 +24,7 @@
 extern "C" {
 #endif
 
-#define MM_ABI_VERSION 3u
+#define MM_ABI_VERSION 4u
 
 /** The most goal cells a run has. */
 #define MM_GOALS_MAX 4u
@@ -252,6 +253,137 @@ static inline MmCommand mm_cmd_stop(const char* status) {
     return cmd;
 }
 
+/* ---------------- Settings ---------------- */
+
+/*
+ * A solver's settings: configuration a real robot could have too, such as a top speed. The solver keeps them in a
+ * struct of its own, whose initializer holds the defaults, and describes each field in a table that `mm_settings`
+ * returns. The simulator shows them, sets them between runs, before `mm_init`, and records the values of each run;
+ * the solver reads its struct in `mm_init`. See "Settings in C" in docs/contract.md.
+ */
+
+/** What a setting holds, and the C type of its field. */
+typedef enum MmSettingKind {
+    /** `bool`: on or off. */
+    MM_SETTING_KIND_BOOL = 0,
+    /** `int32_t`: a number without a unit, `min` to `max`. */
+    MM_SETTING_KIND_COUNT = 1,
+    /** `uint8_t`: the index of one of `choices`. */
+    MM_SETTING_KIND_CHOICE = 2,
+    /** `int32_t` micrometres, `min` to `max`. */
+    MM_SETTING_KIND_LENGTH = 3,
+    /** `int32_t` micrometres per second, `min` to `max`. */
+    MM_SETTING_KIND_SPEED = 4,
+    /** `int32_t` millimetres per second squared, `min` to `max`. */
+    MM_SETTING_KIND_ACCEL = 5,
+    /** `int32_t` microradians, `min` to `max`. */
+    MM_SETTING_KIND_ANGLE = 6,
+    /** `int32_t` microradians per second, `min` to `max`. */
+    MM_SETTING_KIND_YAW_RATE = 7,
+    /** `int32_t` microseconds, `min` to `max`. */
+    MM_SETTING_KIND_PERIOD = 8,
+    /** `int32_t` thousandths, `min` to `max`. */
+    MM_SETTING_KIND_RATIO = 9
+} MmSettingKind;
+
+/** The most choices a CHOICE setting has. */
+#define MM_SETTING_CHOICES_MAX 255u
+
+/** One setting: a field of the settings struct. */
+typedef struct MmSetting {
+    /**
+     * An identifier: ASCII letters, digits and `_`, not starting with a digit; the MM_SETTING_ macros take the
+     * field's. A setting of a quantity is named without the unit its kind names last: a SPEED field
+     * `top_speed_um_per_s` is the setting `top_speed` (`_um`, `_um_per_s`, `_mm_per_s2`, `_urad`, `_urad_per_s`,
+     * `_us`, `_permille`).
+     */
+    const char* name;
+    /** What the setting does, shown as its help; NULL for none. */
+    const char* doc;
+    /** An MmSettingKind. */
+    uint32_t kind;
+    /** Of the field in the settings struct, in bytes. */
+    uint32_t offset;
+    /** The lowest and highest value, in the kind's unit; 0 and 1 for BOOL, ignored for CHOICE. */
+    int32_t min;
+    int32_t max;
+    /** CHOICE: the names of the choices, identifiers, ending with NULL. NULL for any other kind. */
+    const char* const* choices;
+} MmSetting;
+
+/** The settings of a solver: its struct and the table describing it. */
+typedef struct MmSettings {
+    /** The settings struct, holding the defaults until the simulator sets a value. */
+    void* values;
+    /** `sizeof` the settings struct. */
+    uint32_t size_bytes;
+    /** The number of settings in `settings`. */
+    uint32_t count;
+    const MmSetting* settings;
+} MmSettings;
+
+#ifdef __cplusplus
+#define MM_TYPE_OF(x) decltype(x)
+#define MM_EXTERN_C extern "C"
+#else
+#define MM_TYPE_OF(x) __typeof__(x)
+#define MM_EXTERN_C
+#endif
+
+/** A field's offset in the settings struct `values`, for the MM_SETTING_ macros. */
+#define MM_SETTING_OFFSET(values, field) ((uint32_t)offsetof(MM_TYPE_OF(values), field))
+
+/** A `bool` field of `values`. */
+#define MM_SETTING_BOOL(values, field, doc) \
+    { #field, doc, MM_SETTING_KIND_BOOL, MM_SETTING_OFFSET(values, field), 0, 1, NULL }
+/** An `int32_t` field without a unit, `min` to `max`. */
+#define MM_SETTING_COUNT(values, field, min, max, doc) \
+    { #field, doc, MM_SETTING_KIND_COUNT, MM_SETTING_OFFSET(values, field), min, max, NULL }
+/** A `uint8_t` field, the index of one of `choices`: a NULL-terminated array of names. */
+#define MM_SETTING_CHOICE(values, field, choices, doc) \
+    { #field, doc, MM_SETTING_KIND_CHOICE, MM_SETTING_OFFSET(values, field), 0, 0, choices }
+/** An `int32_t` length in micrometres, `min` to `max`. */
+#define MM_SETTING_LENGTH(values, field, min, max, doc) \
+    { #field, doc, MM_SETTING_KIND_LENGTH, MM_SETTING_OFFSET(values, field), min, max, NULL }
+/** An `int32_t` speed in micrometres per second, `min` to `max`. */
+#define MM_SETTING_SPEED(values, field, min, max, doc) \
+    { #field, doc, MM_SETTING_KIND_SPEED, MM_SETTING_OFFSET(values, field), min, max, NULL }
+/** An `int32_t` acceleration in millimetres per second squared, `min` to `max`. */
+#define MM_SETTING_ACCEL(values, field, min, max, doc) \
+    { #field, doc, MM_SETTING_KIND_ACCEL, MM_SETTING_OFFSET(values, field), min, max, NULL }
+/** An `int32_t` angle in microradians, `min` to `max`. */
+#define MM_SETTING_ANGLE(values, field, min, max, doc) \
+    { #field, doc, MM_SETTING_KIND_ANGLE, MM_SETTING_OFFSET(values, field), min, max, NULL }
+/** An `int32_t` yaw rate in microradians per second, `min` to `max`. */
+#define MM_SETTING_YAW_RATE(values, field, min, max, doc) \
+    { #field, doc, MM_SETTING_KIND_YAW_RATE, MM_SETTING_OFFSET(values, field), min, max, NULL }
+/** An `int32_t` period in microseconds, `min` to `max`. */
+#define MM_SETTING_PERIOD(values, field, min, max, doc) \
+    { #field, doc, MM_SETTING_KIND_PERIOD, MM_SETTING_OFFSET(values, field), min, max, NULL }
+/** An `int32_t` ratio in thousandths, `min` to `max`. */
+#define MM_SETTING_RATIO(values, field, min, max, doc) \
+    { #field, doc, MM_SETTING_KIND_RATIO, MM_SETTING_OFFSET(values, field), min, max, NULL }
+
+/**
+ * Exports `mm_settings` for the settings struct `var` (a variable with static storage), described by the
+ * MM_SETTING_ entries that follow:
+ *
+ *     static struct { bool per_cell_braking; int32_t top_speed_um_per_s; } settings = { true, 1500000 };
+ *     MM_SETTINGS(settings,
+ *         MM_SETTING_BOOL(settings, per_cell_braking, "Brake toward the end of each cell."),
+ *         MM_SETTING_SPEED(settings, top_speed_um_per_s, 300000, 4000000, "Top speed of the fast run."))
+ */
+#define MM_SETTINGS(var, ...)                                                                        \
+    static const MmSetting mm_settings_table_[] = {__VA_ARGS__};                                    \
+    MM_EXTERN_C const MmSettings* mm_settings(void) {                                              \
+        static MmSettings mm_settings_;                                                             \
+        mm_settings_.values = (void*)&(var);                                                        \
+        mm_settings_.size_bytes = (uint32_t)sizeof(var);                                            \
+        mm_settings_.count = (uint32_t)(sizeof(mm_settings_table_) / sizeof(mm_settings_table_[0])); \
+        mm_settings_.settings = mm_settings_table_;                                                 \
+        return &mm_settings_;                                                                       \
+    }
+
 /* ---------------- Functions a solver exports ---------------- */
 
 /** Returns MM_ABI_VERSION. Required. */
@@ -271,6 +403,12 @@ uint32_t mm_phase(void);
 
 /** The cell the solver heads for at this tick. Optional. */
 MmCell mm_target(void);
+
+/**
+ * The solver's settings, valid for as long as the library is loaded: write it with MM_SETTINGS. Optional, NULL
+ * too for none. The simulator writes the struct only between runs, never during `mm_init` or `mm_step`.
+ */
+const MmSettings* mm_settings(void);
 
 #ifdef __cplusplus
 }

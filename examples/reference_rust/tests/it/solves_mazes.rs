@@ -8,7 +8,7 @@ use mm_core::observe::{PhysicsStep, SessionObserver, SolverTick};
 use mm_core::physics::RobotProfile;
 use mm_core::sim::{SimSettings, SimulationSession};
 use mm_core::solver::SolverLink;
-use rust_reference_solver::Solver;
+use rust_reference_solver::{Grip, Options, Solver};
 use std::path::PathBuf;
 
 /// When the fast run started and when it reached the goal, in physics steps, and how long its tyres slid.
@@ -49,8 +49,9 @@ impl SessionObserver for FastRun {
     }
 }
 
-/// Runs the solver on `maze` and checks its search, return and fast run; the times are in the messages.
-fn solves(maze: Maze) {
+/// Runs the solver on `maze`, searching with `options`, and checks its search, return and fast run; the times are in
+/// the messages.
+fn solves(maze: Maze, options: Options) {
     let name = maze.name.clone();
     let settings = SimSettings {
         max_time_s: 400.0,
@@ -62,7 +63,8 @@ fn solves(maze: Maze) {
         RobotProfile::default(),
         CadModel::default_classic_chassis(),
         settings,
-        SolverLink::in_process(Solver::new()).expect("the solver serves in this process"),
+        SolverLink::in_process(Solver::with_options(Grip, options))
+            .expect("the solver serves in this process"),
     )
     .expect("the solver takes the maze");
     let mut fast_run = FastRun {
@@ -88,9 +90,9 @@ fn solves(maze: Maze) {
     let fast_run_s = (arrived - started) as f32 * step_s;
     let sliding_s = fast_run.sliding_steps as f32 * step_s;
     let report = format!(
-        "{name}: first arrival {first_arrival_s:.2} s, fast run {fast_run_s:.2} s, run over at {:.1} s, {} \
-         collisions; the tyres slid {sliding_s:.2} s",
-        summary.total_sim_time_s, summary.collision_count,
+        "{name}, per-cell braking {}: first arrival {first_arrival_s:.2} s, fast run {fast_run_s:.2} s, run over at \
+         {:.1} s, {} collisions; the tyres slid {sliding_s:.2} s",
+        options.per_cell_braking, summary.total_sim_time_s, summary.collision_count,
     );
     #[expect(
         clippy::print_stdout,
@@ -120,10 +122,44 @@ fn apec() -> Maze {
 
 #[test]
 fn it_solves_the_apec_classic_maze() {
-    solves(apec());
+    solves(apec(), Options::default());
 }
 
 #[test]
 fn it_solves_a_random_maze() {
-    solves(Maze::generate_solvable(16, 16, 2026));
+    solves(Maze::generate_solvable(16, 16, 2026), Options::default());
+}
+
+/// Six cells up from the start, a right turn, and six cells along to the goal: one corner.
+pub(crate) const L_MAZE: &str = "\
++---+---+---+---+---+---+---+---+
+|   |   |   |   |   |   |   |   |
++---+---+---+---+---+---+---+---+
+|                         G |   |
++   +---+---+---+---+---+---+---+
+|   |   |   |   |   |   |   |   |
++   +---+---+---+---+---+---+---+
+|   |   |   |   |   |   |   |   |
++   +---+---+---+---+---+---+---+
+|   |   |   |   |   |   |   |   |
++   +---+---+---+---+---+---+---+
+|   |   |   |   |   |   |   |   |
++   +---+---+---+---+---+---+---+
+|   |   |   |   |   |   |   |   |
++   +---+---+---+---+---+---+---+
+| S |   |   |   |   |   |   |   |
++---+---+---+---+---+---+---+---+
+";
+
+#[test]
+fn it_solves_the_mazes_without_per_cell_braking() {
+    let options = Options {
+        per_cell_braking: false,
+    };
+    solves(apec(), options);
+    solves(Maze::generate_solvable(16, 16, 2026), options);
+    solves(
+        Maze::from_ascii(L_MAZE, "L").expect("the L maze parses"),
+        options,
+    );
 }

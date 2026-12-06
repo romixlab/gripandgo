@@ -15,10 +15,11 @@ use eventfull_time::{Tick, TickSpan};
 use mm_core::cad::CadModel;
 use mm_core::maze::Maze;
 use mm_core::physics::RobotProfile;
-use mm_core::record::{CadOwned, MazeOwned, RobotOwned, SummaryOwned};
+use mm_core::record::{CadOwned, MazeOwned, RobotOwned, SolverSettingsOwned, SummaryOwned};
 use mm_core::render2d::TrailPoint;
 use mm_core::sensor::Pose;
 use mm_core::sim::RunSummary;
+use mm_core::solver::SettingValue;
 use ww_api::prelude::DeserializeShrinkWrapOwned;
 use ww_api::ww_version::FullVersion;
 use ww_tape::{ItemsOwned, Sample, StoredType, TrackDefOwned, TrackKindOwned, WireLineError};
@@ -215,6 +216,7 @@ const MAZE: &str = "run.maze";
 const CAD: &str = "run.cad";
 const ROBOT: &str = "run.robot";
 const SUMMARY: &str = "run.summary";
+const SETTINGS: &str = "run.settings";
 /// The label a read of a kept series names.
 const KEPT: &str = "a series kept in memory";
 
@@ -236,6 +238,8 @@ struct Ids {
     cad: TrackId,
     robot: TrackId,
     summary: TrackId,
+    /// None in a run recorded before the solver's settings were.
+    settings: Option<TrackId>,
 }
 
 /// A series of a run kept in memory only ([`RunRecorder::keep_series`](crate::RunRecorder::keep_series)): its track
@@ -298,6 +302,7 @@ impl RecordedRun {
             cad: find(CAD)?,
             robot: find(ROBOT)?,
             summary: find(SUMMARY)?,
+            settings: find(SETTINGS).ok(),
         };
         let period = defs
             .iter()
@@ -581,13 +586,25 @@ impl RecordedRun {
         Ok(decode::<CadOwned>(CAD, &bytes)?.to_cad())
     }
 
-    /// The run's summary; none before the run ended.
+    /// The run's summary, with the solver's settings it used; none before the run ended.
     pub fn summary(&self) -> Result<Option<RunSummary>, ReadError> {
         let summary = self.items((SUMMARY, self.ids.summary))?;
-        summary
-            .last()
-            .map(|s| decode::<SummaryOwned>(SUMMARY, &s.payload).map(|s| s.to_summary()))
-            .transpose()
+        let Some(last) = summary.last() else {
+            return Ok(None);
+        };
+        let mut summary = decode::<SummaryOwned>(SUMMARY, &last.payload)?.to_summary();
+        summary.solver_settings = self.solver_settings()?;
+        Ok(Some(summary))
+    }
+
+    /// The solver's settings the run used, in the order the solver declares them; none for a solver without settings
+    /// or in a run recorded before the settings were.
+    pub fn solver_settings(&self) -> Result<Vec<SettingValue>, ReadError> {
+        let Some(id) = self.ids.settings else {
+            return Ok(vec![]);
+        };
+        let bytes = self.setup((SETTINGS, id))?;
+        Ok(decode::<SolverSettingsOwned>(SETTINGS, &bytes)?.to_values())
     }
 
     /// The item of setup track `track`, put at the run's start.

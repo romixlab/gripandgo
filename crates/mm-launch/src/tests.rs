@@ -56,11 +56,23 @@ fn host_in_thread(
 #[test]
 fn c_and_cpp_templates_run_through_the_solver_host() {
     let sdk = repo().join("sdk");
-    for (source, name) in [
-        ("examples/c_template/template.c", "C11 SDK Starter Template"),
+    // each template's settings with their defaults, and one the test sets
+    for (source, name, defaults, set) in [
+        (
+            "examples/c_template/template.c",
+            "C11 SDK Starter Template",
+            &[
+                ("cruise_speed", "0.7 m/s"),
+                ("front_free", "0.085 m"),
+                ("centering", "true"),
+            ][..],
+            ("centering", "false"),
+        ),
         (
             "examples/cpp_template/template.cpp",
             "C++20 SDK Starter Template",
+            &[("cruise_speed", "0.75 m/s"), ("steer_gain_deg_per_m", "70")][..],
+            ("cruise_speed", "0.9 m/s"),
         ),
     ] {
         let built = build(&repo().join(source), &sdk).unwrap();
@@ -76,8 +88,17 @@ fn c_and_cpp_templates_run_through_the_solver_host() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
 
-        let solver = SolverLink::local_socket(&socket).unwrap();
+        let mut solver = SolverLink::local_socket(&socket).unwrap();
         assert_eq!(solver.name(), name);
+        let listed: Vec<_> = solver
+            .settings()
+            .unwrap()
+            .all()
+            .iter()
+            .map(|s| (s.name.as_str(), s.default.as_str()))
+            .collect();
+        assert_eq!(listed, defaults, "{name}");
+        solver.set(set.0, set.1).unwrap();
         let settings = SimSettings {
             max_time_s: 4.0,
             ..SimSettings::default()
@@ -105,6 +126,17 @@ fn c_and_cpp_templates_run_through_the_solver_host() {
             "{name} should drive the robot"
         );
         assert!(template.seen, "{name} names itself in its status");
+        let ran = summary
+            .solver_settings
+            .iter()
+            .find(|s| s.name == set.0)
+            .unwrap();
+        assert_eq!(ran.value, set.1, "{name} records the value it ran with");
+        assert_eq!(
+            summary.solver_settings.len(),
+            defaults.len(),
+            "{name} records every setting"
+        );
         drop(session);
         drop(served);
     }

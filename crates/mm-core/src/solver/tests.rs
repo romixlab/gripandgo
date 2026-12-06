@@ -1,5 +1,8 @@
 use super::*;
 use mm_api::{Cell, Command, Imu, Odometry, Phase, Ranges, Robot, Speed, Walls};
+use wire_weaver::shrink_wrap::{DeserializeShrinkWrapOwned as _, SerializeShrinkWrapOwned as _};
+use wire_weaver_client::ww_self::{ApiBundleOwned, ApiLevelLocationOwned};
+use ww_device::mount::{ModelModule, PropertyRefusal, PropertyTable};
 
 /// Echoes the tick back as a speed, refuses a 1-cell maze, returns from tick 3, faults on tick 7 and talks too much on
 /// tick 8.
@@ -43,6 +46,69 @@ impl MicromouseSolver for Echo {
 
     fn phase(&self) -> Phase {
         self.phase
+    }
+}
+
+/// [Echo] with the reference solver's one setting, `per_cell_braking`, served from a table of its own.
+struct Braking {
+    echo: Echo,
+    settings: ModelModule<OneSwitch>,
+}
+
+/// One `bool` property, id 0.
+struct OneSwitch(bool);
+
+impl PropertyTable for OneSwitch {
+    fn read(&self, id: u32, out: &mut Vec<u8>) -> Result<(), PropertyRefusal> {
+        if id != 0 {
+            return Err(PropertyRefusal::Unimplemented);
+        }
+        out.extend(self.0.to_ww_bytes_owned().unwrap());
+        Ok(())
+    }
+
+    fn write(&mut self, id: u32, value: &[u8]) -> Result<(), PropertyRefusal> {
+        if id != 0 {
+            return Err(PropertyRefusal::Unimplemented);
+        }
+        self.0 = bool::from_ww_bytes_owned(value)
+            .ok()
+            .ok_or(PropertyRefusal::Undecodable)?;
+        Ok(())
+    }
+}
+
+impl Braking {
+    fn new() -> Self {
+        // the source bundle's root names the API's trait, whose level a model's root holds itself
+        let mut model =
+            ApiBundleOwned::from_ww_bytes_owned(rust_reference_settings::SOURCE_BUNDLE).unwrap();
+        let Some(ApiLevelLocationOwned::InLine { level, .. }) = model.traits.pop() else {
+            panic!("the settings API's trait is in-line");
+        };
+        model.root.items = level.items;
+        Self {
+            echo: Echo { phase: Phase::Idle },
+            settings: ModelModule::new(model, OneSwitch(true)).unwrap(),
+        }
+    }
+}
+
+impl MicromouseSolver for Braking {
+    fn name(&self) -> &'static str {
+        "Braking"
+    }
+
+    fn init(&mut self, config: &ConfigOwned) -> Result<(), SolverFault> {
+        self.echo.init(config)
+    }
+
+    fn step(&mut self, frame: &SensorFrame) -> Result<ReplyOwned, SolverFault> {
+        self.echo.step(frame)
+    }
+
+    fn settings(&mut self) -> Option<&mut dyn micromouse_sdk::settings::Module> {
+        Some(&mut self.settings)
     }
 }
 
@@ -193,4 +259,109 @@ fn an_in_process_solver_takes_a_connection_at_once() {
     for _ in 0..50 {
         SolverLink::in_process(Echo { phase: Phase::Idle }).unwrap();
     }
+}
+
+#[test]
+fn a_solver_declares_its_settings_with_defaults_and_docs() {
+    let link = SolverLink::in_process(Braking::new()).unwrap();
+    let settings = link.settings().unwrap().all();
+    let [braking] = settings else {
+        panic!("one setting, not {settings:?}");
+    };
+    assert_eq!(braking.name, "per_cell_braking", "the API's property");
+    assert_eq!(braking.kind, SettingKind::Switch, "a bool is a switch");
+    assert_eq!(braking.default, "true", "read at connect");
+    assert!(
+        braking.doc.starts_with("Brake for every cell"),
+        "{}",
+        braking.doc
+    );
+    assert!(
+        !braking.doc.contains('\n'),
+        "a paragraph is one line: {}",
+        braking.doc
+    );
+}
+
+#[test]
+fn a_setting_is_set_between_runs_and_read_back() {
+    let mut link = SolverLink::in_process(Braking::new()).unwrap();
+    link.set("per_cell_braking", "false").unwrap();
+    link.init(config(16)).unwrap();
+    // a set during a run ends it first
+    link.set("per_cell_braking", "true").unwrap();
+    link.set("per_cell_braking", "false").unwrap();
+    let values = link.setting_values().unwrap();
+    assert_eq!(
+        values,
+        [SettingValue {
+            name: "per_cell_braking".to_owned(),
+            value: "false".to_owned(),
+        }],
+        "the last set before the run"
+    );
+}
+
+#[test]
+fn a_write_during_a_run_is_refused_busy() {
+    let mut link = SolverLink::in_process(Braking::new()).unwrap();
+    link.init(config(16)).unwrap();
+    let settings = link.settings.as_ref().unwrap();
+    let refused = {
+        let _entered = link.runtime.enter();
+        settings
+            .write_text("per_cell_braking", "false", call_time_max())
+            .unwrap_err()
+    };
+    assert!(refused.to_string().contains("Busy"), "{refused}");
+    assert_eq!(
+        link.setting_values().unwrap(),
+        [SettingValue {
+            name: "per_cell_braking".to_owned(),
+            value: "true".to_owned(),
+        }],
+        "the run keeps its value"
+    );
+    link.end().unwrap();
+    let _entered = link.runtime.enter();
+    link.settings
+        .as_ref()
+        .unwrap()
+        .write_text("per_cell_braking", "false", call_time_max())
+        .unwrap();
+}
+
+#[test]
+fn a_wrong_name_or_value_is_refused_before_the_solver_sees_it() {
+    let mut link = SolverLink::in_process(Braking::new()).unwrap();
+    let unknown = link.set("braking", "false").unwrap_err().to_string();
+    assert!(
+        unknown.contains("no setting `braking`; it has per_cell_braking"),
+        "{unknown}"
+    );
+    let bad = link
+        .set("per_cell_braking", "sometimes")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        bad.contains("`sometimes` is not a value of setting `per_cell_braking`"),
+        "{bad}"
+    );
+}
+
+/// A solver without settings, as one of contract w1.1 or older is to the simulator: none listed, none recorded, a
+/// set refused, and `end` not called.
+#[test]
+fn a_solver_without_settings_has_none() {
+    let mut link = SolverLink::in_process(Echo { phase: Phase::Idle }).unwrap();
+    assert!(link.settings().is_none(), "nothing in the slot");
+    assert_eq!(link.setting_values().unwrap(), [], "nothing to record");
+    let refused = link
+        .set("per_cell_braking", "false")
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("it has no settings"), "{refused}");
+    link.init(config(16)).unwrap();
+    link.end().unwrap();
+    assert!(!link.in_run, "the run ended without `end`");
 }

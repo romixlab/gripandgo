@@ -17,9 +17,11 @@ public:
     int32_t init(const MmConfig& config) override {
         (void)config; // the maze size, goals and robot build
         phase_ = MM_PHASE_EXPLORING;
-        // metres and degrees in, the contract's integers out, rounded as the simulator rounds
-        if (!mm_to_micro(0.75f, &cruise_um_per_s_) || !mm_deg_to_urad(18.0f, &steer_max_urad_) ||
-            !mm_deg_to_urad(210.0f, &turn_rate_urad_per_s_)) {
+        // the settings of this run, as the simulator set them between runs
+        cruise_um_per_s_ = settings_.cruise_speed_um_per_s;
+        steer_gain_deg_per_m_ = settings_.steer_gain_deg_per_m;
+        // degrees in, the contract's integers out, rounded as the simulator rounds
+        if (!mm_deg_to_urad(18.0f, &steer_max_urad_) || !mm_deg_to_urad(210.0f, &turn_rate_urad_per_s_)) {
             return MM_UNSUPPORTED;
         }
         return MM_OK;
@@ -34,8 +36,9 @@ public:
         if (!frame.walls.front && r.front_um > 85000) {
             int32_t steer_urad = 0;
             if (frame.walls.left && frame.walls.right) {
-                // 70 degrees per metre of offset between the walls
-                const float steer_deg = mm_from_micro(int64_t{r.left_um} - r.right_um) * 70.0f;
+                // degrees per metre of offset between the walls
+                const float steer_deg =
+                    mm_from_micro(int64_t{r.left_um} - r.right_um) * static_cast<float>(steer_gain_deg_per_m_);
                 int32_t urad = 0;
                 if (mm_deg_to_urad(steer_deg, &urad)) {
                     steer_urad = std::clamp(urad, -steer_max_urad_, steer_max_urad_);
@@ -49,9 +52,27 @@ public:
 
     MmPhase phase() const override { return phase_; }
 
+    // The settings: the simulator shows them, sets them between runs and records them.
+    const MmSettings* settings() override {
+        static const MmSetting table[] = {
+            MM_SETTING_SPEED(settings_, cruise_speed_um_per_s, 200000, 2000000, "Speed down an open corridor."),
+            MM_SETTING_COUNT(settings_, steer_gain_deg_per_m, 0, 200,
+                "Degrees of steering per metre off the middle between two side walls; 0 drives straight."),
+        };
+        static const MmSettings described = mm::settings_of(settings_, table);
+        return &described;
+    }
+
 private:
+    // the defaults
+    struct Settings {
+        int32_t cruise_speed_um_per_s = 750000;
+        int32_t steer_gain_deg_per_m = 70;
+    } settings_;
+
     MmPhase phase_ = MM_PHASE_IDLE;
     int32_t cruise_um_per_s_ = 0;
+    int32_t steer_gain_deg_per_m_ = 0;
     int32_t steer_max_urad_ = 0;
     int32_t turn_rate_urad_per_s_ = 0;
 };

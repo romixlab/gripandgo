@@ -1,15 +1,25 @@
 //! The server side of one connection: the generated handlers of `mm_api::Micromouse` on a shared solver.
 
+use crate::settings::{RunState, SettingsSlot};
 use crate::solver::SharedSolver;
 use mm_api::{Cell, ConfigOwned, Phase, ReplyOwned, SensorFrame, SolverFault};
 use std::sync::MutexGuard;
 use wire_weaver::prelude::*;
+use wire_weaver::ww_api::mount::{MountPresence, MountPresenceOwned};
+use wire_weaver::ww_api::ww_error::CommonError as SlotError;
 use wire_weaver_server::Connection;
+use ww_client_server::mount::{MountAnswer, MountRequest};
+use ww_client_server::{Error, ErrorKind, RequestKind};
 use ww_device::Instant;
 
-/// One connection's backend: the shared solver, and the phase and target this client last heard of.
+/// One connection's backend: the shared solver, its settings slot, and the phase and target this client last heard
+/// of.
 pub(crate) struct SolverBackend {
     solver: SharedSolver,
+    /// Whether a run is on, shared by every connection of the server.
+    run: RunState,
+    /// The solver's settings at the `settings` slot; empty for a solver without settings.
+    settings: Box<SettingsSlot>,
     phase: Phase,
     target: Cell,
     observe: api_impl::ObserveState,
@@ -18,13 +28,20 @@ pub(crate) struct SolverBackend {
 }
 
 impl SolverBackend {
-    pub(crate) fn new(solver: SharedSolver, _connection: &Connection) -> Self {
+    pub(crate) fn new(
+        solver: SharedSolver,
+        run: RunState,
+        settings: Box<SettingsSlot>,
+        _connection: &Connection,
+    ) -> Self {
         let (phase, target) = {
             let solver = lock(&solver);
             (solver.phase(), solver.target())
         };
         Self {
             solver,
+            run,
+            settings,
             phase,
             target,
             observe: api_impl::ObserveState::new(Default::default()),
@@ -64,6 +81,7 @@ impl SolverBackend {
         _cx: &mut Context<'_, impl EventOut>,
         config: ConfigOwned,
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, SolverFault>>> {
+        self.run.start();
         let done = lock(&self.solver).init(&config);
         self.note_progress();
         Ready(done.map_err(Into::into))
@@ -77,6 +95,41 @@ impl SolverBackend {
         let reply = lock(&self.solver).step(&frame);
         self.note_progress();
         Ready(reply.map_err(Into::into))
+    }
+
+    async fn end(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
+        self.run.end();
+        Ready(())
+    }
+
+    async fn get_settings_presence(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<MountPresenceOwned, CommonError<'_>> {
+        Value(owned(&self.settings.presence()))
+    }
+
+    /// A request under the settings slot: a write during a run is refused with `Busy`, everything else goes to the
+    /// solver's settings module.
+    async fn settings_request(
+        &mut self,
+        cx: &mut Context<'_, impl EventOut>,
+        request: MountRequest<'_, '_>,
+    ) -> MountAnswer {
+        if self.run.is_on() && is_write(&request.request.kind) {
+            let seq = request.request.seq.0;
+            if seq != 0 {
+                let busy = Error::new(0, ErrorKind::Common(SlotError::Busy));
+                // a link going down ends the connection by itself
+                _ = cx
+                    .send_with(|scratch| {
+                        ww_client_server::util::ser_err_event(scratch, seq, busy).map(<[u8]>::len)
+                    })
+                    .await;
+            }
+            return MountAnswer::Forwarded;
+        }
+        self.settings.forward(cx, &request).await
     }
 
     async fn get_solver_name(
@@ -101,8 +154,21 @@ impl SolverBackend {
     }
 }
 
+/// Whether `kind` changes a value.
+fn is_write(kind: &RequestKind<'_>) -> bool {
+    match kind {
+        RequestKind::Write { .. } => true,
+        #[expect(
+            clippy::match_same_arms,
+            reason = "the multi requests exist only with ww_client_server's `multi` feature"
+        )]
+        RequestKind::MultiWrite { .. } => true,
+        _ => false,
+    }
+}
+
 /// The solver, for one call; a solver that panicked in an earlier call poisons it and every later call panics.
-fn lock(solver: &SharedSolver) -> MutexGuard<'_, dyn crate::MicromouseSolver + 'static> {
+pub(crate) fn lock(solver: &SharedSolver) -> MutexGuard<'_, dyn crate::MicromouseSolver + 'static> {
     solver
         .lock()
         .expect("a solver that panicked is not called again")
@@ -126,6 +192,7 @@ impl wire_weaver_server::Backend for SolverBackend {
         medium: (),
         now: Instant,
     ) {
+        self.settings.poll(out).await;
         let mut buf = std::mem::take(&mut self.update_buf);
         let sent = self
             .poll_properties(out, medium, now.as_micros(), &mut buf)
@@ -211,4 +278,14 @@ pub(crate) fn link() -> ww_device::LinkConfig<'static> {
         api_impl::image_facts(),
         ww_client_server::COMPACT_VERSION,
     )
+}
+
+/// `presence` as the server returns it: owned.
+fn owned(presence: &MountPresence<'_>) -> MountPresenceOwned {
+    let mut buf = [0u8; 256];
+    presence
+        .to_ww_bytes(&mut buf)
+        .ok()
+        .and_then(|bytes| MountPresenceOwned::from_ww_bytes_owned(bytes).ok())
+        .unwrap_or(MountPresenceOwned::Absent)
 }

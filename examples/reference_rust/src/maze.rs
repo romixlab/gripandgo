@@ -272,10 +272,33 @@ impl WallMap {
         heading: Dir,
         distances: &Distances,
     ) -> Option<Cell> {
+        self.nearest_neighbour(cell, heading, distances, |wall| wall == Wall::Open)
+    }
+
+    /// The next cell from `cell` as [`next_cell`](Self::next_cell) would pick it once every wall of `cell` not seen
+    /// to be closed turns out open: where the robot may go from a cell it has not seen whole.
+    pub(crate) fn hopeful_next_cell(
+        &self,
+        cell: Cell,
+        heading: Dir,
+        distances: &Distances,
+    ) -> Option<Cell> {
+        self.nearest_neighbour(cell, heading, distances, |wall| wall != Wall::Closed)
+    }
+
+    /// The neighbour of `cell` through a wall `passes` lets through with the lowest distance, straight on in
+    /// `heading` when several tie, and back only when nothing else leads on.
+    fn nearest_neighbour(
+        &self,
+        cell: Cell,
+        heading: Dir,
+        distances: &Distances,
+        passes: impl Fn(Wall) -> bool,
+    ) -> Option<Cell> {
         // the order of preference among equal distances
         [heading, heading.left(), heading.right(), heading.back()]
             .into_iter()
-            .filter(|&dir| self.wall(cell, dir) == Wall::Open)
+            .filter(|&dir| passes(self.wall(cell, dir)))
             .filter_map(|dir| self.neighbour(cell, dir))
             .filter(|&n| distances.get(n) != UNREACHABLE)
             .min_by_key(|&n| distances.get(n))

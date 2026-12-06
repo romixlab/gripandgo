@@ -10,7 +10,7 @@ use mm_core::physics::RobotProfile;
 use mm_core::quantity::Mass;
 use mm_core::record::{DriveMode, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
 use mm_core::sim::{RunSummary, SimSettings};
-use mm_core::solver::SolverLink;
+use mm_core::solver::{SettingValue, SolverLink};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -19,7 +19,7 @@ use ww_api::ww_version::WireVersion;
 use ww_tape::{ItemsOwned, TrackDefOwned, TrackKindOwned};
 
 /// Every track a run holds, by label.
-const LABELS: [&str; 37] = [
+const LABELS: [&str; 38] = [
     "physics.position",
     "physics.heading",
     "physics.velocity",
@@ -48,6 +48,7 @@ const LABELS: [&str; 37] = [
     "run.maze",
     "run.robot",
     "run.cad",
+    "run.settings",
     "run.summary",
     "run.done",
     "solver.phase",
@@ -1049,10 +1050,11 @@ fn every_revision_of_the_line_reads_and_the_writer_refuses_a_design_line() {
 }
 
 /// The typed tracks and a field each must name.
-const TYPED: [(&str, &str, &str); 8] = [
+const TYPED: [(&str, &str, &str); 9] = [
     ("run.maze", "record::Maze", "cell_size"),
     ("run.robot", "record::Robot", "mu_static"),
     ("run.cad", "record::Cad", "unit_yaw_inertia"),
+    ("run.settings", "record::SolverSettings", "settings"),
     ("run.summary", "record::Summary", "peak_speed"),
     ("run.done", "record::RunEnd", ""),
     ("drive.mode", "record::DriveMode", ""),
@@ -1149,7 +1151,7 @@ fn every_typed_track_states_its_crates_wire_version() {
         assert_eq!(ty.wire, wire, "{label}: its crate's SOURCE_WIRE");
         typed += 1;
     }
-    assert_eq!(typed, 9, "the typed tracks");
+    assert_eq!(typed, 10, "the typed tracks");
 }
 
 #[test]
@@ -1188,4 +1190,41 @@ fn each_lane_takes_its_family_colour_keyed_by_its_track() {
     for label in ["run.maze", "maze.cell", "run.done"] {
         assert_eq!(colour(label), None, "{label} keeps the view's palette");
     }
+}
+
+#[test]
+fn a_run_reads_back_the_solver_settings_it_used() {
+    let project = TapeProject::in_memory().unwrap();
+    let mut sim = session(0.095, 0.3);
+    let used = vec![
+        SettingValue {
+            name: "per_cell_braking".to_owned(),
+            value: "false".to_owned(),
+        },
+        SettingValue {
+            name: "cruise_speed".to_owned(),
+            value: "0.9 m/s".to_owned(),
+        },
+    ];
+    sim.solver_settings.clone_from(&used);
+    let (id, _, _) = record(&project, sim);
+    let run = RecordedRun::open(project.store(), id).unwrap();
+    assert_eq!(
+        run.solver_settings().unwrap(),
+        used,
+        "the run.settings track"
+    );
+    assert_eq!(
+        run.summary().unwrap().unwrap().solver_settings,
+        used,
+        "the summary read back holds them"
+    );
+
+    // another robot, for a run id of its own
+    let (id, _, _) = record(&project, session(0.12, 0.3));
+    let run = RecordedRun::open(project.store(), id).unwrap();
+    assert!(
+        run.solver_settings().unwrap().is_empty(),
+        "a solver without settings"
+    );
 }

@@ -1,10 +1,11 @@
 //! The run's setup and outcome as a tape records them: `wire_weaver` types whose fields name their units.
 //!
-//! A recorded run holds the maze, the robot profile, its CAD model and the run summary as values of these types, in
-//! their `shrink_wrap` encoding, and the drive mode and the end of the run as the enums here. The run carries this
-//! crate's API bundle, [`crate::SOURCE_BUNDLE`], made from its source with every definition in-line, so a reader
-//! without this crate sees their fields by name. Lengths, masses, speeds and the rest are `exact_units` f32
-//! quantities in SI units, the numbers the simulator computes with; cells are the solver contract's [`Cell`].
+//! A recorded run holds the maze, the robot profile, its CAD model, the solver's settings and the run summary as
+//! values of these types, in their `shrink_wrap` encoding, and the drive mode and the end of the run as the enums
+//! here. The run carries this crate's API bundle, [`crate::SOURCE_BUNDLE`], made from its source with every
+//! definition in-line, so a reader without this crate sees their fields by name. Lengths, masses, speeds and the rest
+//! are `exact_units` f32 quantities in SI units, the numbers the simulator computes with; cells are the solver
+//! contract's [`Cell`].
 //!
 //! The types are stored, so they are on a stable wire line, [`crate::SOURCE_WIRE`]: they change only as `wire_weaver`'s evolution
 //! rules allow, which mm-tape's evolution test checks against the snapshots in `api_snapshots/`. Each typed track of a
@@ -24,6 +25,7 @@ use crate::quantity::{
     BodyLength, Degrees, Distance, Force, Gravities, Length, Mass, PathLength, Ratio, Speed,
     Thickness, Time, Width,
 };
+use crate::solver::SettingValue;
 use exact_units::prefix::One;
 use exact_units::quantities::{Height, Radius};
 use exact_units::units::{self as u, Meter};
@@ -279,6 +281,19 @@ impl DriveMode {
             mm_api::Command::Unknown(n) => Self::Unknown(*n),
         }
     }
+}
+
+/// One of the solver's settings as a run used it: its name and its value as text (`true`, `Fast`, `0.7 m/s`).
+#[derive_shrink_wrap(owned, derive(Debug, PartialEq, Eq, Clone))]
+pub struct SolverSetting<'i> {
+    pub name: &'i str,
+    pub value: &'i str,
+}
+
+/// The solver's settings a run used, in the order the solver declares them; none for a solver without settings.
+#[derive_shrink_wrap(owned, derive(Debug, PartialEq, Eq, Clone))]
+pub struct SolverSettings<'i> {
+    pub settings: RefVec<'i, SolverSetting<'i>>,
 }
 
 /// Why a run ended.
@@ -547,6 +562,32 @@ impl CadOwned {
     }
 }
 
+impl SolverSettingsOwned {
+    /// The record of the settings `values`.
+    pub fn of(values: &[SettingValue]) -> Self {
+        Self {
+            settings: values
+                .iter()
+                .map(|v| SolverSettingOwned {
+                    name: v.name.clone(),
+                    value: v.value.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    /// The settings it records.
+    pub fn to_values(&self) -> Vec<SettingValue> {
+        self.settings
+            .iter()
+            .map(|s| SettingValue {
+                name: s.name.clone(),
+                value: s.value.clone(),
+            })
+            .collect()
+    }
+}
+
 impl SummaryOwned {
     /// The record of `summary`.
     ///
@@ -601,6 +642,8 @@ impl SummaryOwned {
             slip_fraction: self.slip_fraction.get(),
             collision_count: self.collision_count,
             sensor_ticks: self.sensor_ticks,
+            // the run's settings are a record of their own, [SolverSettings]
+            solver_settings: vec![],
         }
     }
 }

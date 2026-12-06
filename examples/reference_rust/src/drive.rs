@@ -100,6 +100,20 @@ pub(crate) const PIVOT_RATE_MAX: f32 = 7.0;
 /// The fastest the robot turns while driving, in rad/s.
 pub const YAW_RATE_MAX: f32 = 16.0;
 
+/// The robot still takes a corner when it comes this much faster than its line allows there, in m/s: about what it
+/// overshoots the line's speed by while it brakes for a corner.
+const TURN_SPEED_MARGIN_MPS: f32 = 0.05;
+
+/// How the robot drives up to the stop at the route's end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Arrival {
+    /// At corner speed from where a corner in the last cell would start: the robot may still turn there.
+    MayTurn,
+    /// At cruise speed, braking only to stop at the last cell's centre: the robot will not turn in the cell while it
+    /// moves. It drives straight on once the route goes on, or stops at the centre first.
+    NoTurn,
+}
+
 /// What the robot does at a tick, for its status line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Doing {
@@ -124,6 +138,8 @@ pub(crate) struct Route {
     finished: bool,
     /// The direction the robot faces while it stands at the route's end; square to the maze when `None`.
     facing: Option<Dir>,
+    /// How the robot drives up to the stop at the route's end.
+    arrival: Arrival,
     /// The line planned whole, for the fast run; `None` while the line is made from the cells as they come.
     planned: Option<Planned>,
 }
@@ -212,6 +228,7 @@ impl Route {
             pivoting: false,
             finished: false,
             facing: None,
+            arrival: Arrival::MayTurn,
             planned: None,
         })
     }
@@ -271,6 +288,31 @@ impl Route {
     /// Has the robot face `dir` while it stands at the route's end, to look that way.
     pub(crate) fn face(&mut self, dir: Dir) {
         self.facing = Some(dir);
+    }
+
+    /// Has the robot drive up to the stop at the route's end as `arrival` says.
+    pub(crate) fn arrive(&mut self, arrival: Arrival) {
+        self.arrival = arrival;
+    }
+
+    /// Whether the robot, at `pose` and `speed_mps` ahead, can still drive on from the route's last cell to `cell`:
+    /// it is slow enough for the corner there, if there is one, within [`TURN_SPEED_MARGIN_MPS`].
+    pub(crate) fn can_drive_on_to(
+        &self,
+        cell: Cell,
+        geometry: &Geometry,
+        pose: &Pose,
+        speed_mps: f32,
+        driving: &Driving,
+    ) -> bool {
+        let mut route = self.clone();
+        route.push(cell);
+        route.arrival = Arrival::MayTurn;
+        let line = route.line(geometry, driving);
+        let profile = braking_profile(&line, driving);
+        profile
+            .get(nearest(&line, pose))
+            .is_some_and(|&limit| speed_mps <= limit + TURN_SPEED_MARGIN_MPS)
     }
 
     /// Whether the robot has driven the whole route and stands at its end.
@@ -403,7 +445,14 @@ impl Route {
                 .cells
                 .get(i + 1)
                 .and_then(|&after| Dir::between(cell, after));
-            if piece(&mut line, geometry, driving, cell, into, out_of) == Piece::Stops {
+            // a stop to turn back on the way is no stop at the route's end
+            let arrival = if i + 1 == self.cells.len() {
+                self.arrival
+            } else {
+                Arrival::MayTurn
+            };
+            let piece = piece(&mut line, geometry, driving, (cell, arrival), into, out_of);
+            if piece == Piece::Stops {
                 break;
             }
         }
@@ -419,12 +468,12 @@ enum Piece {
 }
 
 /// Adds the piece of line through `cell` to `line`, entered in direction `into` (from its centre when `None`) and
-/// left in direction `out_of` (to stop at its centre when `None`).
+/// left in direction `out_of` (to stop at its centre when `None`, driving up to the stop as `arrival` says).
 fn piece(
     line: &mut Vec<Sample>,
     geometry: &Geometry,
     driving: &Driving,
-    cell: Cell,
+    (cell, arrival): (Cell, Arrival),
     into: Option<Dir>,
     out_of: Option<Dir>,
 ) -> Piece {
@@ -450,9 +499,13 @@ fn piece(
             Piece::DrivesOn
         }
         // up to the centre and stop: at the route's end, or to turn back; at corner speed where a corner would
-        // start, since the end of a route still searched may turn out to be one
+        // start, since the end of a route still searched may turn out to be one, unless the robot will not turn there
         (Some(into), _) => {
             let (length_m, corner_mps) = corner(driving, geometry, half_m);
+            let corner_mps = match arrival {
+                Arrival::MayTurn => corner_mps,
+                Arrival::NoTurn => cruise_mps,
+            };
             let reach_m = TURN_REACH_SHARE * length_m;
             straight(line, centre, into, (-half_m, -reach_m), cruise_mps);
             straight(line, centre, into, (-reach_m, 0.0), corner_mps);

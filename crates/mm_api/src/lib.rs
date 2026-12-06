@@ -96,6 +96,17 @@ pub trait Micromouse {
     fn step(frame: SensorFrame) -> Result<Reply<'i>, SolverFault>;
     /// The solver's own state.
     ww_impl!(solver: Solver);
+    /// Ends the run [init](Micromouse::init) started: the host steps no more. The solver's settings may change again
+    /// until the next `init`. Calling it outside a run does nothing.
+    #[since = "w1.2"]
+    #[effect(actuate)]
+    fn end();
+    /// The solver's settings: an API of its own, mounted here when the solver has settings. Its `presence` names the
+    /// settings API's crate, version, hash and wire version. A host reads and writes them between runs, after
+    /// connecting and before [init](Micromouse::init); a write between `init` and the run's end is refused with
+    /// `Busy`.
+    #[since = "w1.2"]
+    mount!(settings);
 }
 
 /// What the solver thinks and does, for a host to observe.

@@ -36,6 +36,13 @@ wire_weaver_client = { workspace = true, features = [
   "in_process",
   "local_socket",
 ] }
+# a solver's settings as text: a number with its unit
+ww_quantity.workspace = true
+
+[dev-dependencies]
+# a test solver's settings: the reference solver's settings API, served from a table
+rust_reference_settings.workspace = true
+ww_device = { workspace = true, features = ["model"] }
 
 [lints]
 workspace = true

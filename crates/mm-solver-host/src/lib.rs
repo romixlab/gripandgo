@@ -11,6 +11,8 @@ pub mod abi;
     reason = "loads the solver library and calls it through its C ABI"
 )]
 mod library;
+#[doc(hidden)]
+pub mod settings;
 
 pub use library::{CSolver, LoadError};
 

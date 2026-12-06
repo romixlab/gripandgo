@@ -9,10 +9,26 @@ repository.workspace = true
 publish = false
 description = "Runs a C or C++ micromouse solver library in a process of its own and serves it over wire_weaver"
 
+# the template API a C solver's settings are modelled on
+[package.metadata.wire_weaver]
+wire = "w1.0"
+
 [dependencies]
 libc.workspace = true
 micromouse-sdk.workspace = true
 mm_api = { workspace = true, features = ["std"] }
+ww_api = { workspace = true, features = ["std"] }
+ww_device = { workspace = true, features = ["model"] }
+ww_numeric = { workspace = true, features = ["i32", "i64"] }
+ww_quantity.workspace = true
+ww_self = { workspace = true, features = ["std"] }
+ww_si = { workspace = true, features = [
+  "std",
+  "mechanical",
+  "angle",
+  "time",
+  "dimensionless",
+] }
 
 [dev-dependencies]
 shrink_wrap_c.workspace = true

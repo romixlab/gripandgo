@@ -1,4 +1,4 @@
-//! The C contract of `sdk/c/micromouse_api.h`, ABI version 3: `#[repr(C)]` mirrors of its types, and their
+//! The C contract of `sdk/c/micromouse_api.h`, ABI version 4: `#[repr(C)]` mirrors of its types, and their
 //! conversions from and to the `wire_weaver` contract (`mm_api`). The integers are the same on both sides.
 
 use mm_api::{
@@ -7,9 +7,93 @@ use mm_api::{
 };
 
 /// `MM_ABI_VERSION`: what `mm_abi_version` must return.
-pub const MM_ABI_VERSION: u32 = 3;
+pub const MM_ABI_VERSION: u32 = 4;
 /// `MM_OK`: `mm_init` accepts the run.
 pub const MM_OK: i32 = 0;
+
+/// `MmSettingKind`: what a setting holds, and its field's C type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingKind {
+    Bool,
+    Count,
+    Choice,
+    Length,
+    Speed,
+    Accel,
+    Angle,
+    YawRate,
+    Period,
+    Ratio,
+}
+
+impl SettingKind {
+    /// The unit a field of this kind names last, as fields do (`top_speed_um_per_s`): the setting's name leaves it
+    /// out, its type names the unit.
+    pub(crate) fn unit_suffix(self) -> Option<&'static str> {
+        match self {
+            Self::Bool | Self::Count | Self::Choice => None,
+            Self::Length => Some("_um"),
+            Self::Speed => Some("_um_per_s"),
+            Self::Accel => Some("_mm_per_s2"),
+            Self::Angle => Some("_urad"),
+            Self::YawRate => Some("_urad_per_s"),
+            Self::Period => Some("_us"),
+            Self::Ratio => Some("_permille"),
+        }
+    }
+
+    /// The kind `MmSetting::kind` names, `None` for a number the header has no kind for.
+    pub fn of(kind: u32) -> Option<Self> {
+        [
+            Self::Bool,
+            Self::Count,
+            Self::Choice,
+            Self::Length,
+            Self::Speed,
+            Self::Accel,
+            Self::Angle,
+            Self::YawRate,
+            Self::Period,
+            Self::Ratio,
+        ]
+        .get(usize::try_from(kind).ok()?)
+        .copied()
+    }
+
+    /// The bytes of the field: 1 for `bool` and `uint8_t`, else 4 (`int32_t`).
+    pub fn size(self) -> usize {
+        match self {
+            Self::Bool | Self::Choice => 1,
+            _ => 4,
+        }
+    }
+}
+
+/// `MM_SETTING_CHOICES_MAX`: the most choices a CHOICE setting has.
+pub const MM_SETTING_CHOICES_MAX: usize = 255;
+
+/// `MmSetting`
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct MmSetting {
+    pub name: *const std::ffi::c_char,
+    pub doc: *const std::ffi::c_char,
+    pub kind: u32,
+    pub offset: u32,
+    pub min: i32,
+    pub max: i32,
+    pub choices: *const *const std::ffi::c_char,
+}
+
+/// `MmSettings`
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct MmSettings {
+    pub values: *mut std::ffi::c_void,
+    pub size_bytes: u32,
+    pub count: u32,
+    pub settings: *const MmSetting,
+}
 
 /// `MmCell`
 #[repr(C)]

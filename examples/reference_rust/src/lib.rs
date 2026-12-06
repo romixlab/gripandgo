@@ -12,6 +12,8 @@
 //!    zig-zags and turns wide where the walls leave room.
 //!
 //! The robot commits only to a cell whose walls it has all seen, so it never drives into a wall it has yet to find.
+//! It slows into a cell not seen whole, in case it has to turn there; with [`Options::per_cell_braking`] off, only
+//! where it might turn there, still able to stop at the cell's centre.
 //! `sense.rs` reads the walls from the rangefinders, and `drive.rs` drives the route. `main.rs` serves the solver to
 //! the simulator as a program of its own. `mmsim` and `mmsim-gui` link this library and serve the solver inside their
 //! own process (`mm-builtin`), as the tests do (`tests/it/solves_mazes.rs`).
@@ -25,19 +27,21 @@ mod geometry;
 mod maze;
 mod plan;
 mod sense;
+pub mod settings;
 pub mod units;
 
 pub use drive::{LineTick, Motion, SAMPLE_M, Sample, YAW_RATE_MAX};
 pub use geometry::{Geometry, wrap};
 pub use plan::{Clearance, Kind, Plan};
 
-use drive::{Doing, Driving, FAST, Route, SEARCH};
+use drive::{Arrival, Doing, Driving, FAST, Route, SEARCH};
 use geometry::Pose;
 use maze::{Dir, Wall, WallMap};
 use micromouse_sdk::MicromouseSolver;
 use micromouse_sdk::mm_api::{
     Cell, Command, ConfigOwned, Period, Phase, ReplyOwned, SensorFrame, SolverFault,
 };
+use micromouse_sdk::settings::{Linked, Module};
 use std::fmt::Debug;
 use units::mps;
 
@@ -85,25 +89,75 @@ impl FastRun for Grip {
     }
 }
 
+/// How the solver searches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Options {
+    /// Brake toward the end of each cell during the search and replan there, as the robot always did. On by default.
+    ///
+    /// Off: keep the speed through the cells the robot is sure to drive straight through, and brake only for a turn
+    /// or for a cell whose walls are not all seen yet. The robot sees a cell's side walls only once it is in the
+    /// cell, so it drives into such a cell at full speed only where it would go straight on even if every wall not
+    /// seen were open. It can still stop at the cell's centre there; where the walls it then sees call for a turn
+    /// after all, it stops and turns on the spot.
+    pub per_cell_braking: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            per_cell_braking: true,
+        }
+    }
+}
+
 /// The reference solver, between runs or in one, driving its fast run as `F` says.
-#[derive(Debug, Default)]
 pub struct Solver<F: FastRun = Grip> {
     fast_run: F,
+    options: Options,
+    /// The settings the simulator sees, starting at `options`; `init` takes them into `options`.
+    settings: Linked<settings::SettingsServer>,
     run: Option<Run<F>>,
 }
 
+impl<F: FastRun> Debug for Solver<F> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Solver")
+            .field("fast_run", &self.fast_run)
+            .field("options", &self.options)
+            .field("run", &self.run)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<F: FastRun + Default> Default for Solver<F> {
+    fn default() -> Self {
+        Self::with(F::default())
+    }
+}
+
 impl Solver {
-    /// The reference solver before its first run.
+    /// The reference solver before its first run, braking toward the end of each cell.
     pub fn new() -> Self {
         Self::default()
     }
 }
 
 impl<F: FastRun> Solver<F> {
-    /// A solver before its first run, driving its fast run as `fast_run` says.
-    pub const fn with(fast_run: F) -> Self {
+    /// A solver before its first run, driving its fast run as `fast_run` says, with the default options.
+    pub fn with(fast_run: F) -> Self {
+        Self::with_options(fast_run, Options::default())
+    }
+
+    /// A solver before its first run, driving its fast run as `fast_run` says and searching with `options`; its
+    /// settings start at them.
+    pub fn with_options(fast_run: F, options: Options) -> Self {
+        let values = settings::Values {
+            per_cell_braking: options.per_cell_braking,
+        };
         Self {
             fast_run,
+            options,
+            settings: settings::served(values),
             run: None,
         }
     }
@@ -122,6 +176,11 @@ struct Run<F: FastRun> {
     driving: Driving,
     /// The cell the robot was in at the last tick.
     cell: Cell,
+    /// The robot came too fast for the turn its route takes next and stops in the route's last cell, to turn on the
+    /// spot there.
+    stopping_to_turn: bool,
+    /// How the solver searches.
+    options: Options,
     /// The fast run's plan: how many moves it has and how long it should take, in seconds.
     planned: Option<(usize, f32)>,
     /// How the fast run is driven.
@@ -134,6 +193,7 @@ impl<F: FastRun> MicromouseSolver for Solver<F> {
     }
 
     fn init(&mut self, config: &ConfigOwned) -> Result<(), SolverFault> {
+        self.options.per_cell_braking = settings::values(&self.settings).per_cell_braking;
         let map = WallMap::new(config.maze_width, config.maze_height)
             .without_posts(&config.absent_posts)
             .ok_or(SolverFault::Unsupported)?;
@@ -156,6 +216,8 @@ impl<F: FastRun> MicromouseSolver for Solver<F> {
             route: Route::at(config.start),
             driving: SEARCH.within_grip(&geometry),
             cell: config.start,
+            stopping_to_turn: false,
+            options: self.options,
             planned: None,
             fast_run: self.fast_run.clone(),
         });
@@ -177,6 +239,10 @@ impl<F: FastRun> MicromouseSolver for Solver<F> {
             .as_ref()
             .map_or(Cell { col: 0, row: 0 }, |run| run.route.next())
     }
+
+    fn settings(&mut self) -> Option<&mut dyn Module> {
+        Some(settings::module(&mut self.settings))
+    }
 }
 
 impl<F: FastRun> Run<F> {
@@ -185,17 +251,22 @@ impl<F: FastRun> Run<F> {
         let pose = Pose::of(frame);
         self.note_cell(&pose);
         sense::observe(&mut self.map, &self.geometry, &pose, &frame.ranges);
+        let motion = Motion {
+            forward: frame.odometry.forward_speed,
+            lateral_mps: mps(frame.odometry.lateral_speed),
+            slipping: frame.slipping,
+        };
 
         match self.phase {
             Phase::Idle | Phase::Exploring => {
                 let goals = self.goals.clone();
-                self.extend_route(&goals, &pose);
+                self.extend_route(&goals, &pose, &motion);
                 if goals.contains(&self.route.last()) {
                     self.phase = Phase::Returning;
                 }
             }
             Phase::Returning => {
-                self.extend_route(&[self.start], &pose);
+                self.extend_route(&[self.start], &pose, &motion);
                 if self.route.is_finished() && self.route.last() == self.start {
                     self.plan_fast_run(&pose)?;
                 }
@@ -219,12 +290,11 @@ impl<F: FastRun> Run<F> {
         if self.phase == Phase::Done {
             return Ok((Command::Stop, "Done: fast run over".to_owned()));
         }
+        if !self.options.per_cell_braking {
+            let arrival = self.arrival();
+            self.route.arrive(arrival);
+        }
 
-        let motion = Motion {
-            forward: frame.odometry.forward_speed,
-            lateral_mps: mps(frame.odometry.lateral_speed),
-            slipping: frame.slipping,
-        };
         let fast_run = &mut self.fast_run;
         let (command, doing) = self.route.drive(
             &self.geometry,
@@ -250,8 +320,16 @@ impl<F: FastRun> Run<F> {
     /// Adds cells to the route toward the nearest of `targets` while its last cell's walls are all seen.
     ///
     /// Each cell added is the neighbour of the last nearest the targets by flood fill, with unseen walls taken as
-    /// open, through a wall seen to be open. A route that has reached a target stays there.
-    fn extend_route(&mut self, targets: &[Cell], pose: &Pose) {
+    /// open, through a wall seen to be open. A route that has reached a target stays there. Without
+    /// [`Options::per_cell_braking`], the robot may come too fast for a turn it did not expect; the route then waits
+    /// until the robot stands in its last cell, from where it turns on the spot.
+    fn extend_route(&mut self, targets: &[Cell], pose: &Pose, motion: &Motion) {
+        if self.stopping_to_turn {
+            if !self.route.is_finished() {
+                return;
+            }
+            self.stopping_to_turn = false;
+        }
         while self.route.cells_ahead() < PLAN_AHEAD_CELLS {
             let end = self.route.last();
             if targets.contains(&end) || !self.map.is_known(end) {
@@ -265,7 +343,41 @@ impl<F: FastRun> Run<F> {
             let Some(next) = self.map.next_cell(end, heading, &distances) else {
                 return;
             };
+            let speed_mps = mps(motion.forward);
+            if !self.options.per_cell_braking
+                && !self
+                    .route
+                    .can_drive_on_to(next, &self.geometry, pose, speed_mps, &self.driving)
+            {
+                self.stopping_to_turn = true;
+                return;
+            }
             self.route.push(next);
+        }
+    }
+
+    /// How the robot drives up to the end of its route while it searches or returns without
+    /// [`Options::per_cell_braking`].
+    ///
+    /// It slows for a corner in the last cell only where it may turn there: where the cell is not seen whole, and
+    /// the flood fill would turn there if every wall of the cell not seen were open. In a cell seen whole it either
+    /// drives on, the route going on, or stops at the centre first.
+    fn arrival(&self) -> Arrival {
+        let targets: &[Cell] = match self.phase {
+            Phase::Returning => std::slice::from_ref(&self.start),
+            _ => &self.goals,
+        };
+        let end = self.route.last();
+        if targets.contains(&end) || self.map.is_known(end) {
+            return Arrival::NoTurn;
+        }
+        let Some(heading) = self.route.end_heading() else {
+            return Arrival::MayTurn;
+        };
+        let distances = self.map.flood(targets);
+        match self.map.hopeful_next_cell(end, heading, &distances) {
+            Some(next) if Dir::between(end, next) == Some(heading) => Arrival::NoTurn,
+            _ => Arrival::MayTurn,
         }
     }
 

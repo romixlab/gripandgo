@@ -5,6 +5,7 @@
 
 mod client;
 mod demo;
+mod settings;
 
 use crate::contract::ConvertError;
 use client::Client;
@@ -20,6 +21,7 @@ use tokio::sync::oneshot;
 use wire_weaver_client::CallError;
 
 pub use demo::BuiltinDemoSolver;
+pub use settings::{Setting, SettingKind, SettingValue, SettingsError, SolverSettings};
 
 /// The longest a solver may take to answer one call, in milliseconds.
 pub const CALL_TIME_MS_MAX: u64 = 2_000;
@@ -44,6 +46,8 @@ pub enum SolverError {
     StatusTooLong(usize),
     /// The solver answered with a command this simulator doesn't know.
     UnknownCommand,
+    /// A setting could not be read or written.
+    Settings(SettingsError),
 }
 
 impl std::fmt::Display for SolverError {
@@ -64,6 +68,7 @@ impl std::fmt::Display for SolverError {
             Self::UnknownCommand => {
                 f.write_str("the solver answered with a command this simulator doesn't know")
             }
+            Self::Settings(e) => e.fmt(f),
         }
     }
 }
@@ -76,8 +81,14 @@ impl std::error::Error for SolverError {
             Self::Convert(e) => Some(e),
             Self::Fault(e) => Some(e),
             Self::Call(e) => Some(e),
-            Self::StatusTooLong(_) | Self::UnknownCommand => None,
+            Self::StatusTooLong(_) | Self::UnknownCommand | Self::Settings(_) => None,
         }
+    }
+}
+
+impl From<SettingsError> for SolverError {
+    fn from(e: SettingsError) -> Self {
+        Self::Settings(e)
     }
 }
 
@@ -103,6 +114,10 @@ static IN_PROCESS_SERIAL: AtomicU64 = AtomicU64::new(0);
 pub struct SolverLink {
     client: Client,
     name: String,
+    /// The solver's settings, `None` for a solver without.
+    settings: Option<SolverSettings>,
+    /// Whether a run is on: from `init` to `end`.
+    in_run: bool,
     /// The server of a solver served in this process, on a runtime of its own so a solver that hangs can't hold up
     /// the client's timeout; dropping the sender stops it.
     #[expect(dead_code, reason = "held only to be dropped with the link")]
@@ -174,9 +189,16 @@ impl SolverLink {
                     .read(),
             )
             .map_err(|e| SolverError::Call(CallError::Client(e)))?;
+        let settings = {
+            // the mount view follows its slot on this runtime
+            let _entered = runtime.enter();
+            read_settings(&client)?
+        };
         Ok(Self {
             client,
             name,
+            settings,
+            in_run: false,
             served,
             keep: None,
             runtime,
@@ -195,18 +217,84 @@ impl SolverLink {
         &self.name
     }
 
+    /// The solver's settings, `None` for a solver without: a solver of contract version w1.1 or older has none.
+    pub fn settings(&self) -> Option<&SolverSettings> {
+        self.settings.as_ref()
+    }
+
+    /// Sets the solver's setting `name` to `text` (`true`, `Fast`, `0.7 m/s`), for the runs from the next `init` on.
+    /// Ends the run that is on first.
+    ///
+    /// # Errors
+    ///
+    /// The solver has no such setting, `text` is not a value of it, or the solver refuses it.
+    pub fn set(&mut self, name: &str, text: &str) -> Result<(), SolverError> {
+        let Some(settings) = &self.settings else {
+            return Err(SettingsError::Unknown {
+                name: name.to_owned(),
+                known: vec![],
+            }
+            .into());
+        };
+        settings.check(name, text)?;
+        self.end()?;
+        let _entered = self.runtime.enter();
+        let settings = self.settings.as_ref().unwrap_or_else(|| unreachable!());
+        Ok(settings.write_text(name, text, call_time_max())?)
+    }
+
+    /// Every setting's value now, as text, in the order the solver declares them; empty without settings.
+    ///
+    /// # Errors
+    ///
+    /// A read fails.
+    pub fn setting_values(&self) -> Result<Vec<SettingValue>, SolverError> {
+        let Some(settings) = &self.settings else {
+            return Ok(vec![]);
+        };
+        let _entered = self.runtime.enter();
+        let mut values = Vec::with_capacity(settings.all().len());
+        for setting in settings.all() {
+            let text = settings.read_text(&setting.name, call_time_max())?;
+            values.push(SettingValue {
+                name: setting.name.clone(),
+                value: text,
+            });
+        }
+        Ok(values)
+    }
+
     /// Starts a run.
     ///
     /// # Errors
     ///
     /// The solver refuses the setup, or the call does not complete.
     pub fn init(&mut self, config: ConfigOwned) -> Result<(), SolverError> {
+        self.in_run = true;
         Ok(self.runtime.block_on(
             self.client
                 .init(config)
                 .with_timeout(call_time_max())
                 .call(),
         )?)
+    }
+
+    /// Ends the run that is on, so that the settings may change again; does nothing outside a run. A solver of
+    /// contract version w1.1 or older has no `end` and no settings, and is not called.
+    ///
+    /// # Errors
+    ///
+    /// The call does not complete.
+    pub fn end(&mut self) -> Result<(), SolverError> {
+        if !self.in_run || self.settings.is_none() {
+            self.in_run = false;
+            return Ok(());
+        }
+        self.runtime
+            .block_on(self.client.end().with_timeout(call_time_max()).call())
+            .map_err(|e| SolverError::Call(CallError::Client(e)))?;
+        self.in_run = false;
+        Ok(())
     }
 
     /// One tick: the solver's answer to `frame`.
@@ -240,6 +328,19 @@ impl SolverLink {
         let phase = phase.map_err(|e| SolverError::Call(CallError::Client(e)));
         Ok((checked(reply?)?, phase?))
     }
+}
+
+/// The settings `client`'s solver mounts, `None` for a solver without them.
+///
+/// # Errors
+///
+/// The solver serves settings this simulator can't read.
+fn read_settings(client: &Client) -> Result<Option<SolverSettings>, SolverError> {
+    // a solver of contract version w1.1 or older has no slot: the presence read fails, it has no settings
+    let Ok(view) = client.settings().and_then(|slot| slot.view_blocking()) else {
+        return Ok(None);
+    };
+    Ok(SolverSettings::read(view, call_time_max())?)
 }
 
 /// `reply`, unless its status is too long.

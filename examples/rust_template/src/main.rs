@@ -95,6 +95,10 @@ impl MicromouseSolver for StarterRustTemplate {
     fn phase(&self) -> Phase {
         self.phase
     }
+
+    // Settings, such as a top speed the simulator shows, sets between runs and records: declare them as a
+    // wire_weaver API in a crate of their own and return its server from `settings`. The reference solver does,
+    // with `examples/reference_settings` and `examples/reference_rust/src/settings.rs`.
 }
 
 fn main() -> Result<(), RunError> {

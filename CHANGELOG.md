@@ -18,6 +18,9 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Heading, pose and drive mode lanes start as icons over their data; the lane menu sets them back (GUI-19).
 - mmsim-gui's views are tiles to arrange, tab and close; the layout is kept across starts (GUI-20).
 - The Lag menu sets the sound device's period, 256 frames at start, and says what the device runs at (GUI-14).
+- Solvers declare typed settings over the contract's `settings` slot; each run records the values it used (SDK-8).
+- C and C++ solvers declare settings with `MM_SETTINGS`, a struct and a table of its fields (SDK-8).
+- The reference solver's `per_cell_braking` setting, on by default; off, it keeps its speed up a straight (SDK-8).
 
 ### Changed
 
@@ -25,6 +28,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - mmsim-gui's run keys are Run menu actions; messages show in the bottom bar, not a banner (GUI-20).
 - Kansei drift is its own solver, `kansei_rust`; the reference solver loses its kansei option (SDK-7).
 - Kansei redraws drifted corners as arcs and slides through them at up to 40 degrees (SDK-7).
+- C and C++ solvers build against ABI 4: `mm_settings` is a new optional export (SDK-1).
 - Live sound starts 25 ms behind the live edge, not 100 ms; it restarts past 100 ms, not 400 (GUI-14).
 - Runs of one tape lie one after another on its time axis; `mmsim sweep --run-gap-s` sets the gap (SIM-5).
 - mmsim-gui puts each restart after the run before, `--run-gap-s` apart; the maze view shows the run under the cursor (GUI-3).

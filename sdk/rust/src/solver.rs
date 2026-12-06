@@ -32,6 +32,14 @@ pub trait MicromouseSolver: Send {
     fn target(&self) -> Cell {
         Cell { col: 0, row: 0 }
     }
+
+    /// The solver's settings, served at the contract's `settings` slot: a generated server of the solver's settings
+    /// API wrapped in [`Linked`](crate::settings::Linked), see [`settings`](crate::settings). `None`, the default,
+    /// for a solver without settings. The same model for as long as the solver lives; the solver reads the values
+    /// in [init](Self::init).
+    fn settings(&mut self) -> Option<&mut dyn crate::settings::Module> {
+        None
+    }
 }
 
 /// One solver shared by every connection of a server.

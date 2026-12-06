@@ -8,6 +8,7 @@
 mod backend;
 mod run;
 mod serve;
+pub mod settings;
 mod solver;
 
 pub use mm_api;

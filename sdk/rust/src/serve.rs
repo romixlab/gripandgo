@@ -1,6 +1,7 @@
 //! The ways to serve a solver: each function runs one server until its shutdown future completes.
 
 use crate::backend::{SolverBackend, link};
+use crate::settings::{self, RunState};
 use crate::solver::SharedSolver;
 use std::future::Future;
 use std::path::Path;
@@ -45,8 +46,17 @@ impl std::error::Error for ServeError {
 }
 
 /// Makes each connection's backend around the one shared solver.
+///
+/// # Panics
+///
+/// The solver's settings model does not decode as an API bundle: a broken build of the solver.
 fn make(solver: SharedSolver) -> impl Fn(&Connection) -> SolverBackend {
-    move |connection: &Connection| SolverBackend::new(solver.clone(), connection)
+    let run = RunState::default();
+    move |connection: &Connection| {
+        let settings = settings::slot(&solver)
+            .expect("a generated settings server's model decodes as an API bundle");
+        SolverBackend::new(solver.clone(), run.clone(), settings, connection)
+    }
 }
 
 /// Serves `solver` in this process at the in-process `path` until `shutdown` completes.

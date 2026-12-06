@@ -8,7 +8,7 @@ use crate::observe::{PhysicsStep, SessionObserver, SolverTick};
 use crate::physics::{Drive, PhysicsState, RobotProfile, step_vehicle_physics};
 use crate::quantity::{Acceleration, Angle, Position, Speed, Time, YawRate};
 use crate::sensor::sample_sensors;
-use crate::solver::{SolverError, SolverLink};
+use crate::solver::{SettingValue, SolverError, SolverLink};
 use exact_units::Fixed;
 use serde::{Deserialize, Serialize};
 
@@ -142,6 +142,9 @@ pub struct RunSummary {
     pub slip_fraction: f32,
     pub collision_count: u32,
     pub sensor_ticks: u64,
+    /// The solver's settings the run used, in the order the solver declares them; empty for a solver without.
+    #[serde(default)]
+    pub solver_settings: Vec<SettingValue>,
 }
 
 /// What one physics step did, as [`SimulationSession::tally_step`] counts it.
@@ -171,6 +174,8 @@ pub struct SimulationSession {
     pub cad: CadModel,
     pub settings: SimSettings,
     pub algorithm_name: String,
+    /// The solver's settings this run uses, in the order the solver declares them; empty for a solver without.
+    pub solver_settings: Vec<SettingValue>,
 
     solver: SolverLink,
     pub state: PhysicsState,
@@ -226,6 +231,8 @@ impl SimulationSession {
                 std::f32::consts::PI
             };
 
+        // read before `init`: the values the run starts with, and keeps to its end
+        let solver_settings = solver.setting_values()?;
         solver.init(contract::config(&maze, &robot, &cad, &settings)?)?;
         let algorithm_name = solver.name().to_owned();
 
@@ -241,6 +248,7 @@ impl SimulationSession {
             cad,
             settings,
             algorithm_name,
+            solver_settings,
             solver,
             state,
             last_drive: Drive::Twist {
@@ -265,6 +273,11 @@ impl SimulationSession {
             moving_steps: 0,
             slipping_steps: 0,
         })
+    }
+
+    /// The solver: its name and settings.
+    pub fn solver(&self) -> &SolverLink {
+        &self.solver
     }
 
     /// The solver, to run it again in another session.
@@ -543,6 +556,7 @@ impl SimulationSession {
             slip_fraction,
             collision_count: self.state.collision_count,
             sensor_ticks: self.sensor_ticks,
+            solver_settings: self.solver_settings.clone(),
         }
     }
 }

@@ -28,6 +28,8 @@ fn layout() -> Vec<(String, usize)> {
     fields!(out, MmSensorFrame: tick, time_us, ranges, walls, slipping, wall_contact, in_goal, imu, odometry);
     fields!(out, MmCommand: mode, steer_urad, speed_um_per_s, yaw_rate_urad_per_s, left_um_per_s, right_um_per_s,
         accel_mm_per_s2, status);
+    fields!(out, MmSetting: name, doc, kind, offset, min, max, choices);
+    fields!(out, MmSettings: values, size_bytes, count, settings);
     out
 }
 

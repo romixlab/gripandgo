@@ -5,6 +5,7 @@
 #define MICROMOUSE_CPP_HPP
 
 #include "micromouse_api.h"
+#include <cstddef>
 #include <memory>
 
 namespace mm {
@@ -23,7 +24,28 @@ public:
     virtual MmPhase phase() const { return MM_PHASE_IDLE; }
     /** The cell the solver heads for at this tick. */
     virtual MmCell target() const { return MmCell{0, 0}; }
+    /**
+     * The solver's settings: a member struct described with `mm::settings_of`; nullptr, the default, for none. The
+     * simulator writes the struct between runs; `init` reads it.
+     */
+    virtual const MmSettings* settings() { return nullptr; }
 };
+
+/**
+ * The settings of the struct `values` with the MM_SETTING_ entries of `table`, both living as long as the solver:
+ *
+ *     struct Settings { bool per_cell_braking = true; } settings_;
+ *     const MmSettings* settings() override {
+ *         static const MmSetting table[] = {MM_SETTING_BOOL(settings_, per_cell_braking, "Brake in each cell.")};
+ *         static const MmSettings described = mm::settings_of(settings_, table);
+ *         return &described;
+ *     }
+ */
+template <typename Values, std::size_t N>
+MmSettings settings_of(Values& values, const MmSetting (&table)[N]) {
+    return MmSettings{static_cast<void*>(&values), static_cast<uint32_t>(sizeof(Values)), static_cast<uint32_t>(N),
+                      table};
+}
 
 /** The one instance of `SolverType`, made on first use. */
 template <typename SolverType>
@@ -47,6 +69,7 @@ SolverType& instance() {
     extern "C" uint32_t mm_phase(void) {                                                     \
         return static_cast<uint32_t>(mm::instance<SolverType>().phase());                    \
     }                                                                                        \
-    extern "C" MmCell mm_target(void) { return mm::instance<SolverType>().target(); }
+    extern "C" MmCell mm_target(void) { return mm::instance<SolverType>().target(); }        \
+    extern "C" const MmSettings* mm_settings(void) { return mm::instance<SolverType>().settings(); }
 
 #endif /* MICROMOUSE_CPP_HPP */

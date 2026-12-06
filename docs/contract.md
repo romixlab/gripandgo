@@ -12,6 +12,7 @@ A run makes two kinds of calls:
 
 1. `init(config)`, once before the first tick. The `Config` holds the maze's size, start and goal cells, the cell size, the tick period, the robot's build and the posts the maze lacks. It holds no walls: the solver finds them with its sensors.
 2. `step(frame)`, once per sensor tick, 50 times a second by default. The `SensorFrame` holds the five rangefinders, the wall flags, the gyroscope and accelerometer, and the wheel odometry. The solver answers with a `Reply`: a drive `Command` and a status line for people.
+3. `end()`, once after the last tick: the run is over. A host of contract version w1.1 or older never calls it.
 
 The robot's build gives its size, mass, tyre friction, the motors' largest force and the body's yaw moment of inertia. From these a solver works out how hard the robot can turn: the motors push the wheels apart with a couple of `motor_force_max * wheel_track / 2`, and the yaw inertia turns that couple into a yaw acceleration. A host of contract version w1.0 sends no motor force or inertia, and a solver reads both as 0.
 
@@ -95,6 +96,18 @@ On the wire each of them is the same integer as a plain `i32`. The quantity and 
 
 The simulator computes in floats and converts at the edge of the contract. It rounds to the nearest step, and a tie goes to the even neighbour. A solver therefore sees the same integers on every machine and in every language.
 
+## A solver's settings
+
+A solver may have settings: values a person picks before a run, such as how fast it explores or whether it brakes in every cell. A setting is configuration that a real robot could have too, never a part of the simulation.
+
+A solver declares its settings as an API of their own: a wire_weaver API root of `rw` properties, each with its name, its type, its default and a doc comment that says what it does. A number's type is a `ww_si` quantity with a range, such as a speed between 0.1 and 3 m/s; a choice among names is an enum; a switch is a `bool`. The solver serves that API at the contract's `settings` slot, a wire_weaver mount (contract version w1.2). A solver without settings leaves the slot empty.
+
+The simulator reads the slot when it connects. Its introspection gives each setting's name, type, range and doc, and a read of each property gives the default. From that, `mmsim-gui` builds a form and `mmsim run --set NAME=VALUE` checks what it is given. The simulator writes the values a run asks for before `init`, and the run's recording keeps them.
+
+Settings change between runs only. The solver reads its settings in `init`, and keeps those values until `end`. A write between `init` and `end` is refused with `Busy`, so a run uses one set of values from its first tick to its last.
+
+A Rust solver declares its settings as a wire_weaver API in a crate of its own (`examples/reference_settings`) and serves them with a server generated in the solver's crate (`examples/reference_rust/src/settings.rs`); wire_weaver generates a server only outside the API's crate. `MicromouseSolver::settings` hands the server to the SDK. A C or C++ solver lists its settings in a table instead; see [Settings in C](#settings-in-c).
+
 ## Where a solver runs
 
 `mmsim` and `mmsim-gui` take a solver as a path and start it in a process of its own. A crash or a hang in the solver then ends that process and leaves the simulator running. The simulator and the solver process talk over a local socket, a Unix domain socket in the user's runtime directory.
@@ -174,6 +187,32 @@ The header carries the same contract as `mm_api`, as plain C structs. Each field
 
 For example, `mm_to_micro(0.75f, &speed)` sets `speed` to 750 000 µm/s, and `mm_urad_to_deg(frame->imu.yaw_urad)` gives the heading in degrees. The conversions come from `sdk/c/sw_requantize.c`, which the simulator compiles and links with every C and C++ solver.
 
+### Settings in C
+
+A C solver keeps its settings in a struct of its own, whose initializer holds the defaults, and describes each field with an `MM_SETTING_` entry. `MM_SETTINGS` exports the table as the optional function `mm_settings`; a solver without it has no settings.
+
+```c
+static struct {
+    int32_t cruise_speed_um_per_s;
+    bool centering;
+} settings = {700000, true};
+
+MM_SETTINGS(settings,
+    MM_SETTING_SPEED(settings, cruise_speed_um_per_s, 200000, 2000000, "Speed down an open corridor."),
+    MM_SETTING_BOOL(settings, centering, "Steer toward the middle between two side walls."))
+```
+
+| Entry | Field | Value |
+|---|---|---|
+| `MM_SETTING_BOOL` | `bool` | On or off |
+| `MM_SETTING_COUNT` | `int32_t` | A number without a unit, `min` to `max` |
+| `MM_SETTING_CHOICE` | `uint8_t` | The index of one of the names in a `NULL`-terminated array |
+| `MM_SETTING_LENGTH`, `_SPEED`, `_ACCEL` | `int32_t` | µm, µm/s, mm/s², `min` to `max` |
+| `MM_SETTING_ANGLE`, `_YAW_RATE`, `_PERIOD` | `int32_t` | µrad, µrad/s, µs, `min` to `max` |
+| `MM_SETTING_RATIO` | `int32_t` | Thousandths, `min` to `max` |
+
+The setting takes the field's name without the unit its kind names last: the field `cruise_speed_um_per_s` is the setting `cruise_speed`, set in m/s with `--set cruise_speed=0.9`. The solver host checks the table when it loads the library and refuses a broken one, naming the setting. It writes the struct between runs only, before `mm_init`, so the solver reads its settings in `mm_init` and the struct does not change during a run.
+
 ## Writing a solver in C++
 
 A C++ solver subclasses `mm::Solver` from `sdk/c/micromouse_cpp.hpp` and exports it with `MM_EXPORT_CPP_SOLVER`. The macro writes the C exports, all of which call one instance of the class. That instance lives as long as the library, and `init` starts each run over. Start from `examples/cpp_template/template.cpp`.
@@ -196,6 +235,8 @@ MM_EXPORT_CPP_SOLVER(WallFollower)
 ```
 
 `phase()` and `target()` are virtual too, with defaults for a solver that does not report them.
+
+A C++ solver declares settings by overriding `settings()`: it describes a member struct with the same `MM_SETTING_` entries as in C, and `mm::settings_of` joins the struct and the table; see `examples/cpp_template/template.cpp`.
 
 ## Writing a solver in Rust
 

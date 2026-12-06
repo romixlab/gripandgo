@@ -27,7 +27,7 @@
 //! | `solver.phase`, `solver.status`, `drive.mode` | state | the solver's phase, its status line, the command's drive mode ([`DriveMode`]) |
 //! | `events.slipping`, `events.wall_contact` | spans | the tyres slide ([`FLAG_SLIPPING`], a warning); the chassis touches a wall ([`FLAG_WALL_CONTACT`], an error) |
 //! | `maze.cell`, `maze.goal`, `run.done` | instants | a cell entered, the first goal arrival, the end of the run ([`RunEnd`]) |
-//! | `run.maze`, `run.robot`, `run.cad`, `run.summary` | state, instant | the maze, the robot profile, its CAD model and the run summary |
+//! | `run.maze`, `run.robot`, `run.cad`, `run.settings`, `run.summary` | state, instant | the maze, the robot profile, its CAD model, the solver's settings and the run summary |
 //!
 //! Every events item but the status line and the spans is a typed `shrink_wrap` value: the contract's `Cell` and
 //! `Phase`, and `mm-core`'s run records ([`mm_core::record`]). Each run carries the API bundles that describe them,
@@ -58,7 +58,9 @@ use eventfull_time::{Clock, ClockKey, ClockOrigin, ClockSpan, Rate};
 use mm_api::{Cell, Phase, SensorFrame};
 use mm_core::observe::{PhysicsStep, SessionObserver, SolverTick};
 use mm_core::physics::PhysicsState;
-use mm_core::record::{CadOwned, DriveMode, MazeOwned, RobotOwned, RunEnd, SummaryOwned};
+use mm_core::record::{
+    CadOwned, DriveMode, MazeOwned, RobotOwned, RunEnd, SolverSettingsOwned, SummaryOwned,
+};
 use mm_core::sim::SimulationSession;
 use tracks::{CommandFields, Payload, Scalar, SeriesTable, Shape, Wires};
 use ww_api::prelude::SerializeShrinkWrapOwned;
@@ -393,6 +395,7 @@ struct Events {
     maze: EventsWriter,
     robot: EventsWriter,
     cad: EventsWriter,
+    settings: EventsWriter,
     summary: EventsWriter,
     done: EventsWriter,
     phase: EventsWriter,
@@ -412,6 +415,11 @@ impl Events {
             maze: run.events(&["run", "maze"], record("record::Maze"), Shape::State)?,
             robot: run.events(&["run", "robot"], record("record::Robot"), Shape::State)?,
             cad: run.events(&["run", "cad"], record("record::Cad"), Shape::State)?,
+            settings: run.events(
+                &["run", "settings"],
+                record("record::SolverSettings"),
+                Shape::State,
+            )?,
             summary: run.events(
                 &["run", "summary"],
                 record("record::Summary"),
@@ -556,6 +564,8 @@ impl RunRecorder {
         self.events.robot.push(zero, zero, 0, &robot)?;
         let cad = CadOwned::of(&session.cad)?.to_ww_bytes_owned()?;
         self.events.cad.push(zero, zero, 0, &cad)?;
+        let settings = SolverSettingsOwned::of(&session.solver_settings).to_ww_bytes_owned()?;
+        self.events.settings.push(zero, zero, 0, &settings)?;
         self.physics.push(&session.state)?;
         self.physics_flags.push(&session.state)?;
         let cell = session
