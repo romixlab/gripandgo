@@ -2228,6 +2228,7 @@ dependencies = [
  "eventfull_time",
  "eventfull_timeline",
  "eventfull_view",
+ "hex",
  "mm-builtin",
  "mm-core",
  "mm-launch",

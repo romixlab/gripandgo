@@ -1,6 +1,7 @@
 mod follow;
 mod period;
 mod play;
+mod saved;
 
 use crate::app::MicromouseGuiApp;
 use crate::presets::select_solver;

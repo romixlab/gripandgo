@@ -572,18 +572,24 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     as tabs on its left and Telemetry on its right. View → Reset layout brings it back.
   - The layout and the shell's settings are kept across starts in eframe's storage. A layout saved by an app with
     other views (the Playback and Sound views before the bottom bar held their controls) opens as the default.
+  - The timeline's layout is kept beside it, one for every tape since lanes are keyed by track identity: the lanes and
+    their looks, the groups, the window and the follow style. It is stored as eventfull's `wire_weaver` bytes under
+    their wire version. One of another wire line, or damaged, starts from the default, and the bottom bar says so.
+    A lane a loaded layout holds keeps its form; one it does not hold starts as the app sets it (GUI-19).
   - The bottom bar holds the run's controls: Play or Pause, Reset, Step (Shift+click: one physics step), the
     speed's choice (the presets 0.25x to 10x and any speed the keys set), Position with the scrubber, the run time
     and the run's length, and Sound (GUI-14, GUI-17) with its settings. Each says what it does and its keys.
   - Play, reset, steps and speed are actions of the Run menu with their keys; they are disabled, saying why, while
     a file dialog is open. A message the app has for the person goes to the bottom bar. The light theme is off,
     saying why: the app draws in eventfull's dark look only.
-  - Where: `crates/mm-gui/src/views/mod.rs`, `views/bar.rs` (the bottom bar's controls), `app.rs` (`save`),
-    `panels.rs` (`render_ui`).
+  - Where: `crates/mm-gui/src/views/mod.rs` (`save_state`), `views/bar.rs` (the bottom bar's controls), `app.rs`
+    (`save`), `timeline/saved.rs`, `panels.rs` (`render_ui`).
   - Tested: `the_default_layout_shows_every_view`, `a_closed_view_opens_again_as_it_was`,
     `the_layout_is_kept_across_a_restart`, `a_layout_saved_with_the_playback_and_sound_views_opens_as_the_default`,
     `the_bottom_bar_plays_steps_and_resets_the_run`, `the_bottom_bar_sets_the_speed_and_shows_the_speed_a_key_set`,
-    `the_bottom_bar_s_scrubber_puts_the_run_at_a_step`, and the app's other tests in the shell.
+    `the_bottom_bar_s_scrubber_puts_the_run_at_a_step`, `the_timeline_layout_is_kept_across_a_restart`,
+    `a_damaged_saved_layout_starts_from_the_default_and_says_so_once`, the `timeline::saved` tests, and the app's
+    other tests in the shell.
 - ✅ **GUI-18 solver-settings-form**
   - The Solver view's "Solver settings" form, built from what the solver declares (SDK-8): a checkbox for a switch,
     a list for a choice, a field with its unit for a number; each name's hover gives the setting's doc, and Reset

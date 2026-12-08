@@ -9,8 +9,10 @@
 
 pub(crate) mod link;
 mod looks;
+mod saved;
 
 pub(crate) use looks::maze_bounds;
+pub(crate) use saved::Unread;
 
 use crate::theme::THEME;
 use eframe::egui_wgpu::RenderState;
@@ -24,6 +26,7 @@ use eventfull_timeline::window::Marker;
 use eventfull_view::arrange::NarrowRuler;
 use eventfull_view::{CursorBy, LayoutOwned, PlaySource, Speed, ViewState, Window, WindowError};
 use std::sync::Arc;
+use ww_api::prelude::shrink_wrap;
 
 /// The seconds of the run the timeline shows at first.
 const WINDOW_S: f64 = 10.0;
@@ -92,6 +95,29 @@ impl TimelinePanel {
             run_marks: Vec::new(),
             error: None,
         }
+    }
+
+    /// The layout as it is saved between starts, with the window the view shows ([saved]).
+    pub(crate) fn save_layout(&mut self) -> Result<String, shrink_wrap::Error> {
+        self.view.to_layout(&mut self.layout);
+        saved::write(&self.layout)
+    }
+
+    /// Takes the layout [`save_layout`](Self::save_layout) gave, its window too. One that does not read leaves the
+    /// panel as it is.
+    pub(crate) fn load_layout(&mut self, saved: &str) -> Result<(), Unread> {
+        let layout = saved::read(saved)?;
+        self.view.apply_layout(&layout).map_err(Unread::Window)?;
+        self.layout = layout;
+        // a lane it does not hold yet starts as the app sets it
+        self.paired = false;
+        Ok(())
+    }
+
+    /// The span of the timeline's window, in seconds, for a test to read.
+    #[cfg(test)]
+    pub(crate) fn window_span_s(&self) -> f64 {
+        self.view.window().span_s()
     }
 
     /// Marks the start of each run of the tape, `starts` in the order the runs lie on the time axis.

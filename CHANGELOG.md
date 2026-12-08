@@ -18,6 +18,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Heading, pose and drive mode lanes start as icons over their data; the lane menu sets them back (GUI-19).
 - mmsim-gui's views are tiles to arrange, tab and close; the layout is kept across starts (GUI-20).
 - The Lag menu sets the sound device's period, 256 frames at start, and says what the device runs at (GUI-14).
+- mmsim-gui keeps the timeline's layout across starts: lanes, groups, window and follow style (GUI-20).
 - Solvers declare typed settings over the contract's `settings` slot; each run records the values it used (SDK-8).
 - C and C++ solvers declare settings with `MM_SETTINGS`, a struct and a table of its fields (SDK-8).
 - The reference solver's `per_cell_braking` setting, on by default; off, it keeps its speed up a straight (SDK-8).

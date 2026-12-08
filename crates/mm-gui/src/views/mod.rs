@@ -160,6 +160,9 @@ const DARK_ONLY: &str = "The app draws in the timeline's dark look only";
 /// has no Playback and Sound views; their controls sit on the bottom bar.
 const LAYOUT_VERSION: u32 = 1;
 
+/// The storage key of the timeline's layout, one for every tape: its lanes are keyed by track identity.
+pub(crate) const TIMELINE_LAYOUT_KEY: &str = "mmsim-gui.timeline-layout";
+
 /// The shell's options: the app's name, its build, views, actions and default layout, the colours of the
 /// timeline's dark look.
 pub(crate) fn options() -> ShellOptions {
@@ -196,7 +199,7 @@ fn default_layout() -> Layout {
 }
 
 impl MicromouseGuiApp {
-    /// The shell on `ctx`, its layout and settings restored from `load` when given.
+    /// The shell on `ctx`, its layout and settings and the timeline's layout restored from `load` when given.
     pub(crate) fn open_shell(
         &mut self,
         ctx: &egui::Context,
@@ -217,7 +220,28 @@ impl MicromouseGuiApp {
         let actions = shell.actions_mut();
         // spirit-level: allow(U0005) the Err is the reason, shown on the action's menu entry
         actions.set_enabled(ve_app::THEME, Err(DARK_ONLY.into()));
+        let saved = load.and_then(|l| l.get_string(TIMELINE_LAYOUT_KEY));
+        if let Some(Err(why)) = saved.map(|s| self.timeline.load_layout(&s)) {
+            let text = format!(
+                "The timeline starts with its default layout: the saved one does not read, {why}"
+            );
+            shell.messages().push(Message::new(Tone::Warn, text));
+        }
         self.shell = Some(shell);
+    }
+
+    /// Saves the shell's layout and settings and the timeline's layout into `store`.
+    pub(crate) fn save_state(&mut self, store: &mut dyn ve_app::ve_shell::Save) {
+        if let Some(shell) = &mut self.shell {
+            shell.save(store);
+        }
+        match self.timeline.save_layout() {
+            Ok(saved) => store.set_string(TIMELINE_LAYOUT_KEY, saved),
+            Err(e) => {
+                let why = format!("Cannot save the timeline's layout: {e:?}");
+                self.banner_message = Some((why, true));
+            }
+        }
     }
 
     /// Draws the shell with the views and the bottom bar's run controls into the root `ui`, then runs the actions

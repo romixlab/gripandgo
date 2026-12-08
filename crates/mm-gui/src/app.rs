@@ -458,9 +458,7 @@ impl eframe::App for MicromouseGuiApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        if let Some(shell) = &mut self.shell {
-            shell.save(&mut ve_app::host::EframeSave(storage));
-        }
+        self.save_state(&mut ve_app::host::EframeSave(storage));
     }
 
     fn persist_egui_memory(&self) -> bool {
