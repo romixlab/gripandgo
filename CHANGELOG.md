@@ -28,6 +28,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- Takes eventfull 0.83.0: the timeline's gear sets follow to Scroll, Page or Sweep; scrolling hides fast dots (GUI-3).
 - Sliding tyres pull along each wheel's contact-patch slip with kinetic grip; power-over slides hold 50 to 60 degrees (SIM-15).
 - **Breaking:** Takes eventfull 0.82.1 and ww_tape 0.28.0: older tapes no longer open (GUI-3).
 - Takes eventfull 0.81.0 and ww_tape 0.27.1: recorded projects open with fewer reads (GUI-3).
