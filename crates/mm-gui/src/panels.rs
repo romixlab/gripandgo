@@ -574,14 +574,14 @@ impl MicromouseGuiApp {
         self.show_place(Place::At(t));
     }
 
-    /// Where the timeline's cursor goes: at the place shown, the tape's live edge in view while the run plays live;
-    /// the tape ends at the newest step of its newest run.
+    /// Where the timeline's cursor goes: at the place shown, kept in view while the run plays; the tape ends at the
+    /// newest step of its newest run.
     pub(crate) fn playhead(&self) -> Playhead {
         let at = self.shown.steps().map_or(Tick(0), |s| s.tick(self.place));
         Playhead {
             at,
             end: self.recording.end().unwrap_or(at).max(at),
-            live: self.playing && self.place == Place::Live && !self.edit_walls_mode,
+            playing: self.playing && !self.edit_walls_mode,
             stepped: self.stepped,
         }
     }

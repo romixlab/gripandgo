@@ -2,8 +2,9 @@
 //!
 //! The timeline and the trail share time on the `sim` clock ([link]). The runs of the tape lie one after another on
 //! it, each track one lane across them, a numbered marker at each run's start. The app puts the timeline's cursor at
-//! the frame it shows and keeps the cursor in view while the run plays live, at the tape's live edge; a cursor the person puts on
-//! the timeline scrubs the maze view to the frame there. The canvas reads the time under the pointer on the timeline
+//! the frame it shows and drives the timeline's transport as its playhead: follow keeps the cursor in view while the run
+//! plays, live at the tape's live edge or replaying the tape; a cursor the person puts on the timeline scrubs the maze
+//! view to the frame there. The canvas reads the time under the pointer on the timeline
 //! and the timeline's selection, and marks them on the trail.
 
 pub(crate) mod link;
@@ -21,12 +22,12 @@ use eventfull_timeline::theme::{Theme, install_fonts};
 use eventfull_timeline::widget::{Frame, Timeline};
 use eventfull_timeline::window::Marker;
 use eventfull_view::arrange::NarrowRuler;
-use eventfull_view::{CursorBy, LayoutOwned, ViewState, Window, WindowError};
+use eventfull_view::{CursorBy, LayoutOwned, PlaySource, Speed, ViewState, Window, WindowError};
 use std::sync::Arc;
 
 /// The seconds of the run the timeline shows at first.
 const WINDOW_S: f64 = 10.0;
-/// Where the live cursor stands while the run plays live: a fraction of the window from its start.
+/// Where the cursor stands while the run plays: a fraction of the window from its start.
 const FOLLOW_PLACE: f64 = 0.9;
 
 /// Where the app's playhead is.
@@ -36,10 +37,10 @@ pub(crate) struct Playhead {
     pub(crate) at: Tick,
     /// The newest tick of the tape's newest run: the end of the runs the timeline draws.
     pub(crate) end: Tick,
-    /// The run plays live: the cursor is kept in view.
-    pub(crate) live: bool,
-    /// The person stepped to `at` since the frame before: the cursor is kept in view as live, where follow holds the
-    /// view, or takes it back once `at` is in a view the person panned away.
+    /// The run plays, live or replaying the tape: follow keeps the cursor in view.
+    pub(crate) playing: bool,
+    /// The person stepped to `at` since the frame before: the cursor is kept in view as while playing, where follow
+    /// holds the view, or takes it back once `at` is in a view the person panned away.
     pub(crate) stepped: bool,
 }
 
@@ -55,8 +56,6 @@ pub(crate) struct TimelinePanel {
     theme: Theme,
     /// The playhead time last put on the cursor.
     shown: Option<Tick>,
-    /// The run played live last frame.
-    was_live: bool,
     /// The maze outline the widget's decoders draw pose icons in; none before the widget is made.
     bounds: Option<[f64; 4]>,
     /// The heading, pose and drive mode lanes were set to draw as icons and data where the person had not set them.
@@ -74,7 +73,10 @@ impl TimelinePanel {
         let anchor = AxisAnchor::new(clock.key(), Tick(0));
         let window = Window::new(anchor, 0.0, WINDOW_S).expect("a finite span over 0");
         let mut view = ViewState::new(clock, window).expect("the window fits the clock");
-        view.transport_mut()
+        let transport = view.transport_mut();
+        // the app plays the run and puts the playhead each frame
+        transport.set_source(PlaySource::Host);
+        transport
             .set_follow_place(FOLLOW_PLACE)
             .expect("a finite place");
         Self {
@@ -85,7 +87,6 @@ impl TimelinePanel {
             lanes: None,
             theme: THEME,
             shown: None,
-            was_live: false,
             bounds: None,
             paired: false,
             run_marks: Vec::new(),
@@ -214,34 +215,39 @@ impl TimelinePanel {
         Some(by_person)
     }
 
-    /// The cursor at the playhead when it moved, and kept in view while the run plays live or a step moved it: follow
-    /// takes the view again each time play goes live, or a step lands in the view.
+    /// The transport plays while the run does, and the cursor is at the playhead: follow keeps it in view while the run
+    /// plays, takes the view again each time play starts, and keeps a step in view as while playing.
     fn follow(&mut self, playhead: Playhead) {
-        if playhead.live
-            && !self.was_live
-            && let Err(e) = self.view.set_following(true)
-        {
-            self.error = Some(e.to_string());
+        let transport = self.view.transport_mut();
+        if playhead.playing != transport.playing().is_some() {
+            if playhead.playing {
+                // the app's own speed paces the playhead: the transport needs the direction alone
+                transport.play(Speed::FORWARD);
+            } else {
+                transport.pause();
+            }
         }
-        self.was_live = playhead.live;
-        if self.shown != Some(playhead.at) {
-            self.view.set_cursor(Some(playhead.at));
+        let moved = self.shown != Some(playhead.at);
+        let kept = if playhead.playing || moved {
             self.shown = Some(playhead.at);
-        }
-        let kept = if playhead.live {
-            self.view.follow_to(playhead.at)
-        } else if playhead.stepped {
-            self.keep_stepped(playhead.at)
+            self.view.drive(playhead.at)
         } else {
             Ok(())
         };
+        let kept = kept.and_then(|()| {
+            if playhead.stepped && !playhead.playing {
+                self.keep_stepped(playhead.at)
+            } else {
+                Ok(())
+            }
+        });
         if let Err(e) = kept {
             self.error = Some(e.to_string());
         }
     }
 
-    /// Keeps the cursor a step put at `at` in view as live follow does, where follow holds the view; a view the person
-    /// panned away stays where it is until `at` is in it, and follow then takes it back.
+    /// Keeps the cursor a step put at `at` in view as follow does while playing, where follow holds the view; a view
+    /// the person panned away stays where it is until `at` is in it, and follow then takes it back.
     fn keep_stepped(&mut self, at: Tick) -> Result<(), WindowError> {
         let transport = self.view.transport();
         if transport.holds() {

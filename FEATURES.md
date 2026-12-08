@@ -447,9 +447,12 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     step (1 ms). Step's tooltip says both and names the keys. As in a video editor, L steps forward and J
     back a sensor tick, Shift+L and Shift+J one physics step, and K plays and pauses; no shortcut acts while a text
     field has focus. The keys are the Run menu's actions (GUI-20).
-  - Stepping keeps the cursor in view as live play does: where follow holds the view, the cursor stays at the follow
-    place (90 % of the window). A view the person panned away stays where it is until a step puts the cursor in it;
-    follow then takes the view back.
+  - The app drives the timeline's transport: it plays while the run plays, live or replaying the tape, and the
+    cursor is its playhead. Follow keeps the cursor at the follow place (90 % of the window) while the run plays. A
+    pan or scrub lets go of the view; play or the follow button takes it back, and it follows from that frame on.
+  - Stepping keeps the cursor in view as play does: where follow holds the view, the cursor stays at the follow
+    place. A view the person panned away stays where it is until a step puts the cursor in it; follow then takes the
+    view back.
   - The time under the timeline's pointer is a ring on the trail, and a timeline selection draws its stretch of
     trail in white. The trail is thinned to the zoom, a point every 3 px.
   - Where: `crates/mm-gui/src/recording.rs`, `shown.rs` (the run read from the tape), `timeline/` (`link.rs` places
@@ -467,7 +470,8 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     `stepping_keeps_the_cursor_in_view_as_live_follow_does`, `while_live_no_series_lane_draws_past_the_live_line`,
     `a_restart_lies_after_the_run_before_it_and_the_cursor_shows_either`,
     `each_run_of_one_setup_is_a_run_of_the_project_kept_at_its_path`,
-    `every_live_frame_draws_each_lane_s_newest_sample`.
+    `every_live_frame_draws_each_lane_s_newest_sample`,
+    `play_or_the_follow_button_takes_a_view_moved_off_a_live_run_back`.
 - ✅ **GUI-7 eventfull-theme**
   - The whole app takes eventfull's dark theme, so every view looks like the timeline (GUI-20). egui's visuals come from eventfull's `Colors::DARK`: surfaces, raised fills, hairlines and ink levels.
     The red accent marks the selection and a run playing live.

@@ -1,3 +1,4 @@
+mod follow;
 mod period;
 mod play;
 
@@ -819,6 +820,11 @@ fn covered(app: &MicromouseGuiApp) -> Option<Tick> {
     store.covered(app.recording.newest()?, clock)
 }
 
+/// The run plays live, at the tape's live edge.
+fn plays_live(app: &MicromouseGuiApp) -> bool {
+    app.playing && app.place == Place::Live
+}
+
 /// The tick of the step the maze view shows.
 fn shown_tick(app: &MicromouseGuiApp) -> Option<Tick> {
     let step = app.shown.robot()?.step;
@@ -833,7 +839,7 @@ fn the_live_cursor_is_the_covered_edge_the_maze_view_shows() {
         app.advance(seconds);
         app.sync_shown();
         let head = app.playhead();
-        assert!(head.live, "the run plays live");
+        assert!(plays_live(&app), "the run plays live");
         assert_eq!(app.session.physics_steps(), newest);
         let newest_step = i64::try_from(newest).expect("a short run");
         assert_eq!(
@@ -857,11 +863,13 @@ fn the_live_cursor_is_the_covered_edge_the_maze_view_shows() {
 /// Frames a live run plays in the headless app, a display frame apart.
 const LIVE_FRAMES: u32 = 40;
 /// A window tall enough for a timeline of every lane, and that timeline's height.
-const TALL_H: f32 = 4000.0;
-const TIMELINE_TALL_H: f32 = 3600.0;
+pub(super) const TALL_H: f32 = 4000.0;
+pub(super) const TIMELINE_TALL_H: f32 = 3600.0;
 
 /// `app` in a headless window with a timeline tall enough for every lane, as if the person dragged its edge up.
-fn tall_harness(app: MicromouseGuiApp) -> egui_kittest::Harness<'static, MicromouseGuiApp> {
+pub(super) fn tall_harness(
+    app: MicromouseGuiApp,
+) -> egui_kittest::Harness<'static, MicromouseGuiApp> {
     let mut harness = egui_kittest::Harness::builder()
         .with_size(Vec2::new(SCREEN_W, TALL_H))
         .with_step_dt(1.0 / 60.0)
@@ -890,7 +898,7 @@ fn while_live_every_lane_holds_a_value_at_the_cursor() {
         harness.step();
         let app = harness.state_mut();
         let head = app.playhead();
-        assert!(head.live, "the run plays live");
+        assert!(plays_live(app), "the run plays live");
         let edge = covered(app).expect("the run is written up to an edge");
         assert!(head.at <= edge, "the live cursor never passes the edge");
         assert_eq!(head.at, edge, "the live cursor at the edge");
@@ -1154,7 +1162,7 @@ fn after_l_to_a_sensor_tick_the_sensor_lanes_show_its_sample() {
 }
 
 /// Where the timeline's cursor stands in its window: 0 at the start edge, 1 at the end.
-fn cursor_place(app: &mut MicromouseGuiApp) -> f64 {
+pub(super) fn cursor_place(app: &mut MicromouseGuiApp) -> f64 {
     let at = app.playhead().at;
     let view = app.timeline.view_mut();
     let w = view.window();
@@ -1745,7 +1753,7 @@ fn live_sound_plays_the_run_and_never_ahead_of_its_live_edge() {
             );
         }
     }
-    assert!(app.playhead().live, "the run played live");
+    assert!(plays_live(&app), "the run played live");
     assert!(
         taken > 60 * FRAME_SAMPLES,
         "the run's sound came out: {taken}"

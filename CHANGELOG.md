@@ -66,6 +66,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- After a pan or scrub, play and the follow button keep the timeline's cursor in view again, replaying too (GUI-3).
 - The hover card shrinks to its content on another lane; takes eventfull 0.82.4 (GUI-3).
 - Play after a pause moves the cursor from the next frame by its time, not standing, then jumping (GUI-1).
 - Live lanes draw their newest sample in its own frame, playing or stepping; takes eventfull 9055c2a1 (GUI-3).
