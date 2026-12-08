@@ -1678,7 +1678,7 @@ fn assert_icons_drawn(lane: &eventfull_view::icons::IconLane, label: &str, name:
 
 /// The demo app, paused, its sound played on a fake device of 48 kHz stereo that takes samples only when told, on a
 /// manual wall clock; the device and the clock.
-fn sounding_app() -> (
+pub(crate) fn sounding_app() -> (
     MicromouseGuiApp,
     Arc<eventfull_player::FakeAudioOut>,
     eventfull_view::ManualPlayClock,
@@ -2087,7 +2087,7 @@ fn the_sound_lane_holds_the_samples_heard() {
 }
 
 /// Past the memory bound the oldest kept sound is let go: what is held stays within the bound and the tracks being
-/// written, the lane starts later, and the Kept menu says how much went (SND-4, GUI-17).
+/// written, the lane starts later, and the sound popover says how much went (SND-4, GUI-17).
 #[test]
 fn the_kept_sound_stays_within_its_bound() {
     let mut app = demo_app();

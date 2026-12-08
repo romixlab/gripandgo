@@ -1,5 +1,5 @@
-//! The views' contents: the maze, robot and solver setup, the telemetry, the display options, the playback controls
-//! and the timeline; and each frame's work before the shell draws them.
+//! The views' contents: the maze, robot and solver setup, the telemetry, the display options and the timeline;
+//! and each frame's work before the shell draws them.
 
 use crate::app::MicromouseGuiApp;
 use crate::picker::{FilePickerModal, PickerPurpose};
@@ -21,20 +21,6 @@ use mm_core::sim::TrailColorMode;
 use mm_core::solver::{Setting, SettingKind};
 use mm_tape::{RobotAt, StepClock};
 use std::path::Path;
-
-/// The playback speeds the bar offers, with their labels.
-const SPEED_PRESETS: [(f32, &str); 6] = [
-    (0.25, "0.25x"),
-    (0.5, "0.5x"),
-    (1.0, "1x"),
-    (2.0, "2x"),
-    (5.0, "5x"),
-    (10.0, "10x"),
-];
-
-/// The room the scrubber leaves for its time readout, and the least width it takes.
-const SCRUB_LABEL_PT: f32 = 130.0;
-const SCRUB_MIN_PT: f32 = 80.0;
 
 /// How often the window looks for a solver being started.
 const STARTING_POLL: std::time::Duration = std::time::Duration::from_millis(50);
@@ -565,23 +551,6 @@ impl MicromouseGuiApp {
         });
     }
 
-    /// Play, reset and step, the speed and the scrubber.
-    pub(crate) fn playback(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            self.transport_buttons(ui);
-
-            ui.add_space(10.0);
-            ui.label(RichText::new("Speed:").size(12.0).color(C.ink3));
-            for &(spd, lbl) in &SPEED_PRESETS {
-                let active = (self.playback_speed - spd).abs() < 0.01;
-                if ui.selectable_label(active, lbl).clicked() {
-                    self.playback_speed = spd;
-                }
-            }
-        });
-        ui.horizontal(|ui| self.scrubber(ui));
-    }
-
     /// The timeline over the tape, its cursor at the place shown; a cursor the person puts there pauses the run and
     /// shows the step at its tick.
     pub(crate) fn show_timeline(&mut self, ui: &mut egui::Ui) {
@@ -615,75 +584,6 @@ impl MicromouseGuiApp {
             live: self.playing && self.place == Place::Live && !self.edit_walls_mode,
             stepped: self.stepped,
         }
-    }
-
-    /// Play or pause, reset and step.
-    fn transport_buttons(&mut self, ui: &mut egui::Ui) {
-        let play_label = if self.playing {
-            "⏸  Pause"
-        } else {
-            "▶  Play"
-        };
-        // the accent marks a run playing live, as it marks Live on the timeline
-        let play = if self.playing {
-            egui::Button::new(RichText::new(play_label).color(C.on_accent)).fill(C.accent)
-        } else {
-            egui::Button::new(RichText::new(play_label).color(C.ink))
-        };
-        if ui.add_sized([96.0, 32.0], play).clicked() {
-            self.play_pause();
-        }
-
-        if ui
-            .add_sized([68.0, 32.0], egui::Button::new("⏮ Reset"))
-            .clicked()
-        {
-            self.rebuild_simulation(false);
-        }
-
-        let settings = &self.session.settings;
-        let tick_ms = 1000.0 * settings.sensor_every_steps() as f32 / settings.physics_rate_hz();
-        let step_ms = 1000.0 / settings.physics_rate_hz();
-        let step_tip = format!(
-            "Advance to the next sensor tick ({tick_ms:.0} ms), key L; J steps back\nShift+click, Shift+L, Shift+J: one physics step ({step_ms:.0} ms)\nK plays and pauses"
-        );
-        if ui
-            .add_sized([64.0, 32.0], egui::Button::new("⏭ Step"))
-            .on_hover_text(step_tip)
-            .clicked()
-        {
-            if ui.input(|i| i.modifiers.shift) {
-                self.step_once();
-            } else {
-                self.step_tick();
-            }
-        }
-    }
-
-    /// The scrubber across the run's physics steps on the tape.
-    fn scrubber(&mut self, ui: &mut egui::Ui) {
-        let Some(steps) = self.shown.steps().filter(|s| s.newest > 0) else {
-            return;
-        };
-        let mut step = steps.step(self.place);
-        // the room in view, so a tile that scrolls sideways does not grow the scrubber with its content
-        let room = ui.clip_rect().right() - ui.cursor().left();
-        ui.spacing_mut().slider_width = (room - SCRUB_LABEL_PT).floor().max(SCRUB_MIN_PT);
-        if ui
-            .add(egui::Slider::new(&mut step, 0..=steps.newest).show_value(false))
-            .changed()
-        {
-            self.playing = false;
-            self.show_place(steps.scrubbed(step));
-        }
-        let cur_t = steps.clock.seconds_of(steps.step(self.place));
-        let max_t = steps.clock.seconds_of(steps.newest);
-        ui.label(
-            RichText::new(format!("{cur_t:.3}s / {max_t:.3}s"))
-                .monospace()
-                .size(11.5)
-                .color(C.ink3),
-        );
     }
 }
 

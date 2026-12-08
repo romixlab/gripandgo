@@ -4,6 +4,9 @@
 //! Each part of the window is a view of [`VIEWS`], drawn from the app's own state through [`Views`]. A view closed
 //! keeps its state, since the app holds it. The run's keys are actions of the shell's registry ([`ACTIONS`]): they
 //! sit in its *Run* menu with their keys, and a text field or a focused widget keeps the keys it types or moves with.
+//! The run's controls and the sound sit on the bottom bar ([`bar`]).
+
+mod bar;
 
 use crate::app::MicromouseGuiApp;
 use crate::theme::{self, C};
@@ -18,10 +21,6 @@ use ve_theme::{ColorSource, Tone};
 pub(crate) const MAZE_VIEW: &str = "maze_view";
 /// The timeline over the tape.
 pub(crate) const TIMELINE: &str = "timeline";
-/// Play, reset, step, the speed and the scrubber.
-pub(crate) const PLAYBACK: &str = "playback";
-/// The robot's sound and its kept recordings.
-pub(crate) const SOUND: &str = "sound";
 /// The maze's presets, files, generated ids and the wall editor.
 pub(crate) const MAZE: &str = "maze";
 /// The robot's preset, CAD model and physics.
@@ -45,18 +44,6 @@ pub(crate) const VIEWS: &[ViewInfo] = &[
         key: TIMELINE,
         title: "Timeline",
         about: "Every run of the tape, one lane per track; putting the cursor shows the step there.",
-        group_path: "Run",
-    },
-    ViewInfo {
-        key: PLAYBACK,
-        title: "Playback",
-        about: "Play, pause, reset and step the run, its speed, and the scrubber across its steps.",
-        group_path: "Run",
-    },
-    ViewInfo {
-        key: SOUND,
-        title: "Sound",
-        about: "The robot's sound while the run plays: on or off, volume, live lag and the recordings kept.",
         group_path: "Run",
     },
     ViewInfo {
@@ -169,6 +156,10 @@ const PICKER_OPEN: &str = "A file dialog is open";
 /// Why the shell's light and dark switch is off.
 const DARK_ONLY: &str = "The app draws in the timeline's dark look only";
 
+/// The version of the saved layout's views: a layout saved with another opens as the default layout. Version 1
+/// has no Playback and Sound views; their controls sit on the bottom bar.
+const LAYOUT_VERSION: u32 = 1;
+
 /// The shell's options: the app's name, its build, views, actions and default layout, the colours of the
 /// timeline's dark look.
 pub(crate) fn options() -> ShellOptions {
@@ -180,14 +171,14 @@ pub(crate) fn options() -> ShellOptions {
         .description("Cornering physics and solver studio")
         .views(VIEWS)
         .actions(ACTIONS)
-        .default_layout(default_layout);
+        .default_layout(default_layout)
+        .layout_version(LAYOUT_VERSION);
     options.shell = options.shell.fixed_colors(ColorSource::Fixed(C.accent));
     options
 }
 
-/// The timeline across the whole width at the bottom, the playback and sound in a row over it; above them the maze
-/// view, the setup as tabs on its left and the readings on its right. The shares are points at the window's first
-/// size, 1260 by 820.
+/// The timeline across the whole width at the bottom; above it the maze view, the setup as tabs on its left and the
+/// readings on its right. The shares are points at the window's first size, 1260 by 820.
 fn default_layout() -> Layout {
     let view = |share: f32, key: &'static str| (share, Layout::View(key));
     let setup = [MAZE, ROBOT, SOLVER, DISPLAY].map(Layout::View);
@@ -200,11 +191,7 @@ fn default_layout() -> Layout {
                 view(280.0, TELEMETRY),
             ]),
         ),
-        (
-            128.0,
-            Layout::Horizontal(vec![view(3.0, PLAYBACK), view(1.0, SOUND)]),
-        ),
-        view(254.0, TIMELINE),
+        view(382.0, TIMELINE),
     ])
 }
 
@@ -233,7 +220,8 @@ impl MicromouseGuiApp {
         self.shell = Some(shell);
     }
 
-    /// Draws the shell with the views into the root `ui` and runs the actions fired in it.
+    /// Draws the shell with the views and the bottom bar's run controls into the root `ui`, then runs the actions
+    /// fired in it and does what was done on the bar.
     pub(crate) fn show_shell(&mut self, ui: &mut egui::Ui) {
         if self.shell.is_none() {
             self.open_shell(&ui.ctx().clone(), None);
@@ -243,11 +231,14 @@ impl MicromouseGuiApp {
         };
         self.tell_banner(&shell);
         self.sync_actions(&mut shell);
-        let out = shell.show_views(ui, ve_app::Slots::new(), self);
+        let mut bar = self.bar();
+        let out = shell.show_views(ui, bar.slots(ve_app::Slots::new()), self);
         self.shell = Some(shell);
         for fired in out.fired {
             self.run_action(fired.id);
         }
+        let shift = ui.input(|i| i.modifiers.shift);
+        self.bar_done(bar, &out.bottom, shift);
     }
 
     /// Puts a new banner on the bottom bar's messages.
@@ -311,10 +302,6 @@ impl Views for MicromouseGuiApp {
                     .show(ui, |ui| self.draw_maze_canvas(ui));
             }
             TIMELINE => self.show_timeline(ui),
-            PLAYBACK => padded(ui, |ui| self.playback(ui)),
-            SOUND => padded(ui, |ui| {
-                ui.horizontal_wrapped(|ui| self.sound_controls(ui));
-            }),
             MAZE => padded(ui, |ui| self.maze_card(ui)),
             ROBOT => padded(ui, |ui| self.robot_card(ui)),
             SOLVER => padded(ui, |ui| {

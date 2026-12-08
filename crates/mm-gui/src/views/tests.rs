@@ -162,3 +162,227 @@ fn the_layout_is_kept_across_a_restart() {
         assert!(shell(&h).is_view_open(view.key), "{} kept", view.key);
     }
 }
+
+/// The step shown, counted from the shown run's start.
+fn step_shown(h: &Harness<'_, MicromouseGuiApp>) -> u64 {
+    let app = h.state();
+    app.shown.steps().expect("a run with steps").step(app.place)
+}
+
+/// Lets the paused demo play `frames` frames, so its run holds steps, then pauses it with the bar's Pause.
+fn played(frames: usize) -> Harness<'static, MicromouseGuiApp> {
+    let mut h = harness(demo_app(), None);
+    h.get_by_label("▶ Play").click();
+    h.run_steps(frames);
+    assert!(h.state().playing, "the bar's Play plays");
+    h.get_by_label("⏸ Pause").click();
+    h.run_steps(2);
+    assert!(!h.state().playing, "the bar's Pause pauses");
+    h
+}
+
+#[test]
+fn the_bottom_bar_plays_steps_and_resets_the_run() {
+    let mut h = played(30);
+    let every = u64::from(h.state().session.settings.sensor_every_steps());
+
+    let before = step_shown(&h);
+    h.get_by_label("⏭ Step").click();
+    h.run_steps(2);
+    let after = step_shown(&h);
+    assert_eq!(
+        after.div_ceil(every),
+        before / every + 1,
+        "Step goes to the next sensor tick"
+    );
+    assert_eq!(after % every, 0, "on a sensor tick");
+
+    h.get_by_label("⏭ Step")
+        .click_modifiers(egui::Modifiers::SHIFT);
+    h.run_steps(2);
+    assert_eq!(
+        step_shown(&h),
+        after + 1,
+        "Shift+click steps one physics step"
+    );
+
+    let runs = h.state().recording.runs().len();
+    h.get_by_label("⏮ Reset").click();
+    h.run_steps(2);
+    assert_eq!(
+        h.state().recording.runs().len(),
+        runs + 1,
+        "Reset starts the run again"
+    );
+    assert!(!h.state().playing, "paused");
+}
+
+#[test]
+fn the_bottom_bar_sets_the_speed_and_shows_the_speed_a_key_set() {
+    let mut h = harness(demo_app(), None);
+    h.get_by_label("Speed 1x").click();
+    h.run_steps(2);
+    h.get_by_label("2x").click();
+    h.run_steps(2);
+    assert!(
+        (h.state().playback_speed - 2.0).abs() < f32::EPSILON,
+        "2x picked"
+    );
+
+    for _ in 0..3 {
+        h.state_mut().run_action(super::FASTER);
+    }
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("Speed 16x").is_some(),
+        "the choice shows the speed Faster set"
+    );
+}
+
+#[test]
+fn the_bottom_bar_s_scrubber_puts_the_run_at_a_step() {
+    let mut h = played(30);
+    assert!(
+        h.query_all_by_label_contains(" s / ").next().is_some(),
+        "the run time readout"
+    );
+    let sliders = |h: &Harness<'_, MicromouseGuiApp>| -> Vec<_> {
+        h.query_all_by_role(egui::accesskit::Role::Slider)
+            .map(|n| n.accesskit_node().locate())
+            .collect()
+    };
+    let before = sliders(&h);
+    h.get_by_label("Position").click();
+    h.run_steps(2);
+    let scrubber = sliders(&h)
+        .into_iter()
+        .find(|s| !before.contains(s))
+        .expect("the Position popover's scrubber");
+    h.state_mut().playing = true;
+    h.event(Event::AccessKitActionRequest(
+        egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::SetValue,
+            target_node: scrubber.0,
+            target_tree: scrubber.1,
+            data: Some(egui::accesskit::ActionData::NumericValue(10.0)),
+        },
+    ));
+    h.run_steps(2);
+    assert!(!h.state().playing, "a scrub pauses the run");
+    assert_eq!(step_shown(&h), 10, "the scrubber put the run at step 10");
+}
+
+/// Opens the bottom bar's sound popover.
+fn open_sound(h: &mut Harness<'_, MicromouseGuiApp>) {
+    h.query_all_by_label("Sound")
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::Button)
+        .expect("the bar's Sound")
+        .click();
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("Device period").is_some(),
+        "the popover is open"
+    );
+}
+
+/// The check box `label` of the sound popover; whether it is disabled.
+fn check_disabled(h: &Harness<'_, MicromouseGuiApp>, label: &str) -> bool {
+    h.query_all_by_label(label)
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::CheckBox)
+        .unwrap_or_else(|| panic!("the check box {label}"))
+        .accesskit_node()
+        .is_disabled()
+}
+
+#[test]
+fn the_bottom_bar_s_sound_popover_sets_the_sound_and_says_why_it_is_off() {
+    let (app, _fake, _clock) = crate::tests::sounding_app();
+    let mut h = harness(app, None);
+    open_sound(&mut h);
+    assert!(
+        !check_disabled(&h, "Sound"),
+        "the toggle works with a device"
+    );
+
+    h.query_all_by_label("Keep the sound")
+        .next()
+        .expect("the keep toggle")
+        .click();
+    h.run_steps(2);
+    assert!(
+        !h.state().sound.settings().keep,
+        "Keep the sound turned off"
+    );
+    assert!(
+        h.query_by_label("Device period").is_some(),
+        "a click inside keeps the popover open"
+    );
+    assert!(
+        check_disabled(&h, "With its parts"),
+        "no parts without the kept sound"
+    );
+
+    h.state_mut().playback_speed = 0.5;
+    h.run_steps(2);
+    assert!(check_disabled(&h, "Sound"), "off below 1x");
+    h.query_all_by_label("Sound")
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::CheckBox)
+        .expect("the toggle")
+        .hover();
+    h.run_steps(60);
+    assert!(
+        h.query_by_label_contains("Sound plays at 1x and faster")
+            .is_some(),
+        "the off toggle says why"
+    );
+}
+
+/// The views of the layout before the bottom bar held the run's controls.
+const OLD_VIEWS: &[ve_app::ViewInfo] = &[
+    ve_app::ViewInfo {
+        key: "playback",
+        title: "Playback",
+        about: "",
+        group_path: "Run",
+    },
+    ve_app::ViewInfo {
+        key: "sound",
+        title: "Sound",
+        about: "",
+        group_path: "Run",
+    },
+];
+
+#[test]
+fn a_layout_saved_with_the_playback_and_sound_views_opens_as_the_default() {
+    use ve_app::Layout;
+    let mut h = harness(demo_app(), None);
+    let old = ve_app::ShellOptions::new("Micromouse Sim", ve_basics::build_info!())
+        .views(OLD_VIEWS)
+        .default_layout(|| {
+            Layout::Vertical(vec![
+                (1.0, Layout::View(super::TIMELINE)),
+                (1.0, Layout::View("playback")),
+                (1.0, Layout::View("sound")),
+            ])
+        });
+    let ctx = h.ctx.clone();
+    h.state_mut().open_shell_with(&ctx, None, old);
+    let mut store = MemoryStorage::new();
+    h.state_mut()
+        .shell
+        .as_mut()
+        .expect("opened")
+        .save(&mut store);
+
+    let h = harness(demo_app(), Some(&store));
+    assert!(!shell(&h).is_view_open("playback"), "no Playback view");
+    assert!(!shell(&h).is_view_open("sound"), "no Sound view");
+    assert!(
+        h.query_all_by_label_contains("(gone)").next().is_none(),
+        "no tab of a view the app no longer has"
+    );
+    for view in VIEWS {
+        assert!(shell(&h).is_view_open(view.key), "{} open", view.key);
+    }
+}

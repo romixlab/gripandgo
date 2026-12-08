@@ -1,4 +1,4 @@
-//! The sound device's period: the setting's bounds, and what the Lag menu says the device runs at.
+//! The sound device's period: the setting's bounds, and what the sound popover says the device runs at.
 
 use super::demo_app;
 use crate::sound::{PERIOD_FRAMES_MAX, PERIOD_FRAMES_MIN, period_text};
@@ -22,7 +22,7 @@ fn the_period_setting_stays_within_its_bounds() {
 }
 
 #[test]
-fn the_lag_menu_says_the_period_the_device_runs_at() {
+fn the_lag_settings_say_the_period_the_device_runs_at() {
     let rate = NonZeroU32::new(48_000).expect("above 0");
     let range = Some(PeriodRange {
         min: 16,

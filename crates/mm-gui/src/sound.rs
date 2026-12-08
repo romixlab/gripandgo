@@ -8,9 +8,7 @@
 
 use crate::app::MicromouseGuiApp;
 use crate::recording::{KeepSound, Recording};
-use crate::theme::C;
 use crate::timeline::link::Place;
-use eframe::egui::{self, RichText};
 use eventfull_audio_out::{CpalOut, OutputPeriod, OutputSettings, PERIOD_FRAMES_DEFAULT};
 use eventfull_player::{AudioOut, Extent, NoVideo, Player, PlayerInput, PlayerSettings};
 use eventfull_store::{MemoryHeld, Store, StoreError};
@@ -36,23 +34,23 @@ const LIVE_LAG_MS_DEFAULT: u32 = 25;
 const LIVE_LAG_MS_MAX_DEFAULT: u32 = 100;
 
 /// The longest lag either live lag setting takes, in ms.
-const LAG_SETTING_MS_MAX: u32 = 2_000;
+pub(crate) const LAG_SETTING_MS_MAX: u32 = 2_000;
 
 /// The MiB all runs' kept sound may hold that the app starts at: about 7 minutes of the mix and its five parts at
 /// 48 kHz, 44 of the mix alone.
 const KEPT_MIB_DEFAULT: u32 = 512;
 
 /// The most MiB the kept sound's bound takes.
-const KEPT_MIB_MAX: u32 = 16_384;
+pub(crate) const KEPT_MIB_MAX: u32 = 16_384;
 
 /// The least MiB the kept sound's bound takes: the store's least.
-const KEPT_MIB_MIN: u32 = (eventfull_store::MEMORY_BYTES_MIN >> 20) as u32;
+pub(crate) const KEPT_MIB_MIN: u32 = (eventfull_store::MEMORY_BYTES_MIN >> 20) as u32;
 
 /// What the kept sound's bound does, shown beside it.
-const KEPT_BOUND_HELP: &str = "Past this the oldest kept sound is let go: its lanes start later, and its replay is made again from the tape.";
+pub(crate) const KEPT_BOUND_HELP: &str = "Past this the oldest kept sound is let go: its lanes start later, and its replay is made again from the tape.";
 
 /// Why the parts' toggle is off while no sound is kept.
-const PARTS_NEED_KEEP: &str = "Only kept sound has parts: turn on Keep the sound";
+pub(crate) const PARTS_NEED_KEEP: &str = "Only kept sound has parts: turn on Keep the sound";
 
 /// Why the sound is quiet before a device is opened: the app made without a window, as tests make it.
 const NO_DEVICE_OPENED: &str = "No sound device is open";
@@ -60,7 +58,7 @@ const NO_DEVICE_OPENED: &str = "No sound device is open";
 /// Why the sound is quiet at a speed below 1x.
 const SLOWER_THAN_1X: &str = "Sound plays at 1x and faster";
 
-/// How each run's sound is kept, the person's to set in the Kept menu.
+/// How each run's sound is kept, the person's to set in the bottom bar's sound popover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Keeping {
     /// Whether it is kept.
@@ -84,7 +82,7 @@ pub(crate) struct Show {
     pub(crate) speed: f32,
 }
 
-/// How the sound plays, the person's to set in the Sound view.
+/// How the sound plays, the person's to set in the bottom bar's sound popover.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SoundSettings {
     /// Whether the person muted the sound.
@@ -475,150 +473,10 @@ impl MicromouseGuiApp {
         };
         self.sound.sync(&self.recording, show);
     }
-
-    /// The sound's toggle, volume, live lag and device period in the Sound view; while the sound cannot play the
-    /// toggle and volume are off, saying why.
-    pub(crate) fn sound_controls(&mut self, ui: &mut egui::Ui) {
-        let quiet = self.sound.why_quiet(self.playback_speed);
-        let on = quiet.is_none();
-        let why = quiet.unwrap_or_default();
-        let settings = self.sound.settings();
-        let mut sound = !settings.muted;
-        let toggle = ui
-            .add_enabled(on, egui::Checkbox::new(&mut sound, "Sound"))
-            .on_hover_text("The robot's sound while the run plays")
-            .on_disabled_hover_text(&why);
-        if toggle.changed() {
-            self.sound.set_muted(!sound);
-        }
-        let mut volume = settings.volume;
-        let slider = ui
-            .scope(|ui| {
-                ui.spacing_mut().slider_width = 64.0;
-                ui.add_enabled(
-                    on && sound,
-                    egui::Slider::new(&mut volume, 0.0..=1.0).show_value(false),
-                )
-                .on_hover_text(RichText::new("Volume").color(C.ink2))
-                .on_disabled_hover_text(if on { "Muted" } else { why.as_str() })
-            })
-            .inner;
-        if slider.changed() || slider.drag_stopped() {
-            self.sound
-                .set_volume(volume, !slider.dragged() || slider.drag_stopped());
-        }
-        self.live_lag_menu(ui, settings);
-        self.kept_menu(ui, settings);
-    }
-
-    /// The menu of the live lag settings and the sound device's period, `settings` the sound's now, saying what the
-    /// device runs at.
-    fn live_lag_menu(&mut self, ui: &mut egui::Ui, settings: SoundSettings) {
-        let (mut lag_ms, mut lag_ms_max) = (settings.live_lag_ms, settings.live_lag_ms_max);
-        let mut frames = settings.period_frames;
-        let runs = period_text(self.sound.period());
-        let menu = ui.menu_button(RichText::new("Lag").size(12.0).color(C.ink3), |ui| {
-            let changed = egui::Grid::new("live_lag")
-                .num_columns(2)
-                .show(ui, |ui| {
-                    ui.label("Starts behind the live edge");
-                    let lag = ui.add(
-                        egui::DragValue::new(&mut lag_ms)
-                            .range(0..=LAG_SETTING_MS_MAX)
-                            .suffix(" ms"),
-                    );
-                    ui.end_row();
-                    ui.label("Starts again past");
-                    let max = ui.add(
-                        egui::DragValue::new(&mut lag_ms_max)
-                            .range(0..=LAG_SETTING_MS_MAX)
-                            .suffix(" ms"),
-                    );
-                    ui.end_row();
-                    ui.label("Device period").on_hover_text(PERIOD_HELP);
-                    let period = ui
-                        .add(
-                            egui::DragValue::new(&mut frames)
-                                .range(PERIOD_FRAMES_MIN..=PERIOD_FRAMES_MAX)
-                                .suffix(" frames"),
-                        )
-                        .on_hover_text(PERIOD_HELP);
-                    ui.end_row();
-                    // the device opens again at a new period: once a drag ends, not on each of its steps
-                    let period_set =
-                        (period.changed() && !period.dragged()) || period.drag_stopped();
-                    (lag.changed() || max.changed(), period_set)
-                })
-                .inner;
-            ui.label(RichText::new(&runs).color(C.ink2));
-            changed
-        });
-        menu.response.on_hover_text(
-            "How far sound keeps behind the run: the live lag and the device's period",
-        );
-        if let Some((lag_set, period_set)) = menu.inner {
-            if lag_set {
-                self.sound.set_live_lag(lag_ms, lag_ms_max);
-            }
-            if period_set {
-                self.sound.set_period(frames);
-            }
-        }
-    }
-}
-
-impl MicromouseGuiApp {
-    /// The menu of how each run's sound is kept as its lanes, `settings` the sound's now: whether it is kept, with its
-    /// parts, the bound of all kept sound and what it holds.
-    fn kept_menu(&mut self, ui: &mut egui::Ui, settings: SoundSettings) {
-        let (mut keep, mut parts, mut mib) =
-            (settings.keep, settings.keep_parts, settings.kept_mib_max);
-        let held = self.recording.kept_held();
-        let fault = self.recording.kept_fault().map(str::to_owned);
-        let menu = ui.menu_button(RichText::new("Kept").size(12.0).color(C.ink3), |ui| {
-            let mut changed = ui
-                .checkbox(&mut keep, "Keep the sound")
-                .on_hover_text(
-                    "Each run's sound as lanes of the run, in memory only, from the next run on",
-                )
-                .changed();
-            changed |= ui
-                .add_enabled(keep, egui::Checkbox::new(&mut parts, "With its parts"))
-                .on_hover_text("Motors, tyres, fan, walls and buzzer, a lane each, beside the mix")
-                .on_disabled_hover_text(PARTS_NEED_KEEP)
-                .changed();
-            ui.horizontal(|ui| {
-                ui.label("At most").on_hover_text(KEPT_BOUND_HELP);
-                changed |= ui
-                    .add(
-                        egui::DragValue::new(&mut mib)
-                            .range(KEPT_MIB_MIN..=KEPT_MIB_MAX)
-                            .suffix(" MiB"),
-                    )
-                    .on_hover_text(KEPT_BOUND_HELP)
-                    .changed();
-            });
-            ui.label(RichText::new(held_text(held)).color(C.ink2));
-            if let Some(why) = &fault {
-                ui.label(RichText::new(why).color(C.error));
-            }
-            changed
-        });
-        menu.response
-            .on_hover_text("The robot's sound kept as lanes of each run");
-        if menu.inner == Some(true) {
-            self.sound.set_keeping(Keeping {
-                keep,
-                parts,
-                mib_max: mib,
-            });
-            self.sound.apply_keeping(&mut self.recording);
-        }
-    }
 }
 
 /// The hover of the period setting.
-const PERIOD_HELP: &str =
+pub(crate) const PERIOD_HELP: &str =
     "Frames the sound device takes each period: the shorter, the sooner sound follows play";
 
 /// What the system's sound device runs at, of its `period` and rate: the frames and ms of a period, what was asked

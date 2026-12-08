@@ -529,32 +529,33 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
     it starts the live lag behind again. A run younger than the live lag is quiet until it is that old. In replay
     the device's clock moves the place shown, the cursor with it.
   - Paused the sound is silent and stands at the cursor, so a scrub moves it and play goes on from there.
-  - The Sound view's toggle mutes it and its slider sets the volume. Without a device, below 1x or after a
-    device fault both are off, and their hover says why. Muted or quiet, the run plays on without sound.
-  - Its Lag menu sets the live lag (25 ms at start) and the restart lag (100 ms at start), each at most 2 s; the
+  - The bottom bar's Sound popover (GUI-20): its toggle mutes the sound and its slider sets the volume. Without a
+    device, below 1x or after a device fault both are off, and their hover says why. Muted or quiet, the run plays
+    on without sound.
+  - Its Lag part sets the live lag (25 ms at start) and the restart lag (100 ms at start), each at most 2 s; the
     restart lag is never below the live lag.
-  - The Lag menu sets the sound device's period too (256 frames at start, 16 to 8192), which opens the device again,
+  - The Lag part sets the sound device's period too (256 frames at start, 16 to 8192), which opens the device again,
     and says what the device runs at, what was asked when it differs, and the periods the device takes.
   - Open: a run's end beep live. Play stops as the run ends, before the sound reaches its end; the beep is heard in
     replay.
-  - Where: `crates/mm-gui/src/sound.rs` (`SoundSettings`).
+  - Where: `crates/mm-gui/src/sound.rs` (`SoundSettings`), `views/bar.rs` (`SoundPanel`).
   - Tested: `live_sound_plays_the_run_and_never_ahead_of_its_live_edge`,
     `live_sound_waits_at_the_run_start_until_it_can_keep_the_live_lag_behind_the_edge`,
     `a_replay_plays_the_tape_on_the_sound_clock_and_a_pause_is_silent`,
     `a_scrub_moves_the_sound_to_the_cursor_without_a_sound`,
     `muted_slower_than_1x_or_on_a_failed_device_the_sound_is_quiet_and_says_why`,
     `the_live_lag_settings_stay_within_2_s_and_the_restart_lag_at_or_above_the_lag`,
-    `the_period_setting_stays_within_its_bounds`, `the_lag_menu_says_the_period_the_device_runs_at`, on a fake device
-    and clock.
+    `the_period_setting_stays_within_its_bounds`, `the_lag_settings_say_the_period_the_device_runs_at`, on a fake device
+    and clock; `the_bottom_bar_s_sound_popover_sets_the_sound_and_says_why_it_is_off`.
 - ✅ **GUI-17 sound-lanes**
   - The timeline draws each run's kept sound (SND-4), live and in replay: a lane for the mix and one for each part,
     hidden like any lane. Live they reach the edge like every other lane.
-  - The Sound view's Kept menu: Keep the sound and With its parts (from the next run on; parts off while the sound
+  - The Sound popover's Kept part: Keep the sound and With its parts (from the next run on; parts off while the sound
     is not kept, its hover says why), and At most, the bound in MiB (512 at start, 1 to 16384), which applies at
     once. It shows what is held and how much of the oldest was let go; past the bound the oldest lanes start later
     and their replay is made again from the tape.
   - The sound is kept at the device's rate, 48 kHz without one.
-  - Where: `crates/mm-gui/src/sound.rs` (`kept_menu`), `recording.rs` (`KeepSound`), `timeline/looks.rs`.
+  - Where: `crates/mm-gui/src/views/bar.rs` (`SoundPanel::kept`), `recording.rs` (`KeepSound`), `timeline/looks.rs`.
   - Tested: `the_sound_lanes_come_live_and_grow`, `the_sound_lane_holds_the_samples_heard`,
     `the_kept_sound_stays_within_its_bound`, `while_live_every_lane_holds_a_value_at_the_cursor`,
     `while_live_no_series_lane_draws_past_the_live_line`.
@@ -562,17 +563,23 @@ Status: ✅ done, 🚧 partial, 🐛 known bugs, 📋 planned, 💡 idea. IDs ar
   - The window is a `ve_app` shell: the top bar with File, View, Windows, Help and Run, the bottom bar with the
     messages, and tiles of the app's views the person arranges, resizes, tabs, closes and opens again from View →
     Open widget or a tab bar's + button.
-  - The views: Maze view, Timeline, Playback, Sound and Telemetry (group Run); Maze, Robot, Solver and Display
-    (group Setup). A closed view keeps its state; opened again, it shows as it was, in one tab only.
-  - At start the timeline spans the full width at the bottom, Playback and Sound over it, the maze view in the
-    middle, the Setup views as tabs on its left and Telemetry on its right. View → Reset layout brings it back.
-  - The layout and the shell's settings are kept across starts in eframe's storage.
+  - The views: Maze view, Timeline and Telemetry (group Run); Maze, Robot, Solver and Display (group Setup). A closed view keeps its state; opened again, it shows as it was, in one tab only.
+  - At start the timeline spans the full width at the bottom, the maze view over it in the middle, the Setup views
+    as tabs on its left and Telemetry on its right. View → Reset layout brings it back.
+  - The layout and the shell's settings are kept across starts in eframe's storage. A layout saved by an app with
+    other views (the Playback and Sound views before the bottom bar held their controls) opens as the default.
+  - The bottom bar holds the run's controls: Play or Pause, Reset, Step (Shift+click: one physics step), the
+    speed's choice (the presets 0.25x to 10x and any speed the keys set), Position with the scrubber, the run time
+    and the run's length, and Sound (GUI-14, GUI-17) with its settings. Each says what it does and its keys.
   - Play, reset, steps and speed are actions of the Run menu with their keys; they are disabled, saying why, while
     a file dialog is open. A message the app has for the person goes to the bottom bar. The light theme is off,
     saying why: the app draws in eventfull's dark look only.
-  - Where: `crates/mm-gui/src/views/mod.rs`, `app.rs` (`save`), `panels.rs` (`render_ui`).
+  - Where: `crates/mm-gui/src/views/mod.rs`, `views/bar.rs` (the bottom bar's controls), `app.rs` (`save`),
+    `panels.rs` (`render_ui`).
   - Tested: `the_default_layout_shows_every_view`, `a_closed_view_opens_again_as_it_was`,
-    `the_layout_is_kept_across_a_restart`, and the app's other tests in the shell.
+    `the_layout_is_kept_across_a_restart`, `a_layout_saved_with_the_playback_and_sound_views_opens_as_the_default`,
+    `the_bottom_bar_plays_steps_and_resets_the_run`, `the_bottom_bar_sets_the_speed_and_shows_the_speed_a_key_set`,
+    `the_bottom_bar_s_scrubber_puts_the_run_at_a_step`, and the app's other tests in the shell.
 - ✅ **GUI-18 solver-settings-form**
   - The Solver view's "Solver settings" form, built from what the solver declares (SDK-8): a checkbox for a switch,
     a list for a choice, a field with its unit for a number; each name's hover gives the setting's doc, and Reset

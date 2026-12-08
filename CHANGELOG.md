@@ -32,6 +32,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Takes eventfull 0.81.0 and ww_tape 0.27.1: recorded projects open with fewer reads (GUI-3).
 - Takes eventfull 83283425: play joins the sound heard, and the sound device's period is a setting (GUI-1).
 - mmsim-gui's run keys are Run menu actions; messages show in the bottom bar, not a banner (GUI-20).
+- mmsim-gui's playback and sound controls sit on the bottom bar; their views are gone (GUI-20).
 - Kansei drift is its own solver, `kansei_rust`; the reference solver loses its kansei option (SDK-7).
 - Kansei redraws drifted corners as arcs and slides through them at up to 40 degrees (SDK-7).
 - The contract's friction coefficients are the ones the physics applies at the robot's load (SDK-9).
