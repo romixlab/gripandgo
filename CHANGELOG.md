@@ -29,6 +29,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- Takes eventfull 0.84.1: no icon or value shows past a stopped run's end (GUI-3, GUI-19).
 - Takes eventfull 0.84.0: a followed zoom also hides fast dots (GUI-3).
 - Takes eventfull 0.83.0: the timeline's gear sets follow to Scroll, Page or Sweep; scrolling hides fast dots (GUI-3).
 - Sliding tyres pull along each wheel's contact-patch slip with kinetic grip; power-over slides hold 50 to 60 degrees (SIM-15).
