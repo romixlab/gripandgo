@@ -220,11 +220,19 @@ fn check_events(run: &RunReader, tracks: &Tracks, (end, ticks): (i64, u64)) {
     assert_eq!(summary.sensor_ticks, ticks);
 
     let (phase, _) = tracks.get("solver.phase");
-    let at_start = run.chain_of(phase).state_at(phase, Tick(0)).unwrap();
+    let at_start = run
+        .chain_of(phase)
+        .state_at(phase, Tick(0))
+        .unwrap()
+        .expect("a state track");
     let explore = Phase::Exploring.to_ww_bytes_owned().unwrap();
     assert_eq!(at_start.item.map(|i| i.payload), Some(explore));
     let (maze, _) = tracks.get("run.maze");
-    let late = run.chain_of(maze).state_at(maze, Tick(end)).unwrap();
+    let late = run
+        .chain_of(maze)
+        .state_at(maze, Tick(end))
+        .unwrap()
+        .expect("a state track");
     let maze = MazeOwned::from_ww_bytes_owned(&late.item.unwrap().payload).unwrap();
     assert_eq!(maze.width, 8);
 
@@ -930,7 +938,11 @@ fn a_run_later_on_the_axis_counts_its_steps_from_its_start() {
 /// The item of setup track `label`, put at the run's start.
 fn setup_item(run: &RunReader, tracks: &Tracks, label: &str) -> Vec<u8> {
     let (id, _) = tracks.get(label);
-    let at = run.chain_of(id).state_at(id, Tick(0)).unwrap();
+    let at = run
+        .chain_of(id)
+        .state_at(id, Tick(0))
+        .unwrap()
+        .expect("a state track");
     at.item.expect("put at the start").payload
 }
 

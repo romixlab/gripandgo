@@ -379,7 +379,7 @@ impl RecordedRun {
             chain.refresh()?;
         }
         if let Some(open) = open {
-            self.run.set_open_series(open);
+            self.run.set_open_series(open)?;
         }
         Ok(())
     }
