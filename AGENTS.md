@@ -47,6 +47,8 @@ just install    # deploy-profile build of mmsim and mmsim-gui, put on PATH
 - Unsafe code only in `mm-solver-host`'s `library` module: loading and calling a C solver. Every unsafe block has a `// SAFETY:` comment.
 - `mm_api`, the C header, the C++ wrapper and `mm-solver-host`'s `abi` module are one contract: change them together and bump `MM_ABI_VERSION` when the C layout changes. `MM_BLESS=1 cargo test -p mm-solver-host --test units_header` regenerates `sdk/c/micromouse_units.h`.
 - Units last in names of plain numbers (C fields, Rust `f32` without a unit type): `front_um`, `speed_mps`. Values with an exact_units or ww_si type carry no suffix: the type names the unit.
+- Stored wire_weaver types (tapes, files, settings, log rings) follow wire_weaver's AGENTS.md, section "Calls and files differ": they come from a crate on `w1` or later, and the writer states their wire version with wire_weaver's own mechanism.
+- The kansei drift solver (`examples/kansei_rust`) is a demo, not a production solver. Its tests check drift angles, not zero wall hits: hit counts per run are chaotic (a 0.03% gain change turns 3 hit steps into 290). Tuning it never blocks contract or physics work.
 - Commits: `type(scope): change`, imperative, 60 characters at most, a `Tested:` line in the body.
 
 ## Native dependencies
